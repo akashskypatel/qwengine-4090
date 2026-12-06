@@ -160,7 +160,8 @@ void Forward::ple(const StepIo& io, cudaStream_t s) {
         dense(ws.E, io.T, w.value, k::linear_store_bf16(ws.V), s);
     }
     const k::PleMixWeights mw{w.norm_key.data, w.norm_query.data, w.norm_conv.data, w.conv.data};
-    k::ple_mix(ws.X, ws.K, ws.V, mw, ctx_.state->ple_conv_state(), ws.c_record, io.T,
+    __nv_bfloat16* c_rec = (io.pass == Pass::Prefill) ? ws.c_record_prefill : ws.c_record;
+    k::ple_mix(ws.X, ws.K, ws.V, mw, ctx_.state->ple_conv_state(), c_rec, io.T,
                /*commit_state=*/io.pass != Pass::Verify, ws.ple_ws, ws.ple_ws_bytes, s);
 }
 

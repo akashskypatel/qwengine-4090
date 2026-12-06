@@ -198,6 +198,7 @@ public:
               ropt.kv                    = args.kv;
               ropt.dense_bf16            = args.dense_bf16;
               ropt.mtp                   = args.mtp && args.dflash_dir.empty();
+              ropt.reserve_ablation_ws   = true;
               ropt.logit_rows            = 16;
               ropt.read_threads          = args.read_threads;
               return ropt;

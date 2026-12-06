@@ -54,6 +54,8 @@ struct RuntimeOptions {
     int32_t expert_cache_mb          = -1;
     MoeOffloadMode moe_offload       = MoeOffloadMode::Auto;
     int32_t cpu_threads              = 0;
+    // Set by diagnostic ablation tools to keep X_mtp scratch even when MTP is disabled.
+    bool reserve_ablation_ws         = false;
 };
 
 struct PrefillHooks {

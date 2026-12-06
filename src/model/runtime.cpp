@@ -97,6 +97,7 @@ ModelRuntime::ModelRuntime(const RuntimeOptions& options) : options_(options) {
     pre_wsopt.logit_rows = options_.logit_rows;
     pre_wsopt.max_blocks = (pre_cap + 3) / 4;
     pre_wsopt.dense_bf16 = options_.dense_bf16;
+    pre_wsopt.has_mtp    = options_.mtp || options_.reserve_ablation_ws;
     pre_wsopt.has_dflash = has_dflash;
     pre_wsopt.has_loop   = !options_.loop_dir.empty() && options_.loop_depth != 1;
     const std::size_t pre_ws_bytes = WorkspaceBuffer::device_bytes(pre_wsopt);
@@ -104,10 +105,11 @@ ModelRuntime::ModelRuntime(const RuntimeOptions& options) : options_(options) {
     const std::uint64_t draft_est  = (options_.mtp || (has_dflash && options_.dflash_use_draft_head))
                                          ? (68ull << 20)
                                          : 0ull;
-    const std::uint64_t dflash_est = has_dflash ? (384ull << 20) : 0ull;
-    // Account for cuBLASLt handles (~300 MiB), StepRunner, runtime arenas, and 256 MiB headroom
-    // so the expert cache / double-buffered prefill pool always receives its full target bytes.
-    const std::uint64_t safety_est = 960ull << 20;
+    const std::uint64_t dflash_est = has_dflash ? (512ull << 20) : 0ull;
+    // Account for cuBLASLt handle, StepRunner, segmented CUDA graphs, and driver headroom
+    // (matches kAutoHeadroom=448 MiB + ~32 MiB cuBLASLt so we pack the maximum integer GPU MoE
+    // layers while still guaranteeing >= 900 MiB double-buffered offload pool).
+    const std::uint64_t safety_est = 480ull << 20;
     const std::uint64_t dense_est  = options_.dense_bf16 ? (6900ull << 20) : (2400ull << 20);
     const std::uint64_t full_exp   = (std::uint64_t(dims::kLayers) + (options_.mtp ? 1u : 0u)) *
                                      ExpertLayerLayout::kTotal;
@@ -225,6 +227,7 @@ ModelRuntime::ModelRuntime(const RuntimeOptions& options) : options_(options) {
         wsopt.logit_rows = options_.logit_rows;
         wsopt.max_blocks = (state_->capacity() + 3) / 4;
         wsopt.dense_bf16 = options_.dense_bf16;
+        wsopt.has_mtp    = options_.mtp || options_.reserve_ablation_ws;
         wsopt.has_dflash = has_dflash;
         wsopt.has_loop   = loop_weights_.loaded();
         wsopt.loop_rank  = std::max(loop_weights_.config().entry_rank,
@@ -236,14 +239,21 @@ ModelRuntime::ModelRuntime(const RuntimeOptions& options) : options_(options) {
         if (weights_.has_offloaded_experts()) {
             std::size_t free_after_ws = 0, total_after_ws = 0;
             CUDA_CHECK(cudaMemGetInfo(&free_after_ws, &total_after_ws));
-            const std::uint64_t kHeadroom = 256ull << 20;
-            std::uint64_t pool_bytes = desired_pool_bytes;
+            const std::uint64_t kMinHeadroom  = 256ull << 20;
+            const std::uint64_t kAutoHeadroom = 448ull << 20;
+            std::uint64_t pool_bytes          = desired_pool_bytes;
             if (pool_bytes == 0 && options_.expert_cache_mb < 0) {
                 pool_bytes = (resolved_offload == MoeOffloadMode::Cpu) ? (440ull << 20)
                                                                        : (900ull << 20);
             }
-            if (free_after_ws > kHeadroom) {
-                pool_bytes = std::min<std::uint64_t>(pool_bytes, free_after_ws - kHeadroom);
+            if (options_.expert_cache_mb < 0 && resolved_offload != MoeOffloadMode::Cpu &&
+                free_after_ws > kAutoHeadroom) {
+                // Auto-expand the GPU hot-expert LRU cache into all remaining free VRAM (after
+                // packing the maximum integer number of full 432 MiB GPU MoE layers).
+                pool_bytes = std::max<std::uint64_t>(pool_bytes, free_after_ws - kAutoHeadroom);
+            }
+            if (free_after_ws > kMinHeadroom) {
+                pool_bytes = std::min<std::uint64_t>(pool_bytes, free_after_ws - kMinHeadroom);
             } else {
                 pool_bytes = 0;
             }

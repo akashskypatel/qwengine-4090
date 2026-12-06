@@ -62,9 +62,20 @@ StepRunner::StepRunner(ModelRuntime& rt, bool use_graphs, bool mtp, bool logit_d
     }
     if (use_graphs_ && rt_.weights().has_offloaded_experts()) {
         use_graphs_ = false;
-        spdlog::info(
-            "StepRunner: CUDA graphs disabled automatically for hybrid VRAM/RAM MoE offload ({}/40 GPU layers)",
-            rt_.weights().gpu_moe_layers());
+        if (!rt_.has_loop()) {
+            int32_t split = 0;
+            while (split < dims::kLayers && rt_.weights().layer(split).experts_on_gpu) { ++split; }
+            hybrid_graphs_      = true;
+            hybrid_split_layer_ = split;
+            spdlog::info(
+                "StepRunner: dual-segment CUDA graphs enabled for hybrid MoE offload "
+                "(prefix 0..{}/40 GPU layers + suffix/{})",
+                hybrid_split_layer_, dflash_ ? "DFlash2" : (mtp_ ? "MTP" : "head"));
+        } else {
+            spdlog::info(
+                "StepRunner: CUDA graphs disabled automatically for looped hybrid MoE offload ({}/40 GPU layers)",
+                rt_.weights().gpu_moe_layers());
+        }
     }
     {
         int dev = 0, sms = 0;
@@ -111,10 +122,14 @@ void StepRunner::reset_graphs() {
     for (auto& bank : graphs_) {
         for (auto& g : bank) g.reset();
     }
+    for (auto& g : prefix_graphs_) g.reset();
+    for (auto& bank : suffix_graphs_) {
+        for (auto& g : bank) g.reset();
+    }
 }
 
 void StepRunner::warmup_graphs() {
-    if (!use_graphs_) return;
+    if (!use_graphs_ && !hybrid_graphs_) return;
     cudaStream_t s = rt_.stream();
     const bool saved_raw_greedy = raw_greedy_;
     const bool draft_en         = mtp_ || dflash_;
@@ -127,17 +142,42 @@ void StepRunner::warmup_graphs() {
         widths = {1};
     }
     try {
-        for (const bool greedy_mode : {false, true}) {
-            raw_greedy_ = greedy_mode;
-            auto& bank  = graphs_[greedy_mode ? 1u : 0u];
+        if (hybrid_graphs_) {
             for (const int32_t T : widths) {
-                if (T > dims::kMaxGraphWidth || bank[std::size_t(T)]) continue;
+                if (T > dims::kMaxGraphWidth || prefix_graphs_[std::size_t(T)]) continue;
                 DecodeGraphDefinition def;
-                def.capture(s, [&] { enqueue_step(T, s, draft_en); });
+                def.capture(s, [&] { enqueue_prefix(T, s); });
                 auto g = std::make_unique<DecodeGraphExecutable>();
                 g->instantiate(def);
                 g->upload(s);
-                bank[std::size_t(T)] = std::move(g);
+                prefix_graphs_[std::size_t(T)] = std::move(g);
+            }
+            for (const bool greedy_mode : {false, true}) {
+                raw_greedy_ = greedy_mode;
+                auto& bank  = suffix_graphs_[greedy_mode ? 1u : 0u];
+                for (const int32_t T : widths) {
+                    if (T > dims::kMaxGraphWidth || bank[std::size_t(T)]) continue;
+                    DecodeGraphDefinition def;
+                    def.capture(s, [&] { enqueue_suffix(T, s, draft_en); });
+                    auto g = std::make_unique<DecodeGraphExecutable>();
+                    g->instantiate(def);
+                    g->upload(s);
+                    bank[std::size_t(T)] = std::move(g);
+                }
+            }
+        } else {
+            for (const bool greedy_mode : {false, true}) {
+                raw_greedy_ = greedy_mode;
+                auto& bank  = graphs_[greedy_mode ? 1u : 0u];
+                for (const int32_t T : widths) {
+                    if (T > dims::kMaxGraphWidth || bank[std::size_t(T)]) continue;
+                    DecodeGraphDefinition def;
+                    def.capture(s, [&] { enqueue_step(T, s, draft_en); });
+                    auto g = std::make_unique<DecodeGraphExecutable>();
+                    g->instantiate(def);
+                    g->upload(s);
+                    bank[std::size_t(T)] = std::move(g);
+                }
             }
         }
         CUDA_CHECK(cudaStreamSynchronize(s));
@@ -226,10 +266,8 @@ void StepRunner::draft_and_advance(const int32_t* position, int32_t slot,
                               dst_hidden, out_dev_, scratch_, dist, slot, s);
 }
 
-void StepRunner::enqueue_step(int32_t T, cudaStream_t s, bool draft) {
-    Forward& fwd   = rt_.forward();
-    Workspace& ws  = rt_.ws();
-    ModelState& st = rt_.state();
+void StepRunner::enqueue_prefix(int32_t T, cudaStream_t s) {
+    Forward& fwd = rt_.forward();
     step_copy(in_dev_, in_mapped_, sizeof(StepInDev), s);
     StepIo io;
     io.T               = T;
@@ -238,7 +276,28 @@ void StepRunner::enqueue_step(int32_t T, cudaStream_t s, bool draft) {
     io.pass            = T == 1 ? Pass::Decode : Pass::Verify;
     io.ple_history_dev = in_dev_->ple_history;
     fwd.embed(io, s);
-    fwd.all_layers(io, s);
+    for (int32_t l = 0; l < hybrid_split_layer_; ++l) {
+        fwd.layer(l, io, s, /*loop_pass=*/0, /*capture_dflash=*/true);
+    }
+}
+
+void StepRunner::enqueue_offload_middle(int32_t T, cudaStream_t s) {
+    Forward& fwd = rt_.forward();
+    StepIo io;
+    io.T               = T;
+    io.tokens          = in_dev_->tokens;
+    io.positions       = in_dev_->positions;
+    io.pass            = T == 1 ? Pass::Decode : Pass::Verify;
+    io.ple_history_dev = in_dev_->ple_history;
+    for (int32_t l = hybrid_split_layer_; l < dims::kLayers; ++l) {
+        fwd.layer(l, io, s, /*loop_pass=*/0, /*capture_dflash=*/true);
+    }
+}
+
+void StepRunner::enqueue_suffix(int32_t T, cudaStream_t s, bool draft) {
+    Forward& fwd   = rt_.forward();
+    Workspace& ws  = rt_.ws();
+    ModelState& st = rt_.state();
     fwd.final_mixer(rt_.weights().mixer(), ws.X, T, ws.mix, s);
     fwd.lm_head(ws.mix, T, ws.logits, s);
     if (logit_diagnostics_) step_logit_gaps(ws.logits, T, out_dev_, s);
@@ -299,6 +358,20 @@ void StepRunner::enqueue_step(int32_t T, cudaStream_t s, bool draft) {
     }
     fwd.join_background(s);
     step_copy(out_mapped_, out_dev_, sizeof(StepOutDev), s);
+}
+
+void StepRunner::enqueue_step(int32_t T, cudaStream_t s, bool draft) {
+    Forward& fwd = rt_.forward();
+    step_copy(in_dev_, in_mapped_, sizeof(StepInDev), s);
+    StepIo io;
+    io.T               = T;
+    io.tokens          = in_dev_->tokens;
+    io.positions       = in_dev_->positions;
+    io.pass            = T == 1 ? Pass::Decode : Pass::Verify;
+    io.ple_history_dev = in_dev_->ple_history;
+    fwd.embed(io, s);
+    fwd.all_layers(io, s);
+    enqueue_suffix(T, s, draft);
 }
 
 StepResult StepRunner::finish(double seconds, bool draft) {
@@ -372,11 +445,12 @@ StepResult StepRunner::step(int32_t anchor, std::span<const int32_t> drafts, boo
     if (T > rt_.options().max_context - p0) {
         throw std::length_error("step exceeds the context capacity");
     }
-    const bool draft = (mtp_ && rt_.options().max_context - p0 - T >= kMtpDrafts - 1) ||
-                       (dflash_ && rt_.options().max_context - p0 - T >= 1);
-    const bool graph = use_graphs_ && ((!mtp_ && !dflash_) || draft);
-    cudaStream_t s   = rt_.stream();
-    const uint32_t seq = rt_.next_seq();
+    const bool draft        = (mtp_ && rt_.options().max_context - p0 - T >= kMtpDrafts - 1) ||
+                              (dflash_ && rt_.options().max_context - p0 - T >= 1);
+    const bool graph        = use_graphs_ && ((!mtp_ && !dflash_) || draft);
+    const bool hybrid_graph = hybrid_graphs_ && ((!mtp_ && !dflash_) || draft);
+    cudaStream_t s          = rt_.stream();
+    const uint32_t seq      = rt_.next_seq();
 
     std::memset(in_host_, 0, sizeof(StepInDev));
     in_host_->tokens[0] = anchor;
@@ -393,7 +467,9 @@ StepResult StepRunner::step(int32_t anchor, std::span<const int32_t> drafts, boo
     in_host_->ple_history[0] = rt_.ngram_history().prev1;
     in_host_->ple_history[1] = rt_.ngram_history().prev2;
 
-    auto& graph_slot = graphs_[raw_greedy_ ? 1u : 0u][std::size_t(T)];
+    auto& graph_slot  = graphs_[raw_greedy_ ? 1u : 0u][std::size_t(T)];
+    auto& prefix_slot = prefix_graphs_[std::size_t(T)];
+    auto& suffix_slot = suffix_graphs_[raw_greedy_ ? 1u : 0u][std::size_t(T)];
     if (graph && !graph_slot) {
         DecodeGraphDefinition def;
         def.capture(s, [&] { enqueue_step(T, s, draft); });
@@ -401,6 +477,25 @@ StepResult StepRunner::step(int32_t anchor, std::span<const int32_t> drafts, boo
         graph_slot->instantiate(def);
         graph_slot->upload(s);
         CUDA_CHECK(cudaStreamSynchronize(s));
+    } else if (hybrid_graph) {
+        bool captured = false;
+        if (!prefix_slot) {
+            DecodeGraphDefinition def;
+            def.capture(s, [&] { enqueue_prefix(T, s); });
+            prefix_slot = std::make_unique<DecodeGraphExecutable>();
+            prefix_slot->instantiate(def);
+            prefix_slot->upload(s);
+            captured = true;
+        }
+        if (!suffix_slot) {
+            DecodeGraphDefinition def;
+            def.capture(s, [&] { enqueue_suffix(T, s, draft); });
+            suffix_slot = std::make_unique<DecodeGraphExecutable>();
+            suffix_slot->instantiate(def);
+            suffix_slot->upload(s);
+            captured = true;
+        }
+        if (captured) CUDA_CHECK(cudaStreamSynchronize(s));
     }
     const auto t0 = std::chrono::steady_clock::now();
     // Gather T * 2048 B of FP8 PLE rows from mmap/RAM into host-mapped pinned memory before launch
@@ -416,6 +511,10 @@ StepResult StepRunner::step(int32_t anchor, std::span<const int32_t> drafts, boo
     }
     if (graph) {
         graph_slot->launch(s);
+    } else if (hybrid_graph) {
+        prefix_slot->launch(s);
+        enqueue_offload_middle(T, s);
+        suffix_slot->launch(s);
     } else {
         enqueue_step(T, s, draft);
     }

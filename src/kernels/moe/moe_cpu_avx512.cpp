@@ -104,21 +104,23 @@ inline void pack_bf16_even_odd(const std::uint16_t* src, std::uint16_t* dst, int
 }
 
 #if QWENGINE_CPU_AVX512_BF16
-// Dot product of 2 NVFP4 rows (r0, r1) of length K against n_toks packed BF16 activation vectors.
-// Each row has K/2 packed E2M1 code bytes and K/16 E4M3 group scales.
-template <int K>
-inline void dot_nvfp4_2rows_avx512(const std::uint8_t* codes0, const std::uint8_t* scales0,
-                                   const std::uint8_t* codes1, const std::uint8_t* scales1,
-                                   const std::uint16_t* const* x_packed, int n_toks,
-                                   const float* e4m3_lut, float* out0, float* out1) noexcept {
+// Register-resident specialized dot product of 2 NVFP4 rows (r0, r1) of length K against N packed
+// BF16 activation vectors. Keeping N as a compile-time constant lets GCC hold all 2*N accumulators
+// in ZMM0..ZMM15 with zero stack spills across K/32 iterations (critical for M=8 DFlash2 verify).
+template <int K, int N>
+inline void dot_nvfp4_2rows_avx512_n(const std::uint8_t* codes0, const std::uint8_t* scales0,
+                                     const std::uint8_t* codes1, const std::uint8_t* scales1,
+                                     const std::uint16_t* const* x_packed, const float* e4m3_lut,
+                                     float* out0, float* out1) noexcept {
     const __m128i mask0f   = _mm_set1_epi8(0x0F);
     const __m512i lut_bf16 = _mm512_load_si512(kE2M1Bf16Lut);
     const __m512 zero      = _mm512_setzero_ps();
     constexpr __mmask16 kHiGroupMask = 0xF0F0u;
 
-    __m512 acc0[kMaxM];
-    __m512 acc1[kMaxM];
-    for (int m = 0; m < n_toks; ++m) {
+    __m512 acc0[N];
+    __m512 acc1[N];
+#pragma GCC unroll 8
+    for (int m = 0; m < N; ++m) {
         acc0[m] = zero;
         acc1[m] = zero;
     }
@@ -152,7 +154,8 @@ inline void dot_nvfp4_2rows_avx512(const std::uint8_t* codes0, const std::uint8_
                                                   _mm512_set1_ps(e4m3_lut[scales1[g]]),
                                                   _mm512_set1_ps(e4m3_lut[scales1[g + 1]]));
 
-        for (int m = 0; m < n_toks; ++m) {
+#pragma GCC unroll 8
+        for (int m = 0; m < N; ++m) {
             const __m512bh xv = std::bit_cast<__m512bh>(
                 _mm512_loadu_si512(reinterpret_cast<const void*>(x_packed[m] + k)));
             acc0[m] = _mm512_fmadd_ps(_mm512_dpbf16_ps(zero, w0, xv), sv0, acc0[m]);
@@ -160,9 +163,28 @@ inline void dot_nvfp4_2rows_avx512(const std::uint8_t* codes0, const std::uint8_
         }
     }
 
-    for (int m = 0; m < n_toks; ++m) {
+#pragma GCC unroll 8
+    for (int m = 0; m < N; ++m) {
         out0[m] = _mm512_reduce_add_ps(acc0[m]);
         out1[m] = _mm512_reduce_add_ps(acc1[m]);
+    }
+}
+
+template <int K>
+inline void dot_nvfp4_2rows_avx512(const std::uint8_t* codes0, const std::uint8_t* scales0,
+                                   const std::uint8_t* codes1, const std::uint8_t* scales1,
+                                   const std::uint16_t* const* x_packed, int n_toks,
+                                   const float* e4m3_lut, float* out0, float* out1) noexcept {
+    switch (n_toks) {
+    case 1: dot_nvfp4_2rows_avx512_n<K, 1>(codes0, scales0, codes1, scales1, x_packed, e4m3_lut, out0, out1); return;
+    case 2: dot_nvfp4_2rows_avx512_n<K, 2>(codes0, scales0, codes1, scales1, x_packed, e4m3_lut, out0, out1); return;
+    case 3: dot_nvfp4_2rows_avx512_n<K, 3>(codes0, scales0, codes1, scales1, x_packed, e4m3_lut, out0, out1); return;
+    case 4: dot_nvfp4_2rows_avx512_n<K, 4>(codes0, scales0, codes1, scales1, x_packed, e4m3_lut, out0, out1); return;
+    case 5: dot_nvfp4_2rows_avx512_n<K, 5>(codes0, scales0, codes1, scales1, x_packed, e4m3_lut, out0, out1); return;
+    case 6: dot_nvfp4_2rows_avx512_n<K, 6>(codes0, scales0, codes1, scales1, x_packed, e4m3_lut, out0, out1); return;
+    case 7: dot_nvfp4_2rows_avx512_n<K, 7>(codes0, scales0, codes1, scales1, x_packed, e4m3_lut, out0, out1); return;
+    case 8: dot_nvfp4_2rows_avx512_n<K, 8>(codes0, scales0, codes1, scales1, x_packed, e4m3_lut, out0, out1); return;
+    default: break;
     }
 }
 #endif

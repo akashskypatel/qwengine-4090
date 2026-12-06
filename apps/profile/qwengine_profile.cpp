@@ -121,7 +121,8 @@ void profile_step_breakdown(ModelRuntime& rt, int32_t T, int iters) {
                     dense_fp8(ws.E, pw.key, k::linear_store_bf16(ws.K));
                     dense_fp8(ws.E, pw.value, k::linear_store_bf16(ws.V));
                     const k::PleMixWeights mw{pw.norm_key.data, pw.norm_query.data, pw.norm_conv.data, pw.conv.data};
-                    k::ple_mix(ws.X, ws.K, ws.V, mw, st.ple_conv_state(), ws.c_record, T,
+                    __nv_bfloat16* c_rec = (io.pass == Pass::Prefill) ? ws.c_record_prefill : ws.c_record;
+                    k::ple_mix(ws.X, ws.K, ws.V, mw, st.ple_conv_state(), c_rec, T,
                                io.pass != Pass::Verify, ws.ple_ws, ws.ple_ws_bytes, s);
                 });
             }
