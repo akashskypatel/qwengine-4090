@@ -55,6 +55,7 @@ Measured on **NVIDIA GeForce RTX 4070 Ti Super** (`sm_89`, 16 GB VRAM, `672 GB/s
 ./build/apps/qwengine-serve \
   --model-dir /path/to/Qwen4-35B-A3B-NVFP4-Abliterated \
   --dflash-dir /path/to/Qwen4-35B-A3B-Dflash2 \
+  --dflash-full-head \
   --host 127.0.0.1 --port 8080 \
   --ctx 393216 --prefill-chunk 4096 --kv k8v4 --spec auto --moe-offload hybrid \
   --pending-timeout-ms 900000 --max-pending 16 --cors
