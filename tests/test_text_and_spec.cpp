@@ -3,8 +3,11 @@
 #include "engine/speculation.h"
 #include "qwengine/types.h"
 #include "serve/cli_common.h"
+#include "serve/openai_responses.h"
 #include "text/frontend.h"
 #include "text/output_session.h"
+
+#include <nlohmann/json.hpp>
 
 #include <filesystem>
 #include <iostream>
@@ -128,6 +131,117 @@ void test_qwen4_frontend_if_present() {
     std::cout << "  qwen4 frontend + reasoning + tool-call parsing ok\n";
 }
 
+void test_openai_responses_protocol() {
+    using Json = serve::RequestJson;
+    const Json req_json = Json::parse(R"({
+        "model": "Qwen4-35B-A3B-Uncensored",
+        "stream": true,
+        "instructions": "Be concise.",
+        "reasoning": {"effort": "xhigh"},
+        "chat_template_kwargs": {"reasoning_effort": "xhigh", "enable_thinking": true},
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "extra_params": {"top_k": 20, "min_p": 0.0},
+        "max_output_tokens": 2048,
+        "store": false,
+        "parallel_tool_calls": false,
+        "tools": [
+            {
+                "type": "function",
+                "name": "exec_command",
+                "description": "Run shell command",
+                "parameters": {"type": "object", "properties": {"cmd": {"type": "string"}}, "required": ["cmd"]},
+                "strict": true
+            },
+            {"type": "web_search"}
+        ],
+        "input": [
+            {"type": "message", "role": "user", "content": [
+                {"type": "input_text", "text": "Check files"},
+                {"type": "input_image", "image_url": "data:image/png;base64,AAAA"}
+            ]},
+            {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "Let me list files."}]},
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Listing now."}]},
+            {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "exec_command", "arguments": "{\"cmd\":\"ls\"}"},
+            {"type": "function_call_output", "call_id": "call_1", "output": "README.md"}
+        ]
+    })");
+
+    serve::RequestLimits limits;
+    limits.default_max_tokens = 8192;
+    auto parsed               = serve::parse_responses_request(req_json, limits);
+    require(parsed.model == "Qwen4-35B-A3B-Uncensored", "responses model mismatch");
+    require(parsed.stream, "responses stream mismatch");
+    require(parsed.generation.max_tokens == 2048, "responses max_output_tokens mismatch");
+    require(parsed.generation.reasoning_effort == ReasoningEffort::XHigh, "responses effort mismatch");
+    require(parsed.generation.enable_thinking == true, "responses enable_thinking mismatch");
+    require(parsed.generation.sampling.top_k == 20, "responses extra_params top_k mismatch");
+    require(parsed.generation.tools.size() == 1 && parsed.generation.tools[0].name == "exec_command",
+            "responses flat tool parsing failed");
+    // instructions(System) + user + merged assistant(reasoning+text+tool_call) + tool = 4 turns
+    require(parsed.generation.messages.size() == 4, "responses message merging count mismatch");
+    require(parsed.generation.messages[0].role == ChatRole::System, "turn 0 should be system");
+    require(parsed.generation.messages[1].role == ChatRole::User, "turn 1 should be user");
+    require(parsed.generation.messages[1].content[0].text.find("Image omitted") != std::string::npos,
+            "image placeholder missing");
+    require(parsed.generation.messages[2].role == ChatRole::Assistant, "turn 2 should be assistant");
+    require(parsed.generation.messages[2].reasoning_content == "Let me list files.",
+            "merged assistant reasoning mismatch");
+    require(parsed.generation.messages[2].content.size() == 1 &&
+                parsed.generation.messages[2].content[0].text == "Listing now.",
+            "merged assistant content mismatch");
+    require(parsed.generation.messages[2].tool_calls.size() == 1 &&
+                parsed.generation.messages[2].tool_calls[0].id == "call_1",
+            "merged assistant tool_call mismatch");
+    require(parsed.generation.messages[3].role == ChatRole::Tool &&
+                parsed.generation.messages[3].tool_call_id == "call_1",
+            "turn 3 should be tool");
+
+    // Verify non-streaming and streaming response encoding.
+    serve::GenerationOutcome outcome;
+    outcome.prompt_tokens                    = 100;
+    outcome.completion_tokens                = 25;
+    outcome.reasoning_tokens                 = 10;
+    outcome.metrics.reused_prompt_tokens     = 50;
+    outcome.reasoning                        = "Checking output.";
+    outcome.text                             = "Found README.md.";
+    outcome.finish_reason                    = FinishReason::StopToken;
+    outcome.tool_calls.push_back(GeneratedToolCall{"exec_command", R"({"cmd":"pwd"})"});
+
+    auto identity = serve::make_openai_responses_identity(parsed.model);
+    auto sync_str = serve::make_responses_response(identity, outcome);
+    auto sync_obj = nlohmann::json::parse(sync_str);
+    require(sync_obj["object"] == "response" && sync_obj["status"] == "completed",
+            "sync response envelope mismatch");
+    require(sync_obj["output"].size() == 3, "sync response output items mismatch");
+    require(sync_obj["output"][0]["type"] == "reasoning", "sync output 0 should be reasoning");
+    require(sync_obj["output"][1]["type"] == "message", "sync output 1 should be message");
+    require(sync_obj["output"][2]["type"] == "function_call" &&
+                sync_obj["output"][2]["name"] == "exec_command",
+            "sync output 2 should be function_call");
+    require(sync_obj["usage"]["input_tokens"] == 100 &&
+                sync_obj["usage"]["input_tokens_details"]["cached_tokens"] == 50,
+            "sync usage mismatch");
+
+    serve::OpenAIResponsesStream stream(identity);
+    std::string sse;
+    for (const auto& ev : stream.start()) { sse += ev; }
+    for (const auto& ev : stream.reasoning_delta("Checking ")) { sse += ev; }
+    for (const auto& ev : stream.reasoning_delta("output.")) { sse += ev; }
+    for (const auto& ev : stream.content_delta("Found README.md.")) { sse += ev; }
+    for (const auto& ev : stream.finish(outcome)) { sse += ev; }
+    require(sse.find("event: response.created\n") != std::string::npos, "missing response.created");
+    require(sse.find("event: response.reasoning_text.delta\n") != std::string::npos,
+            "missing reasoning delta");
+    require(sse.find("event: response.output_text.delta\n") != std::string::npos,
+            "missing output_text delta");
+    require(sse.find("event: response.function_call_arguments.done\n") != std::string::npos,
+            "missing function_call_arguments.done");
+    require(sse.find("event: response.completed\n") != std::string::npos,
+            "missing response.completed");
+    std::cout << "  openai_responses protocol ok\n";
+}
+
 }  // namespace
 
 int main() {
@@ -135,6 +249,7 @@ int main() {
     test_reasoning_effort_and_cli();
     test_speculation_controller();
     test_qwen4_frontend_if_present();
+    test_openai_responses_protocol();
     std::cout << "PASS\n";
     return 0;
 }
