@@ -45,3 +45,12 @@ target_link_libraries(test_loop PRIVATE
   qwengine_core
   CUDA::cudart)
 add_test(NAME loop COMMAND test_loop)
+
+add_executable(test_hybrid_moe test_hybrid_moe.cu)
+qwengine_internal_includes(test_hybrid_moe)
+target_link_libraries(test_hybrid_moe PRIVATE
+  qwengine_model
+  qwengine_kernels_moe
+  qwengine_core
+  CUDA::cudart)
+add_test(NAME hybrid_moe COMMAND test_hybrid_moe)

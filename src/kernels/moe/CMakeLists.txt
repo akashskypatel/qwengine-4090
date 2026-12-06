@@ -1,4 +1,5 @@
 add_library(qwengine_kernels_moe STATIC
+  moe_cpu_avx512.cpp
   moe_decode.cu
   moe_prefill.cu
 )

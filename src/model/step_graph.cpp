@@ -6,6 +6,8 @@
 #include "kernels/head/head.h"
 #include "kernels/ple/ple.h"
 
+#include <spdlog/spdlog.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -57,6 +59,12 @@ StepRunner::StepRunner(ModelRuntime& rt, bool use_graphs, bool mtp, bool logit_d
     }
     if (dflash_ && !rt_.has_dflash()) {
         throw std::invalid_argument("StepRunner: DFlash2 requires runtime DFlash2");
+    }
+    if (use_graphs_ && rt_.weights().has_offloaded_experts()) {
+        use_graphs_ = false;
+        spdlog::info(
+            "StepRunner: CUDA graphs disabled automatically for hybrid VRAM/RAM MoE offload ({}/40 GPU layers)",
+            rt_.weights().gpu_moe_layers());
     }
     {
         int dev = 0, sms = 0;

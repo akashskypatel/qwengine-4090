@@ -49,13 +49,99 @@ ModelRuntime::ModelRuntime(const RuntimeOptions& options) : options_(options) {
     const bool has_dflash = !options_.dflash_dir.empty();
     if (has_dflash) options_.mtp = false;
 
+    // Optional environment overrides for hybrid VRAM/RAM MoE offload.
+    if (options_.gpu_moe_layers < 0) {
+        if (const char* env = std::getenv("QWENGINE_GPU_MOE_LAYERS")) {
+            if (std::strcmp(env, "auto") != 0 && *env != '\0') {
+                options_.gpu_moe_layers = std::atoi(env);
+            }
+        }
+    }
+    if (options_.expert_cache_mb < 0) {
+        if (const char* env = std::getenv("QWENGINE_EXPERT_CACHE_MB")) {
+            if (std::strcmp(env, "auto") != 0 && *env != '\0') {
+                options_.expert_cache_mb = std::atoi(env);
+            }
+        }
+    }
+    if (options_.moe_offload == MoeOffloadMode::Auto) {
+        if (const char* env = std::getenv("QWENGINE_MOE_OFFLOAD")) {
+            if (std::strcmp(env, "cache") == 0) options_.moe_offload = MoeOffloadMode::Cache;
+            else if (std::strcmp(env, "cpu") == 0) options_.moe_offload = MoeOffloadMode::Cpu;
+            else if (std::strcmp(env, "hybrid") == 0) options_.moe_offload = MoeOffloadMode::Hybrid;
+        }
+    }
+    if (options_.cpu_threads <= 0) {
+        if (const char* env = std::getenv("QWENGINE_CPU_THREADS")) {
+            const int n = std::atoi(env);
+            if (n > 0) options_.cpu_threads = n;
+        }
+    }
+
+    // Pre-calculate exact VRAM requirements of state + workspace + draft head + expert offload pool
+    // so ModelWeights::load can auto-fit the maximum number of GPU-resident MoE layers cleanly.
+    StateOptions pre_sopt;
+    pre_sopt.max_context = options_.max_context;
+    pre_sopt.kv_format   = options_.kv;
+    pre_sopt.has_mtp     = options_.mtp;
+    pre_sopt.has_dflash  = has_dflash;
+    pre_sopt.loop_passes = (!options_.loop_dir.empty() && options_.loop_depth > 1)
+                               ? options_.loop_depth
+                               : 1;
+    const std::size_t pre_state_bytes = ModelState::device_bytes(pre_sopt);
+    const int32_t pre_cap =
+        ((options_.max_context + kernels::kQsaKvPageTokens - 1) / kernels::kQsaKvPageTokens) *
+        kernels::kQsaKvPageTokens;
+    WorkspaceOptions pre_wsopt;
+    pre_wsopt.max_tokens = options_.prefill_chunk;
+    pre_wsopt.logit_rows = options_.logit_rows;
+    pre_wsopt.max_blocks = (pre_cap + 3) / 4;
+    pre_wsopt.dense_bf16 = options_.dense_bf16;
+    pre_wsopt.has_dflash = has_dflash;
+    pre_wsopt.has_loop   = !options_.loop_dir.empty() && options_.loop_depth != 1;
+    const std::size_t pre_ws_bytes = WorkspaceBuffer::device_bytes(pre_wsopt);
+
+    const std::uint64_t draft_est  = (options_.mtp || (has_dflash && options_.dflash_use_draft_head))
+                                         ? (68ull << 20)
+                                         : 0ull;
+    const std::uint64_t dflash_est = has_dflash ? (384ull << 20) : 0ull;
+    const std::uint64_t safety_est = 640ull << 20;  // cuBLASLt + StepRunner + CUDA runtime cushion
+    const std::uint64_t dense_est  = options_.dense_bf16 ? (6900ull << 20) : (2400ull << 20);
+    const std::uint64_t full_exp   = (std::uint64_t(dims::kLayers) + (options_.mtp ? 1u : 0u)) *
+                                     ExpertLayerLayout::kTotal;
+
+    std::size_t free_vram_start = 0, total_vram_start = 0;
+    CUDA_CHECK(cudaMemGetInfo(&free_vram_start, &total_vram_start));
+    const std::uint64_t full_gpu_needed =
+        dense_est + full_exp + pre_state_bytes + pre_ws_bytes + draft_est + dflash_est + safety_est;
+    const bool expect_offload =
+        (options_.gpu_moe_layers >= 0 && options_.gpu_moe_layers < dims::kLayers) ||
+        (options_.gpu_moe_layers < 0 && std::uint64_t(free_vram_start) < full_gpu_needed);
+
+    const MoeOffloadMode resolved_offload = ExpertOffloadManager::resolve_mode(options_.moe_offload);
+    std::uint64_t desired_pool_bytes = 0;
+    if (expect_offload) {
+        if (options_.expert_cache_mb >= 0) {
+            desired_pool_bytes = std::uint64_t(options_.expert_cache_mb) << 20;
+        } else if (resolved_offload == MoeOffloadMode::Cpu) {
+            // Single-buffered 432 MiB prefill staging so Cpu mode keeps +1 extra GPU MoE layer.
+            desired_pool_bytes = 440ull << 20;
+        } else {
+            // 900 MiB = ~532 hot expert cache slots AND 2x432 MiB double-buffered prefill DMA!
+            desired_pool_bytes = 900ull << 20;
+        }
+    }
+
     try {
         SafetensorsModel sf(options_.model_dir);
         WeightsOptions wopt;
-        wopt.dense_bf16       = options_.dense_bf16;
-        wopt.load_mtp_experts = options_.mtp;
-        wopt.read_threads     = options_.read_threads;
-        weights_              = ModelWeights::load(sf, stream_, wopt);
+        wopt.dense_bf16         = options_.dense_bf16;
+        wopt.load_mtp_experts   = options_.mtp;
+        wopt.read_threads       = options_.read_threads;
+        wopt.gpu_moe_layers     = options_.gpu_moe_layers;
+        wopt.reserve_vram_bytes =
+            pre_state_bytes + pre_ws_bytes + draft_est + dflash_est + desired_pool_bytes + safety_est;
+        weights_                = ModelWeights::load(sf, stream_, wopt);
 
         if (has_dflash) {
             dflash_weights_ =
@@ -145,6 +231,27 @@ ModelRuntime::ModelRuntime(const RuntimeOptions& options) : options_(options) {
 
         cublas_ = std::make_unique<kernels::CublasLtContext>();
 
+        if (weights_.has_offloaded_experts()) {
+            std::size_t free_after_ws = 0, total_after_ws = 0;
+            CUDA_CHECK(cudaMemGetInfo(&free_after_ws, &total_after_ws));
+            const std::uint64_t kHeadroom = 256ull << 20;
+            std::uint64_t pool_bytes = desired_pool_bytes;
+            if (pool_bytes == 0 && options_.expert_cache_mb < 0) {
+                pool_bytes = (resolved_offload == MoeOffloadMode::Cpu) ? (440ull << 20)
+                                                                       : (900ull << 20);
+            }
+            if (free_after_ws > kHeadroom) {
+                pool_bytes = std::min<std::uint64_t>(pool_bytes, free_after_ws - kHeadroom);
+            } else {
+                pool_bytes = 0;
+            }
+            ExpertOffloadOptions eopt;
+            eopt.mode        = options_.moe_offload;
+            eopt.pool_bytes  = pool_bytes;
+            eopt.cpu_threads = options_.cpu_threads;
+            expert_offload_  = std::make_unique<ExpertOffloadManager>(eopt);
+        }
+
         // Keep the 19.07 GiB PLE table directly in VRAM on 48-96+ GB GPUs (zero page faults,
         // zero host gather, zero PCIe traffic). On 32 GB GPUs, stay on mmap + parallel gather +
         // background sequential page-cache pre-warming.
@@ -233,6 +340,7 @@ ModelRuntime::ModelRuntime(const RuntimeOptions& options) : options_(options) {
     ctx.aux_stream       = aux_stream_;
     ctx.dflash           = has_dflash ? &dflash_weights_ : nullptr;
     ctx.loop             = loop_weights_.loaded() ? &loop_weights_ : nullptr;
+    ctx.offload          = expert_offload_.get();
     forward_             = std::make_unique<Forward>(ctx);
 
     reset_sequence();
@@ -479,7 +587,22 @@ std::string ModelRuntime::summary() const {
     std::ostringstream o;
     o << std::fixed << std::setprecision(2)
       << "dense " << double(weights_.dense_vram_bytes()) / kGiB << " GiB, "
-      << "NVFP4 experts " << double(weights_.experts_vram_bytes()) / kGiB << " GiB, "
+      << "NVFP4 experts " << double(weights_.experts_vram_bytes()) / kGiB << " GiB VRAM ("
+      << weights_.gpu_moe_layers() << "/" << dims::kLayers << ")";
+    if (weights_.has_offloaded_experts()) {
+        o << " + " << double(weights_.experts_host_bytes()) / kGiB << " GiB RAM ("
+          << weights_.host_moe_layers() << "/" << dims::kLayers << ")";
+        if (expert_offload_) {
+            o << " [offload=" << moe_offload_mode_name(expert_offload_->mode())
+              << ", pool=" << (expert_offload_->vram_bytes() >> 20) << " MiB/"
+              << expert_offload_->cache_slots() << " slots";
+            if (expert_offload_->cpu_threads() > 0) {
+                o << ", cpu=" << expert_offload_->cpu_threads() << "T";
+            }
+            o << "]";
+        }
+    }
+    o << ", "
       << "state " << double(state_->bytes()) / kGiB << " GiB, "
       << "workspace " << double(workspace_->bytes()) / kGiB << " GiB, "
       << "PLE " << (ple_in_vram() ? "vram " : "mmap ")

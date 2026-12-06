@@ -317,9 +317,13 @@ void Engine::Impl::start_runtime() {
         ro.kv = kernels::QsaKvFormat::BF16;
         break;
     }
-    ro.dense_bf16   = options.dense_bf16;
-    ro.mtp          = mtp;
-    ro.read_threads = options.read_threads;
+    ro.dense_bf16      = options.dense_bf16;
+    ro.mtp             = mtp;
+    ro.read_threads    = options.read_threads;
+    ro.gpu_moe_layers  = options.gpu_moe_layers;
+    ro.expert_cache_mb = options.expert_cache_mb;
+    ro.moe_offload     = options.moe_offload;
+    ro.cpu_threads     = options.cpu_threads;
 
     rt_     = std::make_unique<model::ModelRuntime>(ro);
     runner_ = std::make_unique<model::StepRunner>(*rt_, options.use_cuda_graph, mtp,
@@ -358,7 +362,7 @@ void Engine::Impl::start_runtime() {
     memory.dense_weight_bytes   =
         rt_->weights().dense_vram_bytes() + rt_->dflash_weights().vram_bytes() +
         rt_->loop_weights().vram_bytes() + rt_->ple_vram_bytes();
-    memory.expert_weight_bytes  = rt_->weights().experts_vram_bytes();
+    memory.expert_weight_bytes  = rt_->weights().experts_vram_bytes() + rt_->expert_cache_vram_bytes();
     memory.state_bytes          = rt_->state().bytes();
     memory.workspace_bytes      = rt_->workspace_buffer().bytes();
     memory.host_embed_bytes     = rt_->weights().host_bytes();

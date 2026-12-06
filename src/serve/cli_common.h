@@ -20,6 +20,7 @@ enum class LogLevel : std::uint8_t { Trace, Debug, Info, Warning, Error, Critica
 [[nodiscard]] std::uint64_t parse_u64(const char* text, const char* label);
 [[nodiscard]] KvCacheStorage parse_kv_storage(std::string_view value); // k8v8 | k8v4 | bf16
 [[nodiscard]] SpeculativeBackend parse_spec_backend(std::string_view value); // auto|mtp|lookup|none
+[[nodiscard]] MoeOffloadMode parse_moe_offload(std::string_view value);      // auto|cache|cpu|hybrid
 [[nodiscard]] bool parse_dense_bf16(std::string_view value);                 // fp8 | bf16
 
 // Supplies the value of the current flag (advancing argv) or throws "<flag> needs a value".

@@ -1,0 +1,605 @@
+#include "model/expert_offload.h"
+
+#include "core/device.h"
+
+#include <spdlog/spdlog.h>
+
+#include <algorithm>
+#include <cstring>
+#include <limits>
+#include <stdexcept>
+
+namespace qwengine::model {
+namespace {
+
+constexpr int kH    = dims::kHidden;
+constexpr int kTopK = dims::kTopK;
+constexpr int kMaxM = dims::kMaxStepTokens;
+
+// In-place FP32 vector add: dst[i] += src[i] (used to merge CPU misses into y_shared before
+// moe_down_combine_decode runs on GPU hits).
+__global__ void moe_add_f32_kernel(float* __restrict__ dst, const float* __restrict__ src, int n) {
+    const int i = static_cast<int>(blockIdx.x) * static_cast<int>(blockDim.x) +
+                  static_cast<int>(threadIdx.x);
+    if (i < n) dst[i] += src[i];
+}
+
+// Fused CPU routed output + shared expert + 4-stream GR residual write:
+//   acc = y_cpu[t][c] + (y_shared ? y_shared[t][c] : 0)
+//   X[t][s][c] += inj[t][s] * acc
+__global__ void moe_combine_cpu_gr_kernel(const float* __restrict__ y_cpu,
+                                          const float* __restrict__ y_shared,
+                                          const float* __restrict__ inj, float* __restrict__ X,
+                                          int M) {
+    const int t = static_cast<int>(blockIdx.y);
+    const int c = static_cast<int>(blockIdx.x) * static_cast<int>(blockDim.x) +
+                  static_cast<int>(threadIdx.x);
+    if (t >= M || c >= kH) return;
+    float acc = y_cpu[static_cast<std::size_t>(t) * kH + c];
+    if (y_shared != nullptr) {
+        acc += y_shared[static_cast<std::size_t>(t) * kH + c];
+    }
+    const float4 g  = *reinterpret_cast<const float4*>(inj + static_cast<std::size_t>(t) * 4);
+    float* xbase    = X + static_cast<std::size_t>(t) * dims::kStreamHidden + c;
+    xbase[0 * kH]   = fmaf(g.x, acc, xbase[0 * kH]);
+    xbase[1 * kH]   = fmaf(g.y, acc, xbase[1 * kH]);
+    xbase[2 * kH]   = fmaf(g.z, acc, xbase[2 * kH]);
+    xbase[3 * kH]   = fmaf(g.w, acc, xbase[3 * kH]);
+}
+
+std::int32_t max_slots_in_bytes(std::uint64_t bytes) noexcept {
+    constexpr std::uint64_t kSlotBytes = ExpertLayerLayout::kExpertBytes;
+    if (bytes < kSlotBytes + 2048) return 0;
+    // Account for 7 section alignments (<= 7 * 256 = 1792 B).
+    const std::uint64_t usable = bytes - 2048;
+    return static_cast<std::int32_t>(usable / kSlotBytes);
+}
+
+std::uint64_t bytes_for_slots(std::int32_t slots) noexcept {
+    const std::uint64_t s = static_cast<std::uint64_t>(std::max(slots, 0));
+    std::uint64_t off     = 0;
+    off = ExpertLayerLayout::align_up(off + s * ExpertLayerLayout::kW13CodeExp);
+    off = ExpertLayerLayout::align_up(off + s * ExpertLayerLayout::kW13ScaleExp);
+    off = ExpertLayerLayout::align_up(off + s * sizeof(float));
+    off = ExpertLayerLayout::align_up(off + s * sizeof(float));
+    off = ExpertLayerLayout::align_up(off + s * ExpertLayerLayout::kW2CodeExp);
+    off = ExpertLayerLayout::align_up(off + s * ExpertLayerLayout::kW2ScaleExp);
+    off = ExpertLayerLayout::align_up(off + s * sizeof(float));
+    return off;
+}
+
+}  // namespace
+
+MoeOffloadMode ExpertOffloadManager::resolve_mode(MoeOffloadMode mode) noexcept {
+    if (mode != MoeOffloadMode::Auto) return mode;
+    return kernels::cpu_moe_has_avx512_bf16() ? MoeOffloadMode::Hybrid : MoeOffloadMode::Cache;
+}
+
+ExpertOffloadManager::ExpertOffloadManager(const ExpertOffloadOptions& options)
+    : mode_(resolve_mode(options.mode)), promote_hits_(std::max(1, options.promote_hits)) {
+    std::uint64_t pool_bytes = options.pool_bytes;
+    // Cache mode needs at least 64 slots (~109 MiB) so a full M=8 verify batch never self-evicts.
+    const std::uint64_t kMinCacheBytes = bytes_for_slots(kMaxM * kTopK);
+    if (mode_ == MoeOffloadMode::Cache && pool_bytes < kMinCacheBytes) {
+        pool_bytes = kMinCacheBytes;
+    }
+
+    if (pool_bytes > 0) {
+        pool_            = DeviceBuffer(static_cast<std::size_t>(pool_bytes));
+        cache_slots_     = max_slots_in_bytes(pool_.bytes);
+        double_buffered_ = pool_.bytes >= 2 * ExpertLayerLayout::kTotal;
+
+        if (cache_slots_ > 0) {
+            auto* base        = static_cast<std::uint8_t*>(pool_.p);
+            const std::uint64_t s = static_cast<std::uint64_t>(cache_slots_);
+            std::uint64_t off = 0;
+            cache_w13_        = base + off;
+            off               = ExpertLayerLayout::align_up(off + s * ExpertLayerLayout::kW13CodeExp);
+            cache_w13_scale_  = base + off;
+            off               = ExpertLayerLayout::align_up(off + s * ExpertLayerLayout::kW13ScaleExp);
+            cache_w13_gf_     = reinterpret_cast<float*>(base + off);
+            off               = ExpertLayerLayout::align_up(off + s * sizeof(float));
+            cache_w13_uf_     = reinterpret_cast<float*>(base + off);
+            off               = ExpertLayerLayout::align_up(off + s * sizeof(float));
+            cache_w2_         = base + off;
+            off               = ExpertLayerLayout::align_up(off + s * ExpertLayerLayout::kW2CodeExp);
+            cache_w2_scale_   = base + off;
+            off               = ExpertLayerLayout::align_up(off + s * ExpertLayerLayout::kW2ScaleExp);
+            cache_w2_f_       = reinterpret_cast<float*>(base + off);
+
+            cache_view_.w13             = cache_w13_;
+            cache_view_.w13_scale       = cache_w13_scale_;
+            cache_view_.w13_gate_factor = cache_w13_gf_;
+            cache_view_.w13_up_factor   = cache_w13_uf_;
+            cache_view_.w2              = cache_w2_;
+            cache_view_.w2_scale        = cache_w2_scale_;
+            cache_view_.w2_factor       = cache_w2_f_;
+            slots_.resize(std::size_t(cache_slots_));
+        }
+    }
+
+    xchg_buf_  = MappedHostBuffer(sizeof(ExchangeBuf));
+    xchg_host_ = static_cast<ExchangeBuf*>(xchg_buf_.data());
+    xchg_dev_  = static_cast<ExchangeBuf*>(xchg_buf_.device_ptr());
+
+    CUDA_CHECK(cudaStreamCreateWithFlags(&transfer_stream_, cudaStreamNonBlocking));
+    CUDA_CHECK(cudaEventCreateWithFlags(&main_done_, cudaEventDisableTiming));
+    CUDA_CHECK(cudaEventCreateWithFlags(&promo_done_, cudaEventDisableTiming));
+    for (int i = 0; i < 2; ++i) {
+        CUDA_CHECK(cudaEventCreateWithFlags(&prefetch_done_[i], cudaEventDisableTiming));
+        CUDA_CHECK(cudaEventCreateWithFlags(&compute_done_[i], cudaEventDisableTiming));
+    }
+
+    for (auto& row : slot_of_) row.fill(-1);
+    for (auto& row : freq_) row.fill(0);
+
+    if (mode_ == MoeOffloadMode::Cpu || mode_ == MoeOffloadMode::Hybrid) {
+        cpu_exec_ = std::make_unique<kernels::CpuMoeExecutor>(options.cpu_threads,
+                                                              /*pin_physical_cores=*/true);
+    }
+
+    spdlog::info(
+        "MoE offload ready: mode={} (avx512_bf16={}), pool={:.0f} MiB ({} expert slots, prefill={}), cpu_threads={}",
+        moe_offload_mode_name(mode_), kernels::cpu_moe_has_avx512_bf16() ? "yes" : "no",
+        double(pool_.bytes) / double(1 << 20), cache_slots_,
+        double_buffered_ ? "double-buf DMA"
+                         : (pool_.bytes >= ExpertLayerLayout::kTotal ? "single-buf DMA" : "UVA"),
+        cpu_threads());
+}
+
+ExpertOffloadManager::~ExpertOffloadManager() {
+    if (transfer_stream_) {
+        cudaStreamSynchronize(transfer_stream_);
+        cudaStreamDestroy(transfer_stream_);
+    }
+    if (main_done_) cudaEventDestroy(main_done_);
+    if (promo_done_) cudaEventDestroy(promo_done_);
+    for (int i = 0; i < 2; ++i) {
+        if (prefetch_done_[i]) cudaEventDestroy(prefetch_done_[i]);
+        if (compute_done_[i]) cudaEventDestroy(compute_done_[i]);
+    }
+}
+
+void ExpertOffloadManager::wait_pending_promotion() {
+    if (!promo_pending_) return;
+    CUDA_CHECK(cudaEventSynchronize(promo_done_));
+    if (promo_slot_ >= 0 && promo_layer_ >= 0 && promo_expert_ >= 0) {
+        slot_of_[std::size_t(promo_layer_)][std::size_t(promo_expert_)] = promo_slot_;
+        CacheSlotMeta& meta = slots_[std::size_t(promo_slot_)];
+        meta.layer          = static_cast<std::int16_t>(promo_layer_);
+        meta.expert         = static_cast<std::int16_t>(promo_expert_);
+        meta.lru            = ++tick_;
+    }
+    promo_pending_ = false;
+    promo_slot_    = -1;
+    promo_layer_   = -1;
+    promo_expert_  = -1;
+}
+
+void ExpertOffloadManager::poll_pending_promotion() {
+    if (!promo_pending_) return;
+    const cudaError_t q = cudaEventQuery(promo_done_);
+    if (q == cudaSuccess) {
+        if (promo_slot_ >= 0 && promo_layer_ >= 0 && promo_expert_ >= 0) {
+            slot_of_[std::size_t(promo_layer_)][std::size_t(promo_expert_)] = promo_slot_;
+            CacheSlotMeta& meta = slots_[std::size_t(promo_slot_)];
+            meta.layer          = static_cast<std::int16_t>(promo_layer_);
+            meta.expert         = static_cast<std::int16_t>(promo_expert_);
+            meta.lru            = ++tick_;
+        }
+        promo_pending_ = false;
+        promo_slot_    = -1;
+        promo_layer_   = -1;
+        promo_expert_  = -1;
+    } else if (q != cudaErrorNotReady) {
+        CUDA_CHECK(q);
+    }
+}
+
+void ExpertOffloadManager::invalidate_cache() {
+    wait_pending_promotion();
+    for (auto& row : slot_of_) row.fill(-1);
+    for (auto& s : slots_) {
+        s.layer  = -1;
+        s.expert = -1;
+        s.lru    = 0;
+        s.pin    = 0;
+    }
+    prefetched_layer_[0] = -1;
+    prefetched_layer_[1] = -1;
+    prefill_dirty_       = false;
+}
+
+std::int32_t ExpertOffloadManager::pick_victim_slot(std::uint64_t pin_id) {
+    std::int32_t best_slot = -1;
+    std::uint64_t best_lru = std::numeric_limits<std::uint64_t>::max();
+    for (std::int32_t s = 0; s < cache_slots_; ++s) {
+        if (promo_pending_ && s == promo_slot_) continue;
+        const CacheSlotMeta& m = slots_[std::size_t(s)];
+        if (m.pin == pin_id) continue;
+        if (m.layer < 0) return s;  // empty slot
+        if (m.lru < best_lru) {
+            best_lru  = m.lru;
+            best_slot = s;
+        }
+    }
+    if (best_slot < 0) {
+        throw std::runtime_error("ExpertOffloadManager: no unpinned cache slot available");
+    }
+    return best_slot;
+}
+
+void ExpertOffloadManager::copy_expert_to_slot(std::int32_t slot, std::int32_t expert,
+                                               const kernels::Nvfp4Experts& host_exp,
+                                               float* factor_stage, cudaStream_t s) {
+    const std::uint64_t su = static_cast<std::uint64_t>(slot);
+    const std::uint64_t eu = static_cast<std::uint64_t>(expert);
+    CUDA_CHECK(cudaMemcpyAsync(cache_w13_ + su * ExpertLayerLayout::kW13CodeExp,
+                               host_exp.w13 + eu * ExpertLayerLayout::kW13CodeExp,
+                               ExpertLayerLayout::kW13CodeExp, cudaMemcpyHostToDevice, s));
+    CUDA_CHECK(cudaMemcpyAsync(cache_w13_scale_ + su * ExpertLayerLayout::kW13ScaleExp,
+                               host_exp.w13_scale + eu * ExpertLayerLayout::kW13ScaleExp,
+                               ExpertLayerLayout::kW13ScaleExp, cudaMemcpyHostToDevice, s));
+    CUDA_CHECK(cudaMemcpyAsync(cache_w2_ + su * ExpertLayerLayout::kW2CodeExp,
+                               host_exp.w2 + eu * ExpertLayerLayout::kW2CodeExp,
+                               ExpertLayerLayout::kW2CodeExp, cudaMemcpyHostToDevice, s));
+    CUDA_CHECK(cudaMemcpyAsync(cache_w2_scale_ + su * ExpertLayerLayout::kW2ScaleExp,
+                               host_exp.w2_scale + eu * ExpertLayerLayout::kW2ScaleExp,
+                               ExpertLayerLayout::kW2ScaleExp, cudaMemcpyHostToDevice, s));
+    factor_stage[0] = host_exp.w13_gate_factor[eu];
+    factor_stage[1] = host_exp.w13_up_factor[eu];
+    factor_stage[2] = host_exp.w2_factor[eu];
+    CUDA_CHECK(cudaMemcpyAsync(cache_w13_gf_ + su, factor_stage + 0, sizeof(float),
+                               cudaMemcpyHostToDevice, s));
+    CUDA_CHECK(cudaMemcpyAsync(cache_w13_uf_ + su, factor_stage + 1, sizeof(float),
+                               cudaMemcpyHostToDevice, s));
+    CUDA_CHECK(cudaMemcpyAsync(cache_w2_f_ + su, factor_stage + 2, sizeof(float),
+                               cudaMemcpyHostToDevice, s));
+    stats_.pcie_bytes += ExpertLayerLayout::kExpertBytes;
+}
+
+void ExpertOffloadManager::run_decode(std::int32_t layer_slot, const __nv_bfloat16* x_dev,
+                                      std::int32_t M, std::int32_t* idx_dev, float* wts_dev,
+                                      __nv_bfloat16* act_dev, const kernels::Nvfp4Experts& host_exp,
+                                      float* y_shared_dev, const float* inj_dev, float* X_dev,
+                                      cudaStream_t stream,
+                                      const std::function<void()>& join_aux) {
+    if (layer_slot < 0 || layer_slot >= kMaxLayerSlots) {
+        throw std::out_of_range("ExpertOffloadManager::run_decode: invalid layer_slot");
+    }
+    if (M <= 0 || M > kMaxM) {
+        throw std::invalid_argument("ExpertOffloadManager::run_decode: M must be in 1..8");
+    }
+
+    // If a previous T>8 prefill overwrote pool_ with raw layer staging, clear cache directory once.
+    if (prefill_dirty_) {
+        CUDA_CHECK(cudaStreamSynchronize(transfer_stream_));
+        invalidate_cache();
+    }
+    poll_pending_promotion();
+
+    const int nslots = M * kTopK;
+
+    // ------------------------------------------------------------------------- CPU-only mode
+    if (mode_ == MoeOffloadMode::Cpu || (mode_ == MoeOffloadMode::Hybrid && cache_slots_ <= 0)) {
+        CUDA_CHECK(cudaMemcpyAsync(xchg_host_->idx, idx_dev, sizeof(std::int32_t) * std::size_t(nslots),
+                                   cudaMemcpyDeviceToHost, stream));
+        CUDA_CHECK(cudaMemcpyAsync(xchg_host_->wts, wts_dev, sizeof(float) * std::size_t(nslots),
+                                   cudaMemcpyDeviceToHost, stream));
+        CUDA_CHECK(cudaMemcpyAsync(xchg_host_->x_bf16, x_dev,
+                                   sizeof(std::uint16_t) * std::size_t(M) * kH,
+                                   cudaMemcpyDeviceToHost, stream));
+        CUDA_CHECK(cudaStreamSynchronize(stream));
+
+        cpu_exec_->eval_decode(xchg_host_->x_bf16, M, xchg_host_->idx, xchg_host_->wts, host_exp,
+                               xchg_host_->y_cpu);
+        stats_.cpu_experts += static_cast<std::uint64_t>(nslots);
+
+        if (join_aux) join_aux();
+        moe_combine_cpu_gr_kernel<<<dim3(kH / 256, static_cast<unsigned>(M)), 256, 0, stream>>>(
+            xchg_dev_->y_cpu, y_shared_dev, inj_dev, X_dev, M);
+        CUDA_CHECK(cudaGetLastError());
+        return;
+    }
+
+    // ------------------------------------------------------------------------- Cache-only mode
+    if (mode_ == MoeOffloadMode::Cache) {
+        CUDA_CHECK(cudaMemcpyAsync(xchg_host_->idx, idx_dev, sizeof(std::int32_t) * std::size_t(nslots),
+                                   cudaMemcpyDeviceToHost, stream));
+        CUDA_CHECK(cudaStreamSynchronize(stream));
+
+        const std::uint64_t pin = ++step_pin_;
+        auto& lslots = slot_of_[std::size_t(layer_slot)];
+
+        // First pass: pin existing cache hits so misses cannot evict them.
+        for (int i = 0; i < nslots; ++i) {
+            const std::int32_t e  = xchg_host_->idx[i];
+            const std::int32_t sl = lslots[std::size_t(e)];
+            if (sl >= 0) {
+                slots_[std::size_t(sl)].pin = pin;
+                slots_[std::size_t(sl)].lru = ++tick_;
+            }
+        }
+
+        // Second pass: resolve misses via DMA into victim slots.
+        int miss_f_idx = 0;
+        for (int i = 0; i < nslots; ++i) {
+            const std::int32_t e = xchg_host_->idx[i];
+            std::int32_t sl      = lslots[std::size_t(e)];
+            if (sl >= 0) {
+                ++stats_.cache_hits;
+            } else {
+                ++stats_.cache_misses;
+                sl = pick_victim_slot(pin);
+                CacheSlotMeta& meta = slots_[std::size_t(sl)];
+                if (meta.layer >= 0 && meta.expert >= 0) {
+                    slot_of_[std::size_t(meta.layer)][std::size_t(meta.expert)] = -1;
+                }
+                meta.layer  = static_cast<std::int16_t>(layer_slot);
+                meta.expert = static_cast<std::int16_t>(e);
+                meta.pin    = pin;
+                meta.lru    = ++tick_;
+                lslots[std::size_t(e)] = sl;
+
+                // Use per-miss slots in batch factor staging to avoid overwrite before H2D finishes.
+                const int fi = miss_f_idx++;
+                xchg_host_->batch_gf[fi]  = host_exp.w13_gate_factor[e];
+                xchg_host_->batch_uf[fi]  = host_exp.w13_up_factor[e];
+                xchg_host_->batch_w2f[fi] = host_exp.w2_factor[e];
+                const std::uint64_t su    = static_cast<std::uint64_t>(sl);
+                const std::uint64_t eu    = static_cast<std::uint64_t>(e);
+                CUDA_CHECK(cudaMemcpyAsync(cache_w13_ + su * ExpertLayerLayout::kW13CodeExp,
+                                           host_exp.w13 + eu * ExpertLayerLayout::kW13CodeExp,
+                                           ExpertLayerLayout::kW13CodeExp, cudaMemcpyHostToDevice,
+                                           stream));
+                CUDA_CHECK(cudaMemcpyAsync(cache_w13_scale_ + su * ExpertLayerLayout::kW13ScaleExp,
+                                           host_exp.w13_scale + eu * ExpertLayerLayout::kW13ScaleExp,
+                                           ExpertLayerLayout::kW13ScaleExp, cudaMemcpyHostToDevice,
+                                           stream));
+                CUDA_CHECK(cudaMemcpyAsync(cache_w2_ + su * ExpertLayerLayout::kW2CodeExp,
+                                           host_exp.w2 + eu * ExpertLayerLayout::kW2CodeExp,
+                                           ExpertLayerLayout::kW2CodeExp, cudaMemcpyHostToDevice,
+                                           stream));
+                CUDA_CHECK(cudaMemcpyAsync(cache_w2_scale_ + su * ExpertLayerLayout::kW2ScaleExp,
+                                           host_exp.w2_scale + eu * ExpertLayerLayout::kW2ScaleExp,
+                                           ExpertLayerLayout::kW2ScaleExp, cudaMemcpyHostToDevice,
+                                           stream));
+                CUDA_CHECK(cudaMemcpyAsync(cache_w13_gf_ + su, xchg_host_->batch_gf + fi,
+                                           sizeof(float), cudaMemcpyHostToDevice, stream));
+                CUDA_CHECK(cudaMemcpyAsync(cache_w13_uf_ + su, xchg_host_->batch_uf + fi,
+                                           sizeof(float), cudaMemcpyHostToDevice, stream));
+                CUDA_CHECK(cudaMemcpyAsync(cache_w2_f_ + su, xchg_host_->batch_w2f + fi,
+                                           sizeof(float), cudaMemcpyHostToDevice, stream));
+                stats_.pcie_bytes += ExpertLayerLayout::kExpertBytes;
+            }
+            xchg_host_->gpu_idx[i] = sl;
+            ++stats_.gpu_experts;
+        }
+
+        CUDA_CHECK(cudaMemcpyAsync(idx_dev, xchg_host_->gpu_idx,
+                                   sizeof(std::int32_t) * std::size_t(nslots),
+                                   cudaMemcpyHostToDevice, stream));
+        kernels::moe_up_decode(x_dev, M, idx_dev, cache_view_, act_dev, /*pdl=*/false, stream);
+        if (join_aux) join_aux();
+        kernels::moe_down_combine_decode(act_dev, M, idx_dev, wts_dev, cache_view_, y_shared_dev,
+                                         inj_dev, X_dev, /*pdl=*/false, stream);
+        return;
+    }
+
+    // ------------------------------------------------------------------------- Hybrid mode
+    // Partition slots into GPU cache hits (run on RTX 4070 Ti Super at 672 GB/s) and cold misses
+    // (run in parallel on Ryzen 9 7950X3D AVX-512 BF16 cores at ~70 GB/s DDR5, with 1 hot miss
+    // asynchronously promoted into the GPU LRU cache behind the next layer!).
+    CUDA_CHECK(cudaMemcpyAsync(xchg_host_->idx, idx_dev, sizeof(std::int32_t) * std::size_t(nslots),
+                               cudaMemcpyDeviceToHost, stream));
+    CUDA_CHECK(cudaMemcpyAsync(xchg_host_->wts, wts_dev, sizeof(float) * std::size_t(nslots),
+                               cudaMemcpyDeviceToHost, stream));
+    CUDA_CHECK(cudaMemcpyAsync(xchg_host_->x_bf16, x_dev,
+                               sizeof(std::uint16_t) * std::size_t(M) * kH,
+                               cudaMemcpyDeviceToHost, stream));
+    CUDA_CHECK(cudaStreamSynchronize(stream));
+
+    const std::uint64_t pin = ++step_pin_;
+    auto& lslots = slot_of_[std::size_t(layer_slot)];
+    auto& lfreq  = freq_[std::size_t(layer_slot)];
+
+    std::int32_t cpu_idx[kMaxM * kTopK];
+    std::int32_t first_hit_slot = -1;
+    int gpu_hit_count           = 0;
+    int cpu_miss_count          = 0;
+    std::int32_t promo_cand     = -1;
+    std::uint16_t promo_cand_f  = 0;
+
+    for (int i = 0; i < nslots; ++i) {
+        const std::int32_t e  = xchg_host_->idx[i];
+        const std::int32_t sl = lslots[std::size_t(e)];
+        if (sl >= 0) {
+            slots_[std::size_t(sl)].pin = pin;
+            slots_[std::size_t(sl)].lru = ++tick_;
+            xchg_host_->gpu_idx[i]      = sl;
+            xchg_host_->gpu_wts[i]      = xchg_host_->wts[i];
+            cpu_idx[i]                  = -1;
+            if (first_hit_slot < 0) first_hit_slot = sl;
+            ++gpu_hit_count;
+            ++stats_.cache_hits;
+            ++stats_.gpu_experts;
+        } else {
+            xchg_host_->gpu_idx[i] = -1;
+            xchg_host_->gpu_wts[i] = 0.0f;
+            cpu_idx[i]             = e;
+            ++cpu_miss_count;
+            ++stats_.cache_misses;
+            ++stats_.cpu_experts;
+
+            std::uint16_t& f = lfreq[std::size_t(e)];
+            if (f < 65535u) ++f;
+            // Promote immediately while cache is still filling, or once freq >= promote_hits_.
+            const bool eligible = (f >= static_cast<std::uint16_t>(promote_hits_)) ||
+                                  (stats_.promotions < static_cast<std::uint64_t>(cache_slots_));
+            if (eligible && f > promo_cand_f &&
+                !(promo_pending_ && promo_layer_ == layer_slot && promo_expert_ == e)) {
+                promo_cand_f = f;
+                promo_cand   = e;
+            }
+        }
+    }
+
+    // Launch GPU hits immediately so GPU moe_up_decode + shared_expert run concurrently with CPU!
+    if (gpu_hit_count > 0) {
+        for (int i = 0; i < nslots; ++i) {
+            if (xchg_host_->gpu_idx[i] < 0) xchg_host_->gpu_idx[i] = first_hit_slot;
+        }
+        CUDA_CHECK(cudaMemcpyAsync(idx_dev, xchg_host_->gpu_idx,
+                                   sizeof(std::int32_t) * std::size_t(nslots),
+                                   cudaMemcpyHostToDevice, stream));
+        CUDA_CHECK(cudaMemcpyAsync(wts_dev, xchg_host_->gpu_wts,
+                                   sizeof(float) * std::size_t(nslots),
+                                   cudaMemcpyHostToDevice, stream));
+        kernels::moe_up_decode(x_dev, M, idx_dev, cache_view_, act_dev, /*pdl=*/false, stream);
+    }
+
+    // Run CPU misses on 7950X3D while GPU executes moe_up_decode + shared_expert in parallel!
+    if (cpu_miss_count > 0) {
+        cpu_exec_->eval_decode(xchg_host_->x_bf16, M, cpu_idx, xchg_host_->wts, host_exp,
+                               xchg_host_->y_cpu);
+    }
+
+    if (join_aux) join_aux();
+
+    if (gpu_hit_count > 0 && cpu_miss_count > 0) {
+        float* combine_shared = y_shared_dev;
+        if (combine_shared != nullptr) {
+            const int total_f = M * kH;
+            moe_add_f32_kernel<<<(total_f + 255) / 256, 256, 0, stream>>>(
+                combine_shared, xchg_dev_->y_cpu, total_f);
+            CUDA_CHECK(cudaGetLastError());
+        } else {
+            combine_shared = xchg_dev_->y_cpu;
+        }
+        kernels::moe_down_combine_decode(act_dev, M, idx_dev, wts_dev, cache_view_, combine_shared,
+                                         inj_dev, X_dev, /*pdl=*/false, stream);
+    } else if (gpu_hit_count > 0) {
+        kernels::moe_down_combine_decode(act_dev, M, idx_dev, wts_dev, cache_view_, y_shared_dev,
+                                         inj_dev, X_dev, /*pdl=*/false, stream);
+    } else {
+        moe_combine_cpu_gr_kernel<<<dim3(kH / 256, static_cast<unsigned>(M)), 256, 0, stream>>>(
+            xchg_dev_->y_cpu, y_shared_dev, inj_dev, X_dev, M);
+        CUDA_CHECK(cudaGetLastError());
+    }
+
+    // Async background promotion of at most 1 hot miss on transfer_stream_ (hidden behind next layer!).
+    if (promo_cand >= 0 && !promo_pending_ && cache_slots_ > 0) {
+        const std::int32_t victim = pick_victim_slot(pin);
+        CacheSlotMeta& meta       = slots_[std::size_t(victim)];
+        if (meta.layer >= 0 && meta.expert >= 0) {
+            slot_of_[std::size_t(meta.layer)][std::size_t(meta.expert)] = -1;
+        }
+        meta.layer  = -1;
+        meta.expert = -1;
+        meta.pin    = 0;
+
+        CUDA_CHECK(cudaEventRecord(main_done_, stream));
+        CUDA_CHECK(cudaStreamWaitEvent(transfer_stream_, main_done_, 0));
+        copy_expert_to_slot(victim, promo_cand, host_exp, xchg_host_->promo_factors,
+                            transfer_stream_);
+        CUDA_CHECK(cudaEventRecord(promo_done_, transfer_stream_));
+        promo_pending_ = true;
+        promo_slot_    = victim;
+        promo_layer_   = layer_slot;
+        promo_expert_  = promo_cand;
+        ++stats_.promotions;
+    }
+}
+
+void ExpertOffloadManager::run_prefill(std::int32_t layer_slot, const __nv_bfloat16* x_dev,
+                                       const float* router_logits_dev, std::int32_t router_ld,
+                                       std::int32_t T, const kernels::Nvfp4Experts& host_exp,
+                                       const kernels::Nvfp4Experts& uva_exp, float* y_shared_dev,
+                                       const float* inj_dev, float* X_dev,
+                                       const kernels::MoePrefillWorkspace& prefill_ws,
+                                       const kernels::MoeDecodeWorkspace& decode_ws,
+                                       std::int32_t next_layer_slot,
+                                       const std::uint8_t* next_host_base, cudaStream_t stream) {
+    if (T <= 0) return;
+
+    // Tiny prefills (T <= 8, e.g. interactive chat turns): run through the decode/cache path
+    // so we preserve the warm decode LRU cache and avoid copying 432 MiB for a few tokens.
+    if (T <= kMaxM) {
+        kernels::moe_route_decode(router_logits_dev, router_ld, T, decode_ws.idx, decode_ws.wts,
+                                  stream);
+        run_decode(layer_slot, x_dev, T, decode_ws.idx, decode_ws.wts, decode_ws.act, host_exp,
+                   y_shared_dev, inj_dev, X_dev, stream);
+        return;
+    }
+
+    ++stats_.prefill_layers;
+
+    // Fallback when pool < 1 full layer (432 MiB): execute directly via UVA zero-copy pointers.
+    if (pool_.bytes < ExpertLayerLayout::kTotal) {
+        if (!uva_exp.w13) {
+            throw std::runtime_error(
+                "ExpertOffloadManager::run_prefill: pool < 432 MiB and host experts not CUDA-mapped");
+        }
+        kernels::moe_prefill(x_dev, router_logits_dev, router_ld, T, uva_exp, y_shared_dev,
+                             inj_dev, X_dev, prefill_ws, stream);
+        return;
+    }
+
+    // Wait for any in-flight decode promotion once before repurposing pool_ for full-layer DMA.
+    if (!prefill_dirty_) {
+        wait_pending_promotion();
+        prefetched_layer_[0] = -1;
+        prefetched_layer_[1] = -1;
+        prefill_toggle_      = 0;
+        prefill_dirty_       = true;
+    }
+
+    auto* stage0 = static_cast<std::uint8_t*>(pool_.p);
+    auto* stage1 = double_buffered_ ? (stage0 + ExpertLayerLayout::kTotal) : stage0;
+    std::uint8_t* stages[2] = {stage0, stage1};
+    const auto* host_base   = host_exp.w13;  // kOffW13Codes == 0
+
+    int buf = 0;
+    if (double_buffered_) {
+        if (prefetched_layer_[0] == layer_slot) {
+            buf                  = 0;
+            prefetched_layer_[0] = -1;
+            CUDA_CHECK(cudaStreamWaitEvent(stream, prefetch_done_[0], 0));
+        } else if (prefetched_layer_[1] == layer_slot) {
+            buf                  = 1;
+            prefetched_layer_[1] = -1;
+            CUDA_CHECK(cudaStreamWaitEvent(stream, prefetch_done_[1], 0));
+        } else {
+            buf = prefill_toggle_;
+            CUDA_CHECK(cudaStreamWaitEvent(stream, compute_done_[buf], 0));
+            CUDA_CHECK(cudaMemcpyAsync(stages[buf], host_base, ExpertLayerLayout::kTotal,
+                                       cudaMemcpyHostToDevice, stream));
+            stats_.pcie_bytes += ExpertLayerLayout::kTotal;
+        }
+
+        if (next_host_base != nullptr && next_layer_slot >= 0) {
+            const int nxt = buf ^ 1;
+            CUDA_CHECK(cudaStreamWaitEvent(transfer_stream_, compute_done_[nxt], 0));
+            CUDA_CHECK(cudaMemcpyAsync(stages[nxt], next_host_base, ExpertLayerLayout::kTotal,
+                                       cudaMemcpyHostToDevice, transfer_stream_));
+            CUDA_CHECK(cudaEventRecord(prefetch_done_[nxt], transfer_stream_));
+            prefetched_layer_[nxt] = next_layer_slot;
+            stats_.pcie_bytes += ExpertLayerLayout::kTotal;
+        }
+        prefill_toggle_ = buf ^ 1;
+    } else {
+        buf = 0;
+        CUDA_CHECK(cudaMemcpyAsync(stages[0], host_base, ExpertLayerLayout::kTotal,
+                                   cudaMemcpyHostToDevice, stream));
+        stats_.pcie_bytes += ExpertLayerLayout::kTotal;
+    }
+
+    const kernels::Nvfp4Experts staged_exp = ExpertLayerLayout::bind(stages[buf]);
+    kernels::moe_prefill(x_dev, router_logits_dev, router_ld, T, staged_exp, y_shared_dev, inj_dev,
+                         X_dev, prefill_ws, stream);
+    if (double_buffered_) {
+        CUDA_CHECK(cudaEventRecord(compute_done_[buf], stream));
+    }
+}
+
+}  // namespace qwengine::model

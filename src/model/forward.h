@@ -9,6 +9,7 @@
 #include "kernels/moe/moe.h"
 #include "kernels/ple/ple.h"
 #include "model/dflash_weights.h"
+#include "model/expert_offload.h"
 #include "model/loop_weights.h"
 #include "model/state.h"
 #include "model/weights.h"
@@ -71,6 +72,7 @@ struct ForwardContext {
     const RuntimeAblation* ablation      = nullptr;
     const DFlashWeights* dflash          = nullptr;
     const LoopWeights* loop              = nullptr;
+    ExpertOffloadManager* offload        = nullptr;
 };
 
 class Forward {

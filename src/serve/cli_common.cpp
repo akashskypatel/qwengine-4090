@@ -70,6 +70,15 @@ SpeculativeBackend parse_spec_backend(std::string_view value) {
                                 std::string(value));
 }
 
+MoeOffloadMode parse_moe_offload(std::string_view value) {
+    if (value == "auto") return MoeOffloadMode::Auto;
+    if (value == "cache" || value == "pcie") return MoeOffloadMode::Cache;
+    if (value == "cpu") return MoeOffloadMode::Cpu;
+    if (value == "hybrid") return MoeOffloadMode::Hybrid;
+    throw std::invalid_argument("invalid --moe-offload (expected auto|cache|cpu|hybrid): " +
+                                std::string(value));
+}
+
 bool parse_dense_bf16(std::string_view value) {
     if (value == "fp8") return false;
     if (value == "bf16") return true;
@@ -121,6 +130,30 @@ bool parse_engine_flag(std::string_view arg, const RequireValue& value, EngineOp
         options.dense_bf16 = parse_dense_bf16(value("--dense"));
     } else if (arg == "--no-cuda-graph") {
         options.use_cuda_graph = false;
+    } else if (arg == "--gpu-moe-layers") {
+        const char* v = value("--gpu-moe-layers");
+        if (std::string_view(v) == "auto") {
+            options.gpu_moe_layers = -1;
+        } else {
+            const int n = parse_nonnegative_int(v, "gpu-moe-layers");
+            if (n > 40) throw std::invalid_argument("--gpu-moe-layers must be in [0,40] or auto");
+            options.gpu_moe_layers = n;
+        }
+    } else if (arg == "--expert-cache-mb") {
+        const char* v = value("--expert-cache-mb");
+        if (std::string_view(v) == "auto") {
+            options.expert_cache_mb = -1;
+        } else {
+            const int mb = parse_nonnegative_int(v, "expert-cache-mb");
+            if (mb > 32768) throw std::invalid_argument("--expert-cache-mb must be in [0,32768] or auto");
+            options.expert_cache_mb = mb;
+        }
+    } else if (arg == "--moe-offload") {
+        options.moe_offload = parse_moe_offload(value("--moe-offload"));
+    } else if (arg == "--cpu-threads") {
+        const int n = parse_nonnegative_int(value("--cpu-threads"), "cpu-threads");
+        if (n > 64) throw std::invalid_argument("--cpu-threads must be in [0,64]");
+        options.cpu_threads = n;
     } else if (arg == "--read-threads") {
         options.read_threads = parse_nonnegative_int(value("--read-threads"), "read-threads");
     } else if (arg == "--snapshots") {
@@ -186,6 +219,10 @@ std::string engine_flags_usage() {
            "  --spec auto|mtp|dflash|lookup|none  speculative decoding source (default auto)\n"
            "  --kv k8v8|k8v4|bf16       KV cache storage (default k8v8)\n"
            "  --dense fp8|bf16          dense weights (bf16 = validation mode; default fp8)\n"
+           "  --gpu-moe-layers N|auto   GPU-resident MoE layers [0..40] (default auto VRAM budget)\n"
+           "  --expert-cache-mb N|auto  VRAM expert cache / prefill staging MiB (default auto)\n"
+           "  --moe-offload auto|cache|cpu|hybrid  offload backend for RAM MoE layers (default auto)\n"
+           "  --cpu-threads N           CPU MoE worker threads (0 = auto physical cores)\n"
            "  --no-cuda-graph           eager decode steps\n"
            "  --read-threads N          safetensors loader threads (default 8)\n"
            "  --snapshots N             session snapshot slots (default 6)\n"

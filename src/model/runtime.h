@@ -11,11 +11,13 @@
 #include "kernels/qsa/qsa.h"
 #include "model/config.h"
 #include "model/dflash_weights.h"
+#include "model/expert_offload.h"
 #include "model/forward.h"
 #include "model/loop_weights.h"
 #include "model/state.h"
 #include "model/weights.h"
 #include "model/workspace.h"
+#include "qwengine/types.h"
 
 #include <cuda_runtime.h>
 
@@ -47,6 +49,11 @@ struct RuntimeOptions {
     std::optional<bool> loop_cd_ref_first;
     int32_t logit_rows               = 16;
     int read_threads                 = 8;
+    // Hybrid VRAM/RAM MoE offload controls (-1 = auto from VRAM budget).
+    int32_t gpu_moe_layers           = -1;
+    int32_t expert_cache_mb          = -1;
+    MoeOffloadMode moe_offload       = MoeOffloadMode::Auto;
+    int32_t cpu_threads              = 0;
 };
 
 struct PrefillHooks {
@@ -88,6 +95,12 @@ public:
     [[nodiscard]] const io::PleStore& ple_store() const noexcept { return *ple_store_; }
     [[nodiscard]] bool ple_in_vram() const noexcept { return ple_vram_.p != nullptr; }
     [[nodiscard]] std::size_t ple_vram_bytes() const noexcept { return ple_vram_.bytes; }
+    [[nodiscard]] const ExpertOffloadManager* expert_offload() const noexcept {
+        return expert_offload_.get();
+    }
+    [[nodiscard]] std::size_t expert_cache_vram_bytes() const noexcept {
+        return expert_offload_ ? static_cast<std::size_t>(expert_offload_->vram_bytes()) : 0;
+    }
     [[nodiscard]] uint8_t* ple_staging_host() const noexcept {
         return static_cast<uint8_t*>(ple_buf_.data());
     }
@@ -145,6 +158,7 @@ private:
     std::unique_ptr<ModelState> state_;
     std::unique_ptr<WorkspaceBuffer> workspace_;
     std::unique_ptr<kernels::CublasLtContext> cublas_;
+    std::unique_ptr<ExpertOffloadManager> expert_offload_;
     MappedHostBuffer ple_buf_;
     std::unique_ptr<PinnedHostBuffer> input_staging_;
     std::unique_ptr<Forward> forward_;

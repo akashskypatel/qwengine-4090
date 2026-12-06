@@ -281,7 +281,11 @@ void Forward::moe(const MoeWeights& w, int32_t l, float* X, const StepIo& io, cu
     Workspace& ws = *ctx_.ws;
     const int32_t T = io.T;
     const bool mtp = l < 0;
+    const bool on_gpu =
+        mtp ? ctx_.weights->mtp_experts_on_gpu() : ctx_.weights->layer(l).experts_on_gpu;
     const k::Nvfp4Experts& exp = mtp ? ctx_.weights->mtp().experts : ctx_.weights->layer(l).experts;
+    const k::Nvfp4Experts& host_exp =
+        mtp ? ctx_.weights->mtp().host_experts : ctx_.weights->layer(l).host_experts;
     const bool ablate_mlp =
         !mtp && ctx_.ablation && ctx_.ablation->dir_mlp && ctx_.ablation->w_mlp &&
         (io.pass != Pass::Prefill || ((ctx_.ablation->mlp_mask >> l) & 1ull));
@@ -301,8 +305,24 @@ void Forward::moe(const MoeWeights& w, int32_t l, float* X, const StepIo& io, cu
         }
         dense(ws.shared_h, T, w.shared_down,
               k::linear_shared_scale(ws.y_shared, ws.router + dims::kExperts, dims::kRouterRows), s);
-        k::moe_prefill(ws.mix, ws.router, dims::kRouterRows, T, exp, ws.y_shared, ws.inj, target_X,
-                       ws.moe_prefill, s);
+        if (on_gpu) {
+            k::moe_prefill(ws.mix, ws.router, dims::kRouterRows, T, exp, ws.y_shared, ws.inj,
+                           target_X, ws.moe_prefill, s);
+        } else {
+            if (!ctx_.offload) {
+                throw std::logic_error("Forward::moe: offloaded layer without ExpertOffloadManager");
+            }
+            const int32_t layer_slot = mtp ? dims::kLayers : l;
+            int32_t next_slot        = -1;
+            const std::uint8_t* next_base = nullptr;
+            if (!mtp && l + 1 < dims::kLayers && !ctx_.weights->layer(l + 1).experts_on_gpu) {
+                next_slot = l + 1;
+                next_base = ctx_.weights->layer(l + 1).host_experts.w13;
+            }
+            ctx_.offload->run_prefill(layer_slot, ws.mix, ws.router, dims::kRouterRows, T,
+                                      host_exp, exp, ws.y_shared, ws.inj, target_X, ws.moe_prefill,
+                                      ws.moe_decode, next_slot, next_base, s);
+        }
     } else {
         const cudaStream_t aux    = fork_aux(io, s);
         const cudaStream_t shared = aux ? aux : s;
@@ -312,10 +332,22 @@ void Forward::moe(const MoeWeights& w, int32_t l, float* X, const StepIo& io, cu
               shared);
         k::moe_route_decode(ws.router, dims::kRouterRows, T, ws.moe_decode.idx, ws.moe_decode.wts,
                             s);
-        k::moe_up_decode(ws.mix, T, ws.moe_decode.idx, exp, ws.moe_decode.act, /*pdl=*/true, s);
-        if (aux) join_aux(s);
-        k::moe_down_combine_decode(ws.moe_decode.act, T, ws.moe_decode.idx, ws.moe_decode.wts, exp,
-                                   ws.y_shared, ws.inj, target_X, /*pdl=*/!ablate_mlp, s);
+        if (on_gpu) {
+            k::moe_up_decode(ws.mix, T, ws.moe_decode.idx, exp, ws.moe_decode.act, /*pdl=*/true, s);
+            if (aux) join_aux(s);
+            k::moe_down_combine_decode(ws.moe_decode.act, T, ws.moe_decode.idx, ws.moe_decode.wts,
+                                       exp, ws.y_shared, ws.inj, target_X, /*pdl=*/!ablate_mlp, s);
+        } else {
+            if (!ctx_.offload) {
+                throw std::logic_error("Forward::moe: offloaded layer without ExpertOffloadManager");
+            }
+            const int32_t layer_slot = mtp ? dims::kLayers : l;
+            ctx_.offload->run_decode(layer_slot, ws.mix, T, ws.moe_decode.idx, ws.moe_decode.wts,
+                                     ws.moe_decode.act, host_exp, ws.y_shared, ws.inj, target_X, s,
+                                     [&] {
+                                         if (aux) join_aux(s);
+                                     });
+        }
     }
     if (ablate_mlp) {
         step_ablate_delta_add(
@@ -455,7 +487,7 @@ void Forward::mtp_layer_kv_prep(const float* x_src, const StepIo& io, cudaStream
     Workspace& ws           = *ctx_.ws;
     const MtpWeights& m     = ctx_.weights->mtp();
     const QsaLayerState& st = ctx_.state->qsa(kMtpCache);
-    if (!m.experts.w13) throw std::logic_error("MTP experts are not loaded");
+    if (!ctx_.weights->has_mtp()) throw std::logic_error("MTP experts are not loaded");
     if (x_src == ws.X_mtp) throw std::invalid_argument("mtp_layer: x_src may not alias ws.X_mtp");
     const int32_t T        = io.T;
     const cudaStream_t aux = fork_aux(io, s);
@@ -512,7 +544,7 @@ void Forward::mtp_layer_finish_single(float* x_inout, const StepIo& io, cudaStre
 void Forward::mtp_layer(const float* x_src, const StepIo& io, cudaStream_t s) {
     Workspace& ws       = *ctx_.ws;
     const MtpWeights& m = ctx_.weights->mtp();
-    if (!m.experts.w13) throw std::logic_error("MTP experts are not loaded");
+    if (!ctx_.weights->has_mtp()) throw std::logic_error("MTP experts are not loaded");
     if (x_src == ws.X_mtp) throw std::invalid_argument("mtp_layer: x_src may not alias ws.X_mtp");
     const int32_t T        = io.T;
     const cudaStream_t aux = fork_aux(io, s);
@@ -541,7 +573,7 @@ void Forward::mtp_layer_prefill(const float* x_src, const StepIo& io, cudaStream
     Workspace& ws           = *ctx_.ws;
     const MtpWeights& m     = ctx_.weights->mtp();
     const QsaLayerState& st = ctx_.state->qsa(kMtpCache);
-    if (!m.experts.w13) throw std::logic_error("MTP experts are not loaded");
+    if (!ctx_.weights->has_mtp()) throw std::logic_error("MTP experts are not loaded");
     if (x_src == ws.X_mtp) throw std::invalid_argument("mtp_layer: x_src may not alias ws.X_mtp");
     const int32_t T = io.T;
     k::rmsnorm_bf16(x_src, T, dims::kStreamHidden, m.pre_fc_norm_hidden.data, ws.hid_n, s);
