@@ -522,13 +522,21 @@ void ExpertOffloadManager::run_prefill(std::int32_t layer_slot, const __nv_bfloa
                                        const std::uint8_t* next_host_base, cudaStream_t stream) {
     if (T <= 0) return;
 
-    // Tiny prefills (T <= 8, e.g. interactive chat turns): run through the decode/cache path
-    // so we preserve the warm decode LRU cache and avoid copying 432 MiB for a few tokens.
-    if (T <= kMaxM) {
-        kernels::moe_route_decode(router_logits_dev, router_ld, T, decode_ws.idx, decode_ws.wts,
-                                  stream);
-        run_decode(layer_slot, x_dev, T, decode_ws.idx, decode_ws.wts, decode_ws.act, host_exp,
-                   y_shared_dev, inj_dev, X_dev, stream);
+    // Short prefills (T <= 96, e.g. interactive chat turns): run through 8-token decode/cache
+    // mini-batches so we avoid copying 20 x 432 MiB (~9 GiB) over PCIe for a few dozen tokens
+    // AND preserve the warm decode LRU cache across multi-turn conversations!
+    constexpr std::int32_t kShortPrefillMaxT = 96;
+    if (T <= kShortPrefillMaxT) {
+        for (std::int32_t t0 = 0; t0 < T; t0 += kMaxM) {
+            const std::int32_t m = std::min<std::int32_t>(kMaxM, T - t0);
+            kernels::moe_route_decode(router_logits_dev + std::size_t(t0) * std::size_t(router_ld),
+                                      router_ld, m, decode_ws.idx, decode_ws.wts, stream);
+            run_decode(layer_slot, x_dev + std::size_t(t0) * kH, m, decode_ws.idx, decode_ws.wts,
+                       decode_ws.act, host_exp,
+                       y_shared_dev ? (y_shared_dev + std::size_t(t0) * kH) : nullptr,
+                       inj_dev + std::size_t(t0) * dims::kStreams,
+                       X_dev + std::size_t(t0) * dims::kStreamHidden, stream);
+        }
         return;
     }
 

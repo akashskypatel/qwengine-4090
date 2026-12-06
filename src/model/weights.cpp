@@ -406,7 +406,10 @@ ModelWeights ModelWeights::load(const SafetensorsModel& model, cudaStream_t stre
             throw std::runtime_error("weights: embed_tokens.weight shape/dtype mismatch");
         }
         std::size_t free_vram = 0, total_vram = 0;
+        // Keep embed_tokens in host-mapped RAM whenever MoE offload is active so VRAM is reserved
+        // for GPU-resident MoE layers, KV state, and the dynamic expert cache.
         const bool can_vram =
+            (gpu_layers == kLayers) &&
             (cudaMemGetInfo(&free_vram, &total_vram) == cudaSuccess) &&
             (free_vram >= expect_bytes + (4ull << 30));
         if (can_vram) {

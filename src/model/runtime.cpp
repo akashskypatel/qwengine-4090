@@ -105,7 +105,9 @@ ModelRuntime::ModelRuntime(const RuntimeOptions& options) : options_(options) {
                                          ? (68ull << 20)
                                          : 0ull;
     const std::uint64_t dflash_est = has_dflash ? (384ull << 20) : 0ull;
-    const std::uint64_t safety_est = 640ull << 20;  // cuBLASLt + StepRunner + CUDA runtime cushion
+    // Account for cuBLASLt handles (~300 MiB), StepRunner, runtime arenas, and 256 MiB headroom
+    // so the expert cache / double-buffered prefill pool always receives its full target bytes.
+    const std::uint64_t safety_est = 960ull << 20;
     const std::uint64_t dense_est  = options_.dense_bf16 ? (6900ull << 20) : (2400ull << 20);
     const std::uint64_t full_exp   = (std::uint64_t(dims::kLayers) + (options_.mtp ? 1u : 0u)) *
                                      ExpertLayerLayout::kTotal;

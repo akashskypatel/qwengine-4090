@@ -249,12 +249,13 @@ struct CpuMoeExecutor::Impl {
     std::vector<std::thread> workers;
 
     // Spin-hybrid barrier state (calling thread acts as worker 0).
+    // Uses seq_cst Dekker handshake between `epoch` and `sleeping_count` to prevent lost wakeups.
     std::atomic<std::uint64_t> epoch{0};
     std::atomic<int> done_count{0};
     std::atomic<bool> stop{false};
     std::mutex sleep_mu;
     std::condition_variable sleep_cv;
-    std::atomic<bool> workers_sleeping{false};
+    std::atomic<int> sleeping_count{0};
 
     enum class Phase : int { None = 0, Up = 1, Down = 2 };
     Phase phase = Phase::None;
@@ -313,8 +314,8 @@ struct CpuMoeExecutor::Impl {
             return;
         }
         done_count.store(0, std::memory_order_relaxed);
-        const std::uint64_t next_ep = epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-        if (workers_sleeping.load(std::memory_order_acquire)) {
+        epoch.fetch_add(1, std::memory_order_seq_cst);
+        if (sleeping_count.load(std::memory_order_seq_cst) > 0) {
             std::lock_guard<std::mutex> lk(sleep_mu);
             sleep_cv.notify_all();
         }
@@ -325,7 +326,6 @@ struct CpuMoeExecutor::Impl {
             __builtin_ia32_pause();
 #endif
         }
-        (void)next_ep;
     }
 
     void worker_loop(int tid) {
@@ -333,7 +333,7 @@ struct CpuMoeExecutor::Impl {
             pin_current_thread(cpu_ids[std::size_t(tid)]);
         }
         std::uint64_t seen = 0;
-        constexpr int kSpinIters = 150000;  // ~150-300 us active decode spin before sleeping
+        constexpr int kSpinIters = 800000;  // ~2-4 ms active decode spin across all 40 layers
         while (true) {
             std::uint64_t cur = epoch.load(std::memory_order_acquire);
             if (cur == seen) {
@@ -345,13 +345,13 @@ struct CpuMoeExecutor::Impl {
                     ++spins;
                 }
                 if (cur == seen) {
-                    workers_sleeping.store(true, std::memory_order_release);
                     std::unique_lock<std::mutex> lk(sleep_mu);
+                    sleeping_count.fetch_add(1, std::memory_order_seq_cst);
                     sleep_cv.wait(lk, [&] {
-                        return epoch.load(std::memory_order_acquire) != seen ||
+                        return epoch.load(std::memory_order_seq_cst) != seen ||
                                stop.load(std::memory_order_acquire);
                     });
-                    workers_sleeping.store(false, std::memory_order_release);
+                    sleeping_count.fetch_sub(1, std::memory_order_seq_cst);
                     cur = epoch.load(std::memory_order_acquire);
                 }
             }

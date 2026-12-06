@@ -121,8 +121,8 @@ void run_tests() {
     const Nvfp4Experts gpu_exp0 =
         ExpertLayerLayout::bind(static_cast<std::uint8_t*>(d_ref_layer.p));
 
-    // Shared inputs for up to T=35 tokens.
-    constexpr int kMaxT = 35;
+    // Shared inputs for up to T=128 tokens (exercises double-buffered DMA path > kShortPrefillMaxT).
+    constexpr int kMaxT = 128;
     std::mt19937 rng(777);
     std::uniform_real_distribution<float> fdist(-1.0f, 1.0f);
 
