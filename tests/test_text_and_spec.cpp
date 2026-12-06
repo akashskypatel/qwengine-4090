@@ -57,6 +57,28 @@ void test_speculation_controller() {
     auto d = ctrl.decide(3, 7, 0.2f);
     require(d.width() >= 1 && d.width() <= 8, "speculation width within 1..8");
     require(d.source == engine::SpecSource::Mtp, "expected MTP when lookup prob is low");
+    // Hybrid DFlash2: adaptive intermediate width k=1..7 + recovery probing from plain decode.
+    engine::SpeculationController hctrl(engine::SpeculationMode::Auto,
+                                        engine::SpeculationController::kMaxDflashDrafts,
+                                        engine::SpeculationController::kMaxLookupDrafts,
+                                        /*hybrid_offload=*/true);
+    hctrl.record_step(1, 0.010, 0.0);
+    hctrl.record_step(8, 0.025, 0.0);
+    for (int i = 0; i < 40; ++i) hctrl.record_mtp_outcome(7, 1);  // low ~0.5/0.0 acceptance
+    auto hd = hctrl.decide(7, 0, 0.0f);
+    require(hd.source == engine::SpecSource::Mtp && hd.k < 7,
+            "hybrid DFlash2 should adapt down to narrower k instead of dying");
+    // Even if forced to None by 0% acceptance, recovery probe must re-test DFlash2.
+    for (int i = 0; i < 80; ++i) hctrl.record_mtp_outcome(7, 0);
+    bool probed = false;
+    for (int i = 0; i < 140; ++i) {
+        auto pd = hctrl.decide(7, 0, 0.0f);
+        if (pd.probe && pd.source == engine::SpecSource::Mtp) {
+            probed = true;
+            break;
+        }
+    }
+    require(probed, "hybrid DFlash2 must probe to recover from temporary plain-decode dip");
     std::cout << "  speculation_controller ok\n";
 }
 

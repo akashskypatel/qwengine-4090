@@ -342,7 +342,8 @@ void Engine::Impl::start_runtime() {
                                    options.speculative.max_lookup_drafts,
                                    engine::SpeculationController::kMaxLookupDrafts));
     controller_ = std::make_unique<engine::SpeculationController>(
-        to_mode(options.speculative.backend), max_mtp, max_look);
+        to_mode(options.speculative.backend), max_mtp, max_look,
+        rt_->weights().has_offloaded_experts());
     sessions_ = std::make_unique<engine::SessionStore>(options.snapshots);
 
     const auto& ws = rt_->weights().stats();

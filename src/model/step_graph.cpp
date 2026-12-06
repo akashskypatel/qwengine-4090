@@ -135,7 +135,8 @@ void StepRunner::warmup_graphs() {
     const bool draft_en         = mtp_ || dflash_;
     std::vector<int32_t> widths;
     if (dflash_) {
-        widths = {1, 8};
+        widths = hybrid_graphs_ ? std::vector<int32_t>{1, 2, 3, 4, 5, 6, 7, 8}
+                                : std::vector<int32_t>{1, 8};
     } else if (mtp_) {
         widths = {1, 2, 3, 4};
     } else {
