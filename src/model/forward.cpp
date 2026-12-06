@@ -389,6 +389,45 @@ void Forward::layer(int32_t l, const StepIo& io, cudaStream_t s, int32_t loop_pa
     moe(L.moe, l, ws.X, io, s);
 }
 
+void Forward::layer_offload_pre(int32_t l, const StepIo& io, cudaStream_t s, bool capture_dflash) {
+    Workspace& ws         = *ctx_.ws;
+    const LayerWeights& L = ctx_.weights->layer(l);
+    const int32_t T       = io.T;
+    if (l == dims::kPleLayer) ple(io, s);
+    gr_read(L.attn_gr, ws.X, T, s);
+    if (capture_dflash && ctx_.dflash && ctx_.dflash->loaded()) {
+        const int32_t tap_slot = ctx_.dflash->tap_slot_for_layer(l);
+        if (tap_slot >= 0) {
+            const int32_t row_off = std::max<int32_t>(0, T - ws.dflash_max_ctx_rows);
+            k::dflash_capture_tap(ws.mix, T, row_off, tap_slot, ws.dflash_feat, s);
+        }
+    }
+    if (L.qsa) {
+        qsa(L.attn, ctx_.state->qsa_cache_index(l, 0), l, ws.X, io, s);
+    } else {
+        gdn(l, io, s, 0);
+    }
+    gr_read(L.mlp_gr, ws.X, T, s);
+    dense(ws.mix, T, L.moe.router, k::linear_store_f32(ws.router), s);
+    const cudaStream_t aux    = fork_aux(io, s);
+    const cudaStream_t shared = aux ? aux : s;
+    dense(ws.mix, T, L.moe.shared_gate_up, k::linear_swiglu(ws.shared_h), shared);
+    dense(ws.shared_h, T, L.moe.shared_down,
+          k::linear_shared_scale(ws.y_shared, ws.router + dims::kExperts, dims::kRouterRows),
+          shared);
+    k::moe_route_decode(ws.router, dims::kRouterRows, T, ws.moe_decode.idx, ws.moe_decode.wts, s);
+    ctx_.offload->enqueue_pack_decode_inputs(ws.mix, T, ws.moe_decode.idx, ws.moe_decode.wts, s);
+    if (aux) join_aux(s);
+}
+
+void Forward::layer_offload_post(int32_t l, const StepIo& io, cudaStream_t s) {
+    Workspace& ws         = *ctx_.ws;
+    const LayerWeights& L = ctx_.weights->layer(l);
+    ctx_.offload->run_decode(l, ws.mix, io.T, ws.moe_decode.idx, ws.moe_decode.wts,
+                             ws.moe_decode.act, L.host_experts, ws.y_shared, ws.inj, ws.X, s, {},
+                             /*inputs_prepacked=*/true);
+}
+
 void Forward::apply_loop_workspace_entry(int32_t pass_idx, int32_t T, cudaStream_t s) {
     Workspace& ws        = *ctx_.ws;
     const LoopWeights& lw = *ctx_.loop;

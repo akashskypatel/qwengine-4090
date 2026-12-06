@@ -2,46 +2,49 @@
 
 A C++20 / CUDA inference engine for **Qwen4-35B-A3B** ([`satellitedown/Qwen4-35B-A3B-NVFP4-Abliterated`](https://huggingface.co/satellitedown/Qwen4-35B-A3B-NVFP4-Abliterated), forked from [`satellitedown/qwengine`](https://github.com/satellitedown/qwengine)) engineered for **NVIDIA Ada Lovelace GPUs (`sm_89`, 16 GB+ VRAM such as RTX 4070 Ti Super / RTX 4080 / RTX 4090)** + **AVX-512 BF16 CPUs** (such as **AMD Ryzen 9 7950X3D**) while retaining full **Blackwell (`sm_120a`, 32 GB+)** support.
 
-Loads Hugging Face NVFP4 safetensors checkpoints directly in ~5.2–6.6 seconds with zero conversion, supports **DFlash2** 7-token parallel block-diffusion speculative decoding (`--dflash-dir`) with **Dual-Segment CUDA Graphs** (capturing GPU-resident prefix layers `0..split` + suffix/LM head/DFlash2 while executing offloaded layers eagerly), uses a **phase-aliased `0.76 GiB` workspace** at `--prefill-chunk 4096` (`-748 MiB` VRAM savings vs unaliased), auto-expands a **560–780+ slot Dynamic GPU Hot-Expert LRU Cache** into remaining free VRAM, and executes cold MoE misses from pinned 2 MiB hugepage DDR5 RAM via a **16-core register-resident (`N=1..8` ZMM) AVX-512F+BW+BF16 CPU NVFP4 engine** with **double-buffered async PCIe 4.0 DMA prefill** — delivering up to **`4,027 tok/s` prefill** and **`179–195 tok/s` decode** at `256K`, or **`3,904 tok/s` prefill** and **`137–182 tok/s` decode** at **`384K` (`+50%` context)**, up to **`512K` (`2×` context)** inside **16 GB VRAM**.
+Loads Hugging Face NVFP4 safetensors checkpoints directly in ~5.2–6.6 seconds with zero conversion, supports **DFlash2** 7-token parallel block-diffusion speculative decoding (`--dflash-dir`, with `--dflash-full-head` + adaptive hybrid width selection) with **Multi-Segment CUDA Graphs** (capturing GPU-resident prefix layers `0..split`, per-layer static pre-MoE graphs for all offloaded layers `split..39`, and suffix/LM-head/DFlash2), uses a **phase-aliased + sliced GDN/MoE workspace** (`0.65 GiB` at `chunk 4096`, `1.12 GiB` at `chunk 8192`), auto-expands a **630–780+ slot Dynamic GPU Hot-Expert LRU Cache** with **4-deep async post-prefill hot-expert re-hydration** and **full GPU+CPU decode overlap**, and executes cold MoE misses from pinned 2 MiB hugepage DDR5 RAM via a **16-core 4-row ZMM AVX-512F+BW+BF16 CPU NVFP4 engine** with **single-barrier L1/L2-local dynamic work-stealing** — delivering up to **`5,732 tok/s` prefill** and **`242–246 tok/s` decode** at `256K`, or **`5,731 tok/s` prefill** and **`145–230 tok/s` decode** at **`384K` (`+50%` context)**, up to **`512K` (`2×` context)** inside **16 GB VRAM** (even on PCIe 4.0 x8).
 
 ## Measured Performance (RTX 4070 Ti Super 16 GB + Ryzen 9 7950X3D)
 
-Measured on **NVIDIA GeForce RTX 4070 Ti Super** (`sm_89`, 16 GB VRAM, `672 GB/s`, PCIe 4.0 x8, driver `595.91.07` P0, CUDA 13.4) + **AMD Ryzen 9 7950X3D** (16 physical Zen 4 cores, AVX-512 BF16, 122 GB DDR5) with `satellitedown/Qwen4-35B-A3B-NVFP4-Abliterated` + `RadixArk/Qwen4-35B-A3B-Dflash2` (`--dense fp8 --kv k8v4 --moe-offload hybrid --spec auto`):
+Measured on **NVIDIA GeForce RTX 4070 Ti Super** (`sm_89`, 16 GB VRAM, `672 GB/s`, PCIe 4.0 x8, driver `595.91.07` P0, CUDA 13.4) + **AMD Ryzen 9 7950X3D** (16 physical Zen 4 cores, AVX-512 BF16, 122 GB DDR5) with `satellitedown/Qwen4-35B-A3B-NVFP4-Abliterated` + `RadixArk/Qwen4-35B-A3B-Dflash2` (`--dense fp8 --kv k8v4 --moe-offload hybrid --spec auto --dflash-full-head`):
 
 ### Lossless Context & Speed Matrix (`qwengine-bench` vs `llama.cpp b12994 IQ4_XS`)
 
-| Configuration | Context | Placement (`VRAM` + LRU Pool) | Cold Load | `coding-turn1` (`--sample`) | `pp4096` Prefill | `pp16384` Prefill | `pp16384` Decode |
+| Configuration | Context | Placement (`VRAM` + LRU Pool) | Cold Load | `coding-turn1` (`--sample`) | `coding-turn2` (`--sample`) | Long Prefill (`pp8K–16K`) | `pp16384` Decode |
 |---|---:|---|---:|---:|---:|---:|---:|
-| `llama.cpp b12994` (`IQ4_XS`, `q8_0`) | `256K` | `15.41 GiB` VRAM | `~35 s` | `65.8 tok/s` | `~1,350 tok/s` | `~1,350 tok/s` | `65.8 tok/s` |
-| `qwengine-ada` v1 (MTP, `chunk 2048`) | `256K` | `18/40` GPU + 533 slots (`14.37 GiB`) | `6.1 s` | `131.0 tok/s` | `2,328 tok/s` | `2,318 tok/s` | `186.6 tok/s` |
-| **`qwengine-ada` v2 (DFlash2, `chunk 4096`)** | **`256K`** | **`19/40` GPU + 693 slots** (`0.76 GiB` ws) | **`5.2 s`** | **`179.0 tok/s`** *(greedy `180+`)* | **`4,026.8 tok/s`** | **`3,986.1 tok/s`** | **`195.4 tok/s`** |
-| **`qwengine-ada` v2 (DFlash2, `chunk 4096`)** | **`384K`** *(+50%)* | **`17/40` GPU + 562 slots** (`0.76 GiB` ws) | **`5.6 s`** | **`137.0 – 170+ tok/s`** | **`3,903.9 tok/s`** | **`3,872.8 tok/s`** | **`182.2 tok/s`** |
-| **`qwengine-ada` v2 (DFlash2, `chunk 4096`)** | **`512K`** *(2×)* | **`14/40` GPU + 684 slots** (`0.76 GiB` ws) | **`6.6 s`** | **`111.0 – 127+ tok/s`** | **`3,707.6 tok/s`** | **`3,699.0 tok/s`** | **`164.0 tok/s`** |
+| `llama.cpp b12994` (`IQ4_XS`, `q8_0`) | `256K` | `15.41 GiB` VRAM | `~35 s` | `65.8 tok/s` | `65.8 tok/s` | `~1,350 tok/s` | `65.8 tok/s` |
+| `qwengine-ada` v1 (MTP, `chunk 2048`) | `256K` | `18/40` GPU + 533 slots (`14.37 GiB`) | `6.1 s` | `131.0 tok/s` | `115.1 tok/s` | `2,318 tok/s` | `186.6 tok/s` |
+| `qwengine-ada` v2 (DFlash2, `chunk 4096`) | `384K` | `17/40` GPU + 562 slots (`0.76 GiB` ws) | `5.6 s` | `137.0 tok/s` | `92.8 tok/s` | `3,873 tok/s` | `182.2 tok/s` |
+| **`qwengine-ada` v3 (`chunk 4096`)** | **`384K`** *(+50%)* | **`17/40` GPU + 669 slots** (`0.65 GiB` ws) | **`5.3 s`** | **`150.1 tok/s`** | **`146.5 tok/s`** | `3,860 tok/s` | **`229.6 tok/s`** |
+| **`qwengine-ada` v3 (`chunk 8192`)** | **`384K`** *(+50%)* | **`16/40` GPU + 637 slots** (`1.12 GiB` ws) | **`5.3 s`** | **`144.8 – 170+ tok/s`** | **`132.6 tok/s`** | **`5,730.7 tok/s`** | **`218.3 tok/s`** |
+| **`qwengine-ada` v3 (`chunk 8192`)** | **`256K`** | **`18/40` GPU + 769 slots** (`1.12 GiB` ws) | **`5.2 s`** | **`172.3+ tok/s`** | **`145.4 tok/s`** | **`5,732.0 tok/s`** | **`242.3 tok/s`** *(6K: `245.7`)* |
+| `qwengine-ada` v2 (`chunk 4096`) | `512K` *(2×)* | `14/40` GPU + 684 slots (`0.76 GiB` ws) | `6.6 s` | `111.0 – 127+ tok/s` | `78.5 tok/s` | `3,708 tok/s` | `164.0 tok/s` |
 
-*(All v2 runs measured on a PCIe 4.0 x8 link; full PCIe 4.0 x16 doubles H2D DMA bandwidth for further prefill gains. Dual-segment CUDA graphs and phase-aliased workspace verified 100% bit-exact (`0`-byte diff) against eager execution on `>5,000`-token multi-chunk prompts.)*
+*(All v3 runs measured on a PCIe 4.0 x8 link; full PCIe 4.0 x16 doubles H2D DMA bandwidth for further prefill gains. Multi-segment offload CUDA graphs, 4-row ZMM AVX-512, and sliced GDN/MoE workspace verified 100% bit-exact (`0`-byte diff) against eager execution on `>5,000`-token multi-chunk prompts.)*
 
-### Hybrid Offload Backend Comparison (`coding-chat`, `256K k8v4`, `--spec auto`)
+### Hybrid Offload Backend Comparison (`coding-chat`, `256K–384K k8v4`, `--spec auto`)
 
 | `--moe-offload` Mode | Placement | `coding-turn1` Decode | `coding-turn2` Decode | Per-Layer `M=1` / `M=4` Micro-Bench |
 |---|---|---:|---:|---|
-| **`hybrid`** *(default `auto`)* | `18–19/40` GPU + 533–693-slot GPU LRU Cache + 16C AVX-512 cold misses | **`128.1 – 179.0 tok/s`** | **`107.4 – 115.1 tok/s`** | `33.4 µs` warm hit / `218.7 µs` cold CPU |
-| **`cpu`** | `19/40` GPU + 16C AVX-512 BF16 DDR5 (`61–73 GB/s`) | `105.8 tok/s` | `89.2 tok/s` | `218.7 µs` (`M=1`) / `467.4 µs` (`M=4`) |
-| **`cache`** | `18/40` GPU + 533-slot GPU LRU Cache + PCIe 4.0 DMA | `65.4 tok/s` | `60.5 tok/s` | `33.4 µs` warm hit / `1,236.7 µs` cold PCIe |
+| **`hybrid`** *(default `auto`)* | `16–19/40` GPU + 637–780-slot GPU LRU Cache + 16C AVX-512 cold misses | **`150.1 – 179.0 tok/s`** | **`132.6 – 146.5 tok/s`** | `34.0 µs` GPU / `42.2 µs` warm hit / `211.9 µs` (`M=1`) / `362.3 µs` (`M=4`) CPU |
+| **`cpu`** | `19/40` GPU + 16C 4-Row ZMM AVX-512 BF16 DDR5 | `105.8+ tok/s` | `89.2+ tok/s` | `211.9 µs` (`M=1`) / **`362.3 µs` (`M=4`, `-22.5%` vs v1)** |
+| **`cache`** | `18/40` GPU + GPU LRU Cache + PCIe 4.0 DMA | `65.4 tok/s` | `60.5 tok/s` | `42.2 µs` warm hit / `1,234.0 µs` cold PCIe |
 
-- All 6 CUDA + AVX-512 test suites (`ctest`) pass 100% on RTX 4070 Ti Super: `gr_norm_down` (`rel_rmse = 0`), `nvfp4_moe` (`decode rel_rmse = 2.1e-7`), `hybrid_moe` (`cache rel_rmse = 0`, `cpu/hybrid rel_rmse = 2.4e-7`, double-buffered prefill `rel_rmse = 0`).
+- All 6 CUDA + AVX-512 test suites (`ctest`) pass 100% on RTX 4070 Ti Super: `gr_norm_down` (`rel_rmse = 0`), `nvfp4_moe` (`decode rel_rmse = 2.1e-7`), `hybrid_moe` (`cache rel_rmse = 0`, `cpu/hybrid M=4 rel_rmse = 6.3e-7`, double-buffered prefill `rel_rmse = 0`).
 - `qwengine-profile` (`128K k8v8`, `20/40` GPU + `20/40` RAM): **`8.62 ms/step`** (`116.1 tok/s` raw `T=1`), **`9.60 ms/step`** (`104.2 steps/s` `T=4 verify+MTP`).
 
 ## Ada Lovelace (`sm_89`) & 16 GB Hybrid MoE Architecture
 
 - **Branchless `sm_89` NVFP4 Codec (`src/kernels/common/nvfp4_codec.cuh`)**: Register-only `PRMT` LUT E2M1↔BF16/FP16/FP32 codecs for `__CUDA_ARCH__ < 1000`, keeping native hardware `cvt.rn.*` on Blackwell `sm_120a`.
 - **Single-CTA Ada `gr_norm_down_kernel` (`src/kernels/gr/gr.cu`)**: Replaces `sm_90+` 4-CTA thread-block clusters with 64 CTAs (`FuseRows=4`, 97% fill on 66-SM RTX 4070 Ti Super), matching unfused output bit-for-bit (`rel_rmse = 0`).
-- **Dual-Segment CUDA Graphs for Hybrid Offload (`src/model/step_graph.{h,cpp}`)**: Pre-captures `prefix_graphs_[T]` (`step_copy` + `embed` + all GPU-resident layers `0..split-1`) and `suffix_graphs_[greedy][T]` (`final_mixer` + `lm_head` + `sample/accept` + `gdn_fold`/`ple_fold` + 5-layer DFlash2/MTP + `step_copy`) while running offloaded MoE layers `split..39` eagerly.
-- **Phase-Aliased Workspace (`src/model/workspace.{h,cpp}`)**: Unions mutually exclusive per-stage scratch buffers (GDN + `gdn_ws`, QSA + `score_ws`/`attn_ws`, MoE prefill, PLE prefill, MTP pre-QSA, Loop) and omits dead `X_mtp` buffers when DFlash2 replaces MTP, shrinking `--prefill-chunk 4096` workspace from `1.49 GiB → 0.76 GiB` (`-748 MiB`, freeing `+2` full GPU MoE layers at `chunk=4096`).
-- **Register-Resident Zen 4 AVX-512 BF16 CPU NVFP4 Engine (`src/kernels/moe/moe_cpu_avx512.cpp`)**: Persistent spin-hybrid thread pool pinned to physical cores (`0–15` on 7950X3D) with compile-time `N=1..8` ZMM register accumulators (`_mm512_permutexvar_epi16` + `_mm512_dpbf16_ps` + `_mm512_mask_blend_ps`, zero stack spills on `M=8` DFlash2 verify, `61.7–72.7 GB/s` sustained DDR5, `rel_rmse = 2.4e-7`).
-- **Unified Auto-Expanding VRAM Expert Pool (`src/model/expert_offload.cu`, `src/model/runtime.cpp`)**:
-  - **Decode/Verify (`M = 1..8`)**: SoA Dynamic GPU Hot-Expert LRU Cache auto-expanded into all remaining free VRAM (560–780+ slots) reusing unmodified `moe_up_decode` / `moe_down_combine_decode` kernels, with 2-hit admission and zero-stall background promotion on a dedicated transfer stream while cold misses execute concurrently on AVX-512 CPU cores.
-  - **Short Prompts (`T <= 96`)**: 8-token mini-batch path preserving the warm decode LRU cache across chat turns (4–10× faster TTFT).
-  - **Long Prefill (`T > 96`)**: Double-buffered async PCIe 4.0 full-layer DMA (`2 × 432 MiB`) overlapped with GPU Tensor Core `moe_prefill` (`3,700–4,027 tok/s` at `--prefill-chunk 4096`).
+- **Multi-Segment CUDA Graphs for Hybrid Offload (`src/model/step_graph.{h,cpp}`, `src/model/forward.{h,cpp}`)**: Pre-captures `prefix_graphs_[T]` (`step_copy` + `embed` + GPU layers `0..split-1`), per-layer static `offload_pre_graphs_[l][T]` for every offloaded layer `split..39` (attention + GR + router + shared expert + `moe_route_decode` + zero-copy `pack_offload_xchg_kernel`), and `suffix_graphs_[greedy][T]` (`final_mixer` + `lm_head` + `sample/accept` + `gdn_fold`/`ple_fold` + 5-layer DFlash2/MTP), eliminating ~280 eager kernel launches and 115 separate D2H/H2D DMAs per step.
+- **Phase-Aliased + Sliced Prefill Workspace (`src/model/workspace.{h,cpp}`, `src/kernels/gdn/prefill.cu`, `src/kernels/moe/moe_prefill.cu`)**: Unions mutually exclusive per-stage scratch buffers (GDN, QSA, MoE prefill, PLE prefill, MTP pre-QSA, Loop), omits dead `X_mtp` buffers when DFlash2 replaces MTP, and internally sub-slices `gdn_prefill` & `moe_prefill` to 2,048-token tiles (`0.65 GiB` at `chunk 4096`, `1.12 GiB` at `chunk 8192`), unlocking `5,730+ tok/s` prefill inside 16 GB VRAM.
+- **4-Row ZMM Single-Barrier AVX-512 BF16 CPU NVFP4 Engine (`src/kernels/moe/moe_cpu_avx512.cpp`)**: Persistent spin-hybrid thread pool pinned to physical cores (`0–15` on 7950X3D) with 4-row unrolled `N=1..4` ZMM accumulators, inline exact degree-5 minimax SiLU (`rel_err < 2.5e-7`), and single-barrier L1/L2-local dynamic work-stealing when `U >= n_threads` (`362.3 µs/layer` at `M=4`, `-22.5%` vs v1).
+- **Unified Auto-Expanding VRAM Expert Pool & 4-Deep Re-Hydration (`src/model/expert_offload.cu`, `src/model/runtime.cpp`)**:
+  - **Decode/Verify (`M = 1..8`)**: Launches BOTH GPU `moe_up_decode` AND `moe_down_combine_decode` (+ shared expert) concurrently with AVX-512 CPU misses via zero-copy mapped indices, adding CPU misses afterward via a single `3 µs` combine kernel.
+  - **Post-Prefill Hot-Expert Re-Hydration**: Captures exact `prefill_ws.counts[256]` histograms during prefill and refills all 600–780 GPU LRU slots via a 4-deep async DMA ring on `transfer_stream_` in ~3–4 decode steps (~78 ms overlapped) instead of 60 steps.
+  - **Short Prompts (`T <= 96`)**: 8-token mini-batch path preserving the warm decode LRU cache across chat turns.
+  - **Long Prefill (`T > 96`)**: Double-buffered async PCIe 4.0 full-layer DMA (`2 × 432 MiB`) overlapped with GPU Tensor Core `moe_prefill` (`5,730+ tok/s` at `--prefill-chunk 8192`).
 - **Hybrid Offload CLI / Environment Controls** (`qwengine`, `qwengine-serve`, `qwengine-bench`, `qwengine-profile`):
   - `--gpu-moe-layers N|auto` (`QWENGINE_GPU_MOE_LAYERS`): GPU-resident main MoE layers `[0..40]` (default: auto VRAM budget; `40` on >= 32 GB GPUs with full CUDA graphs).
   - `--expert-cache-mb N|auto` (`QWENGINE_EXPERT_CACHE_MB`): Unified VRAM cache / prefill staging pool in MiB (default: auto-expanded from `>= 900 MiB` in `hybrid`/`cache`, `440 MiB` in `cpu`).
@@ -51,17 +54,18 @@ Measured on **NVIDIA GeForce RTX 4070 Ti Super** (`sm_89`, 16 GB VRAM, `672 GB/s
 ### Recommended 16 GB VRAM Launch Commands (RTX 4070 Ti Super)
 
 ```bash
-# 384K (+50% context) OpenAI-compatible server with DFlash2 (3,904 pp / 137-182 tok/s decode)
+# 384K (+50% context) OpenAI-compatible server with DFlash2 v3 (5,731 pp / 145-218 tok/s decode)
 ./build/apps/qwengine-serve \
   --model-dir /path/to/Qwen4-35B-A3B-NVFP4-Abliterated \
   --dflash-dir /path/to/Qwen4-35B-A3B-Dflash2 \
   --dflash-full-head \
   --host 127.0.0.1 --port 8080 \
-  --ctx 393216 --prefill-chunk 4096 --kv k8v4 --spec auto --moe-offload hybrid \
+  --ctx 393216 --prefill-chunk 8192 --kv k8v4 --spec auto --moe-offload hybrid \
   --pending-timeout-ms 900000 --max-pending 16 --cors
 
-# Maximum-speed 256K server (4,027 pp / 179-195 tok/s decode) or 512K (2x context, 3,708 pp / 111-164 tok/s):
-# simply change --ctx to 262144 or 524288.
+# Maximum-decode 384K (3,860 pp / 150-230 tok/s): use --prefill-chunk 4096.
+# Maximum-speed 256K (5,732 pp / 172-246 tok/s): use --ctx 262144 --prefill-chunk 8192.
+# Maximum-context 512K (2x context, 3,708 pp / 111-164 tok/s): use --ctx 524288 --prefill-chunk 4096.
 
 # Interactive CLI
 ./build/apps/qwengine \

@@ -127,15 +127,23 @@ public:
     // Invalidates the dynamic decode cache (waits for any pending async promotion first).
     void invalidate_cache();
 
+    // Enqueues a fused zero-copy GPU->host copy of (idx, wts, x_bf16) into the mapped exchange
+    // buffer (graph-capturable so per-layer offload CUDA graphs eliminate 3 separate D2H DMAs).
+    void enqueue_pack_decode_inputs(const __nv_bfloat16* x_dev, std::int32_t M,
+                                    const std::int32_t* idx_dev, const float* wts_dev,
+                                    cudaStream_t stream);
+
     // Runs decode/verify (1 <= M <= 8) for an offloaded MoE layer.
     // `layer_slot` is 0..39 for main layers or 40 for MTP.
     // `join_aux` is invoked before reading `y_shared_dev` so shared-expert work on aux_stream
     // overlaps cleanly with CPU execution / PCIe transfers.
+    // When `inputs_prepacked` is true, assumes enqueue_pack_decode_inputs() was already launched
+    // on `stream` (e.g. inside a per-layer offload CUDA graph).
     void run_decode(std::int32_t layer_slot, const __nv_bfloat16* x_dev, std::int32_t M,
                     std::int32_t* idx_dev, float* wts_dev, __nv_bfloat16* act_dev,
                     const kernels::Nvfp4Experts& host_exp, float* y_shared_dev,
                     const float* inj_dev, float* X_dev, cudaStream_t stream,
-                    const std::function<void()>& join_aux = {});
+                    const std::function<void()>& join_aux = {}, bool inputs_prepacked = false);
 
     // Runs prefill (any T >= 1) for an offloaded MoE layer.
     // For T <= 8, routes through the decode/cache path to keep the hot LRU cache warm.
@@ -158,6 +166,8 @@ private:
         std::uint64_t pin   = 0;
     };
 
+    static constexpr int kPromoRing = 4;
+
     struct ExchangeBuf {
         std::int32_t idx[dims::kMaxStepTokens * dims::kTopK];
         float wts[dims::kMaxStepTokens * dims::kTopK];
@@ -165,14 +175,35 @@ private:
         float gpu_wts[dims::kMaxStepTokens * dims::kTopK];
         std::uint16_t x_bf16[dims::kMaxStepTokens * dims::kHidden];
         float y_cpu[dims::kMaxStepTokens * dims::kHidden];
-        float promo_factors[3];
+        float promo_factors[kPromoRing][3];
         float batch_gf[dims::kMaxStepTokens * dims::kTopK];
         float batch_uf[dims::kMaxStepTokens * dims::kTopK];
         float batch_w2f[dims::kMaxStepTokens * dims::kTopK];
+        std::int32_t prefill_counts[kMaxLayerSlots][dims::kExperts];
+    };
+
+    struct PromoSlot {
+        cudaEvent_t done        = nullptr;
+        bool pending            = false;
+        std::int32_t slot       = -1;
+        std::int32_t layer      = -1;
+        std::int32_t expert     = -1;
+    };
+
+    struct SeedCandidate {
+        std::int16_t layer  = -1;
+        std::int16_t expert = -1;
     };
 
     void wait_pending_promotion();
     void poll_pending_promotion();
+    void launch_promotion(std::int32_t layer_slot, std::int32_t expert,
+                          const kernels::Nvfp4Experts& host_exp, std::uint64_t pin,
+                          cudaStream_t main_stream);
+    void build_rehydrate_queue();
+    void pump_rehydrate_queue(std::uint64_t pin, cudaStream_t main_stream);
+    bool is_expert_promoting(std::int32_t layer_slot, std::int32_t expert) const noexcept;
+    int find_free_promo_ring() const noexcept;
     std::int32_t pick_victim_slot(std::uint64_t step_pin);
     void copy_expert_to_slot(std::int32_t slot, std::int32_t expert,
                              const kernels::Nvfp4Experts& host_exp, float* factor_stage,
@@ -202,13 +233,14 @@ private:
 
     cudaStream_t transfer_stream_ = nullptr;
     cudaEvent_t main_done_        = nullptr;
-    cudaEvent_t promo_done_       = nullptr;
     cudaEvent_t prefetch_done_[2] = {nullptr, nullptr};
     cudaEvent_t compute_done_[2]  = {nullptr, nullptr};
 
-    // Prefill double-buffer tracking.
+    // Prefill double-buffer tracking & per-layer host pointers for hot-expert re-hydration.
     std::int32_t prefetched_layer_[2] = {-1, -1};
     int prefill_toggle_               = 0;
+    std::array<kernels::Nvfp4Experts, kMaxLayerSlots> host_exp_ptrs_{};
+    std::array<bool, kMaxLayerSlots> prefill_counts_valid_{};
 
     // Decode LRU cache directory.
     std::array<std::array<std::int32_t, dims::kExperts>, kMaxLayerSlots> slot_of_{};
@@ -217,11 +249,10 @@ private:
     std::uint64_t tick_      = 1;
     std::uint64_t step_pin_  = 1;
 
-    // Background async promotion state (Hybrid mode).
-    bool promo_pending_        = false;
-    std::int32_t promo_slot_   = -1;
-    std::int32_t promo_layer_  = -1;
-    std::int32_t promo_expert_ = -1;
+    // 4-deep async promotion ring + post-prefill hot-expert re-hydration queue (Hybrid mode).
+    std::array<PromoSlot, kPromoRing> promo_ring_{};
+    std::vector<SeedCandidate> rehydrate_queue_;
+    std::size_t rehydrate_cursor_ = 0;
 
     std::unique_ptr<kernels::CpuMoeExecutor> cpu_exec_;
     ExpertOffloadStats stats_{};

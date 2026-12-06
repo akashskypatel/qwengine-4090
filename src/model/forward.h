@@ -99,6 +99,11 @@ public:
     void embed(const StepIo& io, cudaStream_t s);
     void layer(int32_t l, const StepIo& io, cudaStream_t s, int32_t loop_pass = 0,
                bool capture_dflash = true);
+    // Split offloaded decode/verify layer into a 100% static graph-capturable pre-MoE prefix
+    // (attn + mlp_gr + router + shared_expert + moe_route_decode + zero-copy xchg pack) and the
+    // host-coordinated hybrid GPU/CPU MoE post-step.
+    void layer_offload_pre(int32_t l, const StepIo& io, cudaStream_t s, bool capture_dflash = true);
+    void layer_offload_post(int32_t l, const StepIo& io, cudaStream_t s);
     // Runs all 40 decoder layers, looping [core_start, core_end) with cross-pass bridges when
     // ctx_.loop is loaded (and executing the exact linear 0..39 loop with zero overhead when off).
     void all_layers(const StepIo& io, cudaStream_t s,
