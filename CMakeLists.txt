@@ -1,18 +1,29 @@
-# Modified for qwengine from cinference:CMakeLists.txt @ 383e5db. See NOTICE.
+# Modified for qwengine-ada (RTX 4070 Ti Super sm_89 + Blackwell sm_120a support). See NOTICE.
 cmake_minimum_required(VERSION 3.28)
 
-# qwengine is compiled only for sm_120a (RTX 5090). Set and validate the
-# architecture before CUDA compiler detection.
+# Support NVIDIA Ada Lovelace (89, default for qwengine-ada) and Blackwell (120a).
 if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-  set(CMAKE_CUDA_ARCHITECTURES 120a CACHE STRING "CUDA architectures to build")
+  set(CMAKE_CUDA_ARCHITECTURES 89 CACHE STRING "CUDA architectures to build (89 or 120a)")
 endif()
-if(NOT CMAKE_CUDA_ARCHITECTURES STREQUAL "120a")
+if(NOT (CMAKE_CUDA_ARCHITECTURES STREQUAL "89" OR CMAKE_CUDA_ARCHITECTURES STREQUAL "120a"))
   message(FATAL_ERROR
-    "qwengine supports only CMAKE_CUDA_ARCHITECTURES=120a; got "
+    "qwengine-ada supports CMAKE_CUDA_ARCHITECTURES=89 (Ada) or 120a (Blackwell); got "
     "'${CMAKE_CUDA_ARCHITECTURES}'")
 endif()
 
 project(qwengine LANGUAGES C CXX CUDA)
+
+if(CMAKE_CUDA_ARCHITECTURES STREQUAL "120a")
+  add_compile_definitions(QWENGINE_ENABLE_PDL=1 QWENGINE_TARGET_SM_120A=1)
+else()
+  add_compile_definitions(QWENGINE_ENABLE_PDL=0 QWENGINE_TARGET_SM_89=1)
+endif()
+
+# Enable host AVX-512 (incl. VBMI/BF16 on Zen 4 / 7950X3D) when compiling native C++ MoE/PLE kernels.
+option(QWENGINE_HOST_NATIVE "Enable -march=native for CPU offload kernels" ON)
+if(QWENGINE_HOST_NATIVE)
+  add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-march=native>)
+endif()
 
 option(QWENGINE_BUILD_TESTS "Build qwengine tests" OFF)
 option(QWENGINE_BUILD_BENCH "Build qwengine-bench" ON)

@@ -33,6 +33,7 @@ __device__ __forceinline__ void cta_mbarrier_arrive(std::uint64_t* barrier) {
     asm volatile("mbarrier.arrive.shared::cta.b64 _, [%0];" : : "r"(smem_addr(barrier)) : "memory");
 }
 
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
 __device__ __forceinline__ void cta_mbarrier_arrive_expect_tx(std::uint64_t* barrier,
                                                               std::uint32_t bytes) {
     asm volatile("mbarrier.arrive.expect_tx.shared::cta.b64 _, [%0], %1;"
@@ -44,5 +45,6 @@ __device__ __forceinline__ void cta_mbarrier_arrive_expect_tx(std::uint64_t* bar
 __device__ __forceinline__ void cta_mbarrier_fence_init() {
     asm volatile("fence.mbarrier_init.release.cluster;" : : : "memory");
 }
+#endif
 
 } // namespace qwengine::kernels

@@ -9,6 +9,7 @@
 #include "core/device.h"
 #include "kernels/common/l2.cuh"
 #include "kernels/common/math.h"
+#include "kernels/common/nvfp4_codec.cuh"
 #include "kernels/common/pdl.cuh"
 #include "kernels/common/score_id_order.cuh"
 
@@ -104,16 +105,7 @@ __device__ __forceinline__ std::uint32_t f16x2_from_e4m3x2(std::uint16_t v) {
 }
 
 __device__ __forceinline__ void bf16x2_from_e2m1x4(std::uint32_t w, std::uint32_t (&b)[4]) {
-    asm("{\n"
-        ".reg .b8 b0, b1, b2, b3;\n"
-        "mov.b32 {b0, b1, b2, b3}, %4;\n"
-        "cvt.rn.bf16x2.e2m1x2 %0, b0;\n"
-        "cvt.rn.bf16x2.e2m1x2 %1, b1;\n"
-        "cvt.rn.bf16x2.e2m1x2 %2, b2;\n"
-        "cvt.rn.bf16x2.e2m1x2 %3, b3;\n"
-        "}"
-        : "=r"(b[0]), "=r"(b[1]), "=r"(b[2]), "=r"(b[3])
-        : "r"(w));
+    nvfp4_e2m1x8_to_bf16x2x4(w, b);
 }
 
 // Native Blackwell NVFP4 -> BF16x2 decode without per-element global factor (hoisted to epilogue):
