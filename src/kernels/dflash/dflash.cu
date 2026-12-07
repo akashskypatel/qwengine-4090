@@ -923,7 +923,10 @@ __launch_bounds__(256) __global__ void dflash_select_candidates_kernel(
                           succ_cb[static_cast<std::int64_t>(cid) * kDflashSelectorRank + r]);
             const float dot = block_sum_256(prod, warp_smem);
             if (r == 0) {
-                scores[c] = topk_vals[i * kDflashSelectorTopK + c] + dot;
+                const float raw_s = topk_vals[i * kDflashSelectorTopK + c] + dot;
+                scores[c] = (cfg.presence_penalty != 0.0f || cfg.frequency_penalty != 0.0f)
+                                ? sampling_adjusted_logit(raw_s, cid, cfg, drafts_out, i)
+                                : raw_s;
             }
             __syncthreads();
         }
@@ -948,8 +951,10 @@ __launch_bounds__(256) __global__ void dflash_select_candidates_kernel(
                 float probs[kDflashSelectorTopK];
                 float z = 0.0f;
                 for (int c = 0; c < kDflashSelectorTopK; ++c) {
-                    probs[c] = expf((scores[c] - max_s) * inv_t);
-                    z += probs[c];
+                    float w = expf((scores[c] - max_s) * inv_t);
+                    if (cfg.min_p > 0.0f && w < cfg.min_p) { w = 0.0f; }
+                    probs[c] = w;
+                    z += w;
                 }
                 const float inv_z = 1.0f / z;
                 for (int c = 0; c < kDflashSelectorTopK; ++c) probs[c] *= inv_z;
@@ -964,13 +969,12 @@ __launch_bounds__(256) __global__ void dflash_select_candidates_kernel(
                 const float u =
                     sampling_uniform(cfg.seed, frontier + 1 + i, kSamplePurposeDraft, seq);
                 float cdf = 0.0f;
-                best      = kDflashSelectorTopK - 1;
+                best      = 0;
                 for (int c = 0; c < kDflashSelectorTopK; ++c) {
+                    if (!(probs[c] > 0.0f)) continue;
+                    best = c;
                     cdf += probs[c];
-                    if (u < cdf) {
-                        best = c;
-                        break;
-                    }
+                    if (u < cdf) { break; }
                 }
             }
             const std::int32_t chosen = s_cids[best];

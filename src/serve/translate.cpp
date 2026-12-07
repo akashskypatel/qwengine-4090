@@ -205,8 +205,18 @@ qwengine::RequestOptions to_request_options(const GenerationRequest& request,
     options.execution.requested_output_tokens = static_cast<std::uint32_t>(request.max_tokens);
     options.execution.allow_prefix_reuse      = true;
     if (semantics.enable_thinking != false) {
-        options.execution.thinking.budget =
+        std::optional<std::uint32_t> budget =
             request.thinking_budget ? request.thinking_budget : server.default_thinking_budget;
+        constexpr std::uint32_t kControlHeadroom = 64U;
+        const auto max_out                       = static_cast<std::uint32_t>(request.max_tokens);
+        if (budget && max_out > *budget && (max_out - *budget) < kControlHeadroom) {
+            if (max_out > kControlHeadroom) {
+                budget = max_out - kControlHeadroom;
+            } else {
+                budget.reset();
+            }
+        }
+        options.execution.thinking.budget = budget;
     }
     options.execution.sampling             = resolve_sampling_overrides(request.sampling, server);
     options.output.raw                     = false;

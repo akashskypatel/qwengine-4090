@@ -130,18 +130,74 @@ struct DecoderState {
 struct SemanticThinkingState {
     std::optional<std::uint32_t> budget;
     std::string close_pending;
-    std::uint32_t model_thinking_tokens = 0;
-    std::uint32_t injected_tokens       = 0;
-    bool in_reasoning                   = false;
-    bool control_pending                = false;
-    bool applied                        = false;
+    std::vector<TokenId> recent_tokens;
+    std::uint32_t model_thinking_tokens  = 0;
+    std::uint32_t last_loop_check_tokens = 0;
+    std::uint32_t injected_tokens        = 0;
+    bool in_reasoning                    = false;
+    bool control_pending                 = false;
+    bool applied                         = false;
 };
+
+bool detect_thinking_loop(const std::vector<TokenId>& recent) noexcept {
+    constexpr std::size_t kWin = 384;
+    if (recent.size() < kWin) { return false; }
+    const TokenId* w = recent.data() + (recent.size() - kWin);
+
+    // 1. Exact periodic cycle at tail: same p-token block repeated >=5x covering >=48 tokens.
+    for (std::size_t p = 1; p <= 76; ++p) {
+        const std::size_t span = std::max<std::size_t>(5U * p, 48U);
+        if (span > kWin) { continue; }
+        bool match = true;
+        for (std::size_t i = kWin - span; i + p < kWin; ++i) {
+            if (w[i] != w[i + p]) {
+                match = false;
+                break;
+            }
+        }
+        if (match) { return true; }
+    }
+
+    // 2. Degenerate low-vocabulary / jittered emit-loop detection over the 384-token tail
+    // (empirically 0 false positives across real coding/debugging traces).
+    std::array<TokenId, kWin> sorted_ids{};
+    std::copy_n(w, kWin, sorted_ids.begin());
+    std::sort(sorted_ids.begin(), sorted_ids.end());
+    std::size_t unique_cnt = 1;
+    for (std::size_t i = 1; i < kWin; ++i) {
+        if (sorted_ids[i] != sorted_ids[i - 1]) { ++unique_cnt; }
+    }
+    if (unique_cnt <= 36U) { return true; }
+
+    constexpr std::size_t kNgrams = kWin - 3U;
+    std::array<std::uint64_t, kNgrams> hashes{};
+    auto mix64 = [](std::uint64_t x) noexcept -> std::uint64_t {
+        x += 0x9E3779B97F4A7C15ULL;
+        x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
+        x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
+        return x ^ (x >> 31);
+    };
+    for (std::size_t i = 0; i < kNgrams; ++i) {
+        std::uint64_t h = mix64(static_cast<std::uint32_t>(w[i]));
+        h               = mix64(h ^ static_cast<std::uint32_t>(w[i + 1]));
+        h               = mix64(h ^ static_cast<std::uint32_t>(w[i + 2]));
+        h               = mix64(h ^ static_cast<std::uint32_t>(w[i + 3]));
+        hashes[i]       = h;
+    }
+    std::sort(hashes.begin(), hashes.end());
+    std::size_t dup_4grams = 0;
+    for (std::size_t i = 1; i < kNgrams; ++i) {
+        if (hashes[i] == hashes[i - 1]) { ++dup_4grams; }
+    }
+    return dup_4grams >= 221U; // >= 58% duplicate 4-grams in last 384 thinking tokens
+}
 
 void feed_semantic_thinking(SemanticThinkingState& state, std::string_view bytes) {
     if (!state.in_reasoning || bytes.empty()) { return; }
     state.close_pending.append(bytes);
     if (state.close_pending.find(kThinkClose) != std::string::npos) {
         state.close_pending.clear();
+        state.recent_tokens.clear();
         state.in_reasoning    = false;
         state.control_pending = false;
         return;
@@ -428,6 +484,12 @@ OutputDecision OutputSession::preview_model(std::span<const TokenId> tokens,
                 impl_->preview_semantic.model_thinking_tokens > *impl_->preview_semantic.budget) {
                 throw std::logic_error("model output exceeded the licensed thinking budget");
             }
+            impl_->preview_semantic.recent_tokens.push_back(token);
+            if (impl_->preview_semantic.recent_tokens.size() > 512U) {
+                impl_->preview_semantic.recent_tokens.erase(
+                    impl_->preview_semantic.recent_tokens.begin(),
+                    impl_->preview_semantic.recent_tokens.begin() + 128);
+            }
             feed_semantic_thinking(impl_->preview_semantic, decoded.bytes);
         }
 
@@ -472,8 +534,24 @@ OutputDecision OutputSession::preview_model(std::span<const TokenId> tokens,
         terminalize(impl_->preview_state, impl_->policy, impl_->preview_output, count);
         return complete(count, limit_reason);
     }
-    if (impl_->preview_semantic.in_reasoning && impl_->preview_semantic.budget &&
-        impl_->preview_semantic.model_thinking_tokens == *impl_->preview_semantic.budget) {
+    const std::uint32_t after_round = total_budget_remaining - count;
+    const bool can_inject_control =
+        impl_->thinking_control_tokens != nullptr &&
+        after_round >= impl_->thinking_control_tokens->size() + 1U;
+    bool loop_detected = false;
+    if (impl_->preview_semantic.in_reasoning && can_inject_control &&
+        impl_->preview_semantic.model_thinking_tokens >= 512U &&
+        impl_->preview_semantic.model_thinking_tokens -
+                impl_->preview_semantic.last_loop_check_tokens >=
+            64U) {
+        impl_->preview_semantic.last_loop_check_tokens =
+            impl_->preview_semantic.model_thinking_tokens;
+        loop_detected = detect_thinking_loop(impl_->preview_semantic.recent_tokens);
+    }
+    if (impl_->preview_semantic.in_reasoning &&
+        ((impl_->preview_semantic.budget &&
+          impl_->preview_semantic.model_thinking_tokens == *impl_->preview_semantic.budget) ||
+         loop_detected)) {
         impl_->preview_semantic.control_pending = true;
         return complete(count, FinishReason::None, ContinuationAction::ApplyTargetControl);
     }

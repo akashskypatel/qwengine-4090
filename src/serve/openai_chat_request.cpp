@@ -724,6 +724,13 @@ void parse_sampling(const Json& body, GenerationRequest& output) {
     sampling.top_k = optional_int(body, "top_k");
     sampling.min_p = get_number(body, "min_p");
 
+    if (const std::optional<int> tb = optional_int(body, "thinking_budget")) {
+        if (*tb <= 0) {
+            bad_request("thinking_budget must be positive", "thinking_budget");
+        }
+        output.thinking_budget = static_cast<std::uint32_t>(*tb);
+    }
+
     if (const std::optional<int> count = optional_int(body, "n")) {
         if (*count != 1) {
             bad_request("n requests multiple completions, while qwengine produces one completion per "

@@ -83,7 +83,15 @@ void test_speculation_controller() {
 }
 
 void test_qwen4_frontend_if_present() {
-    const std::filesystem::path tok_dir = "/mnt/data/qwen4/nvfp4/tokenizer-compat";
+    std::filesystem::path tok_dir;
+    if (const char* env = std::getenv("QWENGINE_TOKENIZER_DIR"); env != nullptr && env[0] != '\0') {
+        tok_dir = env;
+    } else if (std::filesystem::exists(
+                   "/srv/ssd-large/share/models/Qwen4-35B-A3B-NVFP4-Abliterated/tokenizer-compat/tokenizer.json")) {
+        tok_dir = "/srv/ssd-large/share/models/Qwen4-35B-A3B-NVFP4-Abliterated/tokenizer-compat";
+    } else {
+        tok_dir = "/mnt/data/qwen4/nvfp4/tokenizer-compat";
+    }
     if (!std::filesystem::exists(tok_dir / "tokenizer.json")) {
         std::cout << "  qwen4 frontend skipped (model dir not present)\n";
         return;
@@ -150,7 +158,35 @@ void test_qwen4_frontend_if_present() {
         require(r_gp.temperature == 0.0F && r_gp.presence_penalty == 1.5F,
                 "explicit presence_penalty with temperature=0 must be respected");
     }
-    std::cout << "  qwen4 frontend + reasoning + tool-call parsing ok\n";
+    // Verify thinking loop guard ignores diverse reasoning and catches degenerate repeating loops.
+    {
+        PromptInput pi;
+        pi.messages.push_back(ChatMessage{.role = ChatRole::User, .content = "hi"});
+        pi.options.reasoning_effort = ReasoningEffort::High;
+        auto prepared               = fe.prepare(pi);
+        ThinkingControlOptions tc;
+        tc.budget = 4096;
+        auto sess = fe.make_output_session(prepared, fe.default_stop_policy(), OutputOptions{}, tc);
+        // 1) Feed 600 distinct ordinary tokens -> must NOT trigger loop control.
+        std::vector<TokenId> diverse;
+        diverse.reserve(600);
+        for (TokenId id = 100; id < 700; ++id) { diverse.push_back(id); }
+        auto d1 = sess.preview_model(diverse, 8192, FinishReason::OutputLimit);
+        (void)sess.commit_preview();
+        require(d1.continuation == text::ContinuationAction::Decode,
+                "diverse thinking tokens must not trigger loop guard");
+        // 2) Now feed a 12-token phrase repeated 35 times (420 tokens) -> MUST trigger ApplyTargetControl.
+        std::vector<TokenId> loop_block;
+        loop_block.reserve(420);
+        for (int rep = 0; rep < 35; ++rep) {
+            for (TokenId k = 0; k < 12; ++k) { loop_block.push_back(50 + k); }
+        }
+        auto d2 = sess.preview_model(loop_block, 8192 - 600, FinishReason::OutputLimit);
+        (void)sess.commit_preview();
+        require(d2.continuation == text::ContinuationAction::ApplyTargetControl,
+                "degenerate thinking loop must trigger graceful ApplyTargetControl");
+    }
+    std::cout << "  qwen4 frontend + reasoning + loop-guard + tool-call parsing ok\n";
 }
 
 void test_openai_responses_protocol() {
@@ -159,12 +195,12 @@ void test_openai_responses_protocol() {
         "model": "Qwen4-35B-A3B-Uncensored",
         "stream": true,
         "instructions": "Be concise.",
-        "reasoning": {"effort": "xhigh"},
-        "chat_template_kwargs": {"reasoning_effort": "xhigh", "enable_thinking": true},
-        "temperature": 1.0,
+        "reasoning": {"effort": "xhigh", "budget_tokens": 24576},
+        "chat_template_kwargs": {"reasoning_effort": "xhigh", "enable_thinking": true, "preserve_thinking": false},
+        "temperature": 0.65,
         "top_p": 0.95,
-        "extra_params": {"top_k": 20, "min_p": 0.0},
-        "max_output_tokens": 2048,
+        "extra_params": {"top_k": 20, "min_p": 0.02, "presence_penalty": 0.4},
+        "max_output_tokens": 36864,
         "store": false,
         "parallel_tool_calls": false,
         "tools": [
@@ -194,10 +230,17 @@ void test_openai_responses_protocol() {
     auto parsed               = serve::parse_responses_request(req_json, limits);
     require(parsed.model == "Qwen4-35B-A3B-Uncensored", "responses model mismatch");
     require(parsed.stream, "responses stream mismatch");
-    require(parsed.generation.max_tokens == 2048, "responses max_output_tokens mismatch");
+    require(parsed.generation.max_tokens == 36864, "responses max_output_tokens mismatch");
     require(parsed.generation.reasoning_effort == ReasoningEffort::XHigh, "responses effort mismatch");
     require(parsed.generation.enable_thinking == true, "responses enable_thinking mismatch");
+    require(parsed.generation.preserve_thinking == false, "responses preserve_thinking mismatch");
+    require(parsed.generation.thinking_budget == 24576U, "responses thinking_budget mismatch");
     require(parsed.generation.sampling.top_k == 20, "responses extra_params top_k mismatch");
+    require(parsed.generation.sampling.min_p && std::abs(*parsed.generation.sampling.min_p - 0.02) < 1e-6,
+            "responses extra_params min_p mismatch");
+    require(parsed.generation.sampling.presence_penalty &&
+                std::abs(*parsed.generation.sampling.presence_penalty - 0.4) < 1e-6,
+            "responses extra_params presence_penalty mismatch");
     require(parsed.generation.tools.size() == 1 && parsed.generation.tools[0].name == "exec_command",
             "responses flat tool parsing failed");
     // instructions(System) + user + merged assistant(reasoning+text+tool_call) + tool = 4 turns

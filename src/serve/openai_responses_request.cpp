@@ -464,11 +464,17 @@ void parse_responses_stop(const Json& body, GenerationRequest& output) {
 
 void parse_responses_reasoning_and_template(const Json& body, GenerationRequest& output) {
     std::optional<qwengine::ReasoningEffort> effort;
+    std::optional<int> budget_opt = optional_int(body, "thinking_budget");
     if (body.contains("reasoning") && body.at("reasoning").is_object()) {
         const Json& r = body.at("reasoning");
         if (r.contains("effort") && r.at("effort").is_string()) {
             effort = normalize_qwen4_effort(r.at("effort").get<std::string>());
         }
+        if (!budget_opt) { budget_opt = optional_int(r, "budget_tokens"); }
+        if (!budget_opt) { budget_opt = optional_int(r, "thinking_budget"); }
+    }
+    if (!budget_opt && body.contains("extra_params") && body.at("extra_params").is_object()) {
+        budget_opt = optional_int(body.at("extra_params"), "thinking_budget");
     }
     if (!effort) {
         if (const auto raw = optional_string(body, "reasoning_effort")) {
@@ -494,9 +500,18 @@ void parse_responses_reasoning_and_template(const Json& body, GenerationRequest&
             clean_kwargs.at("preserve_thinking").is_boolean()) {
             preserve_thinking = clean_kwargs.at("preserve_thinking").get<bool>();
         }
+        if (!budget_opt) { budget_opt = optional_int(clean_kwargs, "thinking_budget"); }
         clean_kwargs.erase("reasoning_effort");
         clean_kwargs.erase("enable_thinking");
         clean_kwargs.erase("preserve_thinking");
+        clean_kwargs.erase("thinking_budget");
+    }
+
+    if (budget_opt) {
+        if (*budget_opt <= 0) {
+            bad_request("thinking_budget must be positive", "thinking_budget");
+        }
+        output.thinking_budget = static_cast<std::uint32_t>(*budget_opt);
     }
 
     if (effort) {
