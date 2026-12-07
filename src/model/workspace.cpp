@@ -105,6 +105,8 @@ Workspace carve(const WorkspaceOptions& o, unsigned char* base, std::size_t* tot
   w.options = o;
   w.tokens = c.take<int32_t>(T + 1);
   w.positions = c.take<int32_t>(T);
+  w.mrope_positions = c.take<int32_t>(3 * T);
+  w.rope_delta = c.take<int32_t>(4);
   w.seq = c.take<uint32_t>(4);
 
   w.X = c.take<float>(T * dims::kStreamHidden);
@@ -188,6 +190,8 @@ Workspace carve(const WorkspaceOptions& o, unsigned char* base, std::size_t* tot
     stage_end    = std::max(stage_end, c.off);
   }
   c.off = stage_end;
+  w.stage_scratch = base ? (base + stage_base) : nullptr;
+  w.stage_scratch_bytes = stage_end - stage_base;
 
   // Persistent small decode/verify buffers that outlive individual stages.
   {

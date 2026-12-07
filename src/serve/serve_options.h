@@ -18,7 +18,7 @@ namespace qwengine::serve {
 // Protocol default when the client omits max_tokens. Engine independently clamps the request to
 // its effective context capacity.
 inline constexpr int kDefaultMaxTokens               = 8192;
-inline constexpr std::size_t kDefaultMaxRequestBytes = 64ULL << 20;
+inline constexpr std::size_t kDefaultMaxRequestBytes = 256ULL << 20;
 inline constexpr std::string_view kDefaultModelId    = "qwen4-35b-a3b";
 
 struct ServeOptions {

@@ -1,6 +1,7 @@
 // Modified for qwengine from cinference:src/serve/translate.cpp @ 383e5db. See NOTICE.
 // qwengine changes: text-only message lowering, no cache markers/media/continuation.
 #include "serve/translate.h"
+#include "serve/media_loader.h"
 #include "serve/request_json.h"
 
 #include <nlohmann/json.hpp>
@@ -181,8 +182,52 @@ qwengine::PromptInput to_prompt_input(const GenerationRequest& request,
             message.tool_calls.push_back(qwengine::ToolCall{call.id, call.name, call.arguments_json});
         }
 
-        // Text parts concatenate in order (OpenAI content arrays carry no separators).
-        for (const ContentPart& part : turn.content) message.content += part.text;
+        bool has_media = false;
+        for (const ContentPart& part : turn.content) {
+            if (part.kind != ContentPartKind::Text) {
+                has_media = true;
+                break;
+            }
+        }
+        if (!has_media) {
+            // Text parts concatenate in order (OpenAI content arrays carry no separators).
+            for (const ContentPart& part : turn.content) message.content += part.text;
+        } else {
+            message.parts.reserve(turn.content.size());
+            for (const ContentPart& part : turn.content) {
+                if (part.kind == ContentPartKind::Text) {
+                    if (!part.text.empty()) {
+                        message.parts.push_back(
+                            qwengine::ChatPart{.kind = qwengine::ChatPartKind::Text,
+                                               .text = part.text});
+                    }
+                } else if (part.kind == ContentPartKind::ImageUrl) {
+                    LoadedMedia loaded      = load_image_media(part.media_url);
+                    const std::size_t m_idx = input.media.size();
+                    input.media.push_back(std::move(loaded.item));
+                    message.parts.push_back(
+                        qwengine::ChatPart{.kind        = qwengine::ChatPartKind::Image,
+                                           .media_index = m_idx});
+                } else if (part.kind == ContentPartKind::VideoUrl ||
+                           part.kind == ContentPartKind::VideoFrames) {
+                    LoadedMedia loaded =
+                        (part.kind == ContentPartKind::VideoFrames)
+                            ? load_video_frames_media(part.frame_urls, part.video_fps.value_or(2.0))
+                            : load_video_media(part.media_url, part.video_fps);
+                    const std::size_t m_idx = input.media.size();
+                    input.media.push_back(std::move(loaded.item));
+                    message.parts.push_back(
+                        qwengine::ChatPart{.kind        = qwengine::ChatPartKind::Video,
+                                           .media_index = m_idx});
+                    if (!loaded.audio_transcript.empty()) {
+                        message.parts.push_back(qwengine::ChatPart{
+                            .kind = qwengine::ChatPartKind::Text,
+                            .text = "\n[Video Audio Transcript]\n" + loaded.audio_transcript +
+                                    "\n"});
+                    }
+                }
+            }
+        }
         input.messages.push_back(std::move(message));
     }
 

@@ -169,7 +169,8 @@ constexpr int kFusedRotaryPairs   = 16;
 __global__ __launch_bounds__(32, 8) void qsa_qk_norm_rope_kv_append_k8v8_kernel(
     const __nv_bfloat16* __restrict__ qkv, const float* __restrict__ q_weight,
     const float* __restrict__ k_weight, const std::int32_t* __restrict__ positions,
-    __nv_bfloat162* __restrict__ q_out, std::uint8_t* __restrict__ cache_k,
+    const std::int32_t* __restrict__ mrope_positions, const std::int32_t* __restrict__ rope_delta_dev,
+    std::int32_t tokens, __nv_bfloat162* __restrict__ q_out, std::uint8_t* __restrict__ cache_k,
     std::uint8_t* __restrict__ cache_v, __half* __restrict__ scale_k,
     __half* __restrict__ scale_v) {
     __shared__ __nv_bfloat162 s_k[kFusedHeadPairs];
@@ -201,8 +202,18 @@ __global__ __launch_bounds__(32, 8) void qsa_qk_norm_rope_kv_append_k8v8_kernel(
     const std::int32_t position = pdl_load_settled(&positions[token]);
     const int frequency = 2 * (lane & (kFusedRotaryPairs - 1));
     float s0, c0, s1, c1;
-    qsa_rope_sincos(position, frequency, &s0, &c0);
-    qsa_rope_sincos(position, frequency + 1, &s1, &c1);
+    if (mrope_positions != nullptr) {
+        const std::int32_t pt = pdl_load_settled(&mrope_positions[token]);
+        const std::int32_t ph = pdl_load_settled(&mrope_positions[tokens + token]);
+        const std::int32_t pw = pdl_load_settled(&mrope_positions[2 * tokens + token]);
+        qsa_mrope_sincos(pt, ph, pw, frequency, &s0, &c0);
+        qsa_mrope_sincos(pt, ph, pw, frequency + 1, &s1, &c1);
+    } else {
+        const std::int32_t delta    = rope_delta_dev ? pdl_load_settled(rope_delta_dev) : 0;
+        const std::int32_t rope_pos = position + delta;
+        qsa_rope_sincos(rope_pos, frequency, &s0, &c0);
+        qsa_rope_sincos(rope_pos, frequency + 1, &s1, &c1);
+    }
     pdl_wait();
     const std::int64_t in_offset =
         static_cast<std::int64_t>(token) * qsa::kQkvLd +
@@ -333,20 +344,22 @@ void qsa_kv_append(const QsaKvCache& cache, const __nv_bfloat16* k, const __nv_b
 void qsa_qk_norm_rope_kv_append(const QsaKvCache& cache, const __nv_bfloat16* qkv,
                                 const float* q_norm, const float* k_norm, const int32_t* positions,
                                 int32_t tokens, __nv_bfloat16* q_out, __nv_bfloat16* k_scratch,
-                                cudaStream_t stream) {
+                                cudaStream_t stream, const int32_t* mrope_positions,
+                                const int32_t* rope_delta_dev) {
     if (tokens <= 0) return;
     if (cache.format == QsaKvFormat::K8V8) {
         CUDA_CHECK(pdl_launch(qsa_qk_norm_rope_kv_append_k8v8_kernel,
                               dim3(static_cast<unsigned>(tokens * kFusedUnitsPerToken)), dim3(32),
-                              0, stream, qkv, q_norm, k_norm, positions,
-                              reinterpret_cast<__nv_bfloat162*>(q_out),
+                              0, stream, qkv, q_norm, k_norm, positions, mrope_positions,
+                              rope_delta_dev, tokens, reinterpret_cast<__nv_bfloat162*>(q_out),
                               static_cast<std::uint8_t*>(cache.k),
                               static_cast<std::uint8_t*>(cache.v),
                               static_cast<__half*>(cache.k_scale),
                               static_cast<__half*>(cache.v_scale)));
         return;
     }
-    qsa_qk_norm_rope(qkv, q_norm, k_norm, positions, tokens, q_out, k_scratch, stream);
+    qsa_qk_norm_rope(qkv, q_norm, k_norm, positions, tokens, q_out, k_scratch, stream,
+                     mrope_positions, rope_delta_dev);
     qsa_kv_append(cache, k_scratch, qkv + qsa::kValueCol, qsa::kQkvLd, positions, tokens, stream);
 }
 

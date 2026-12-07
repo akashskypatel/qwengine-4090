@@ -34,6 +34,7 @@ struct StateOptions {
 struct QsaLayerState {
   kernels::QsaKvCache kv;
   __nv_bfloat16* ring = nullptr;        // [16][128]
+  int32_t* ring_mrope = nullptr;        // [16][3] (t, h, w) MRoPE coords for raw-key ring slots
   __nv_bfloat16* block_keys = nullptr;  // [capacity / 4][128]
 };
 

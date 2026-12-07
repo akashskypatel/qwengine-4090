@@ -287,9 +287,126 @@ void parse_content_parts(const Json& content, ChatTurn& turn, std::size_t index)
                 bad_request("refusal content part must contain a string refusal", "messages");
             }
             parsed.text = part.at("refusal").get<std::string>();
-        } else if (type == "image_url" || type == "video_url" || type == "input_audio") {
-            bad_request("content type '" + type +
-                            "' is not supported: qwengine serves Qwen4-35B-A3B text-only",
+        } else if (type == "image_url" || type == "image" || type == "input_image") {
+            if (turn.role == ChatRole::System || turn.role == ChatRole::Developer) {
+                bad_request("media content is not allowed in system/developer messages", "messages");
+            }
+            std::string url;
+            if (part.contains("image_url")) {
+                const Json& iu = part.at("image_url");
+                if (iu.is_string()) {
+                    url = iu.get<std::string>();
+                } else if (iu.is_object() && iu.contains("url") && iu.at("url").is_string()) {
+                    url = iu.at("url").get<std::string>();
+                } else {
+                    bad_request("image_url must be a string or an object with a string url",
+                                "messages");
+                }
+            } else if (part.contains("url") && part.at("url").is_string()) {
+                url = part.at("url").get<std::string>();
+            } else if (part.contains("image") && part.at("image").is_string()) {
+                url = part.at("image").get<std::string>();
+            } else {
+                bad_request("image content part must contain image_url or url", "messages");
+            }
+            parsed.kind      = ContentPartKind::ImageUrl;
+            parsed.media_url = std::move(url);
+        } else if (type == "video_url" || type == "video" || type == "input_video") {
+            if (turn.role == ChatRole::System || turn.role == ChatRole::Developer) {
+                bad_request("media content is not allowed in system/developer messages", "messages");
+            }
+            if (part.contains("fps") && part.at("fps").is_number()) {
+                parsed.video_fps = part.at("fps").get<double>();
+            }
+            if (part.contains("video") && part.at("video").is_array()) {
+                parsed.kind = ContentPartKind::VideoFrames;
+                for (const Json& f : part.at("video")) {
+                    if (!f.is_string()) {
+                        bad_request("video frames array must contain strings", "messages");
+                    }
+                    parsed.frame_urls.push_back(f.get<std::string>());
+                }
+            } else if (part.contains("frames") && part.at("frames").is_array()) {
+                parsed.kind = ContentPartKind::VideoFrames;
+                for (const Json& f : part.at("frames")) {
+                    if (!f.is_string()) {
+                        bad_request("video frames array must contain strings", "messages");
+                    }
+                    parsed.frame_urls.push_back(f.get<std::string>());
+                }
+            } else {
+                std::string url;
+                if (part.contains("video_url")) {
+                    const Json& vu = part.at("video_url");
+                    if (vu.is_string()) {
+                        url = vu.get<std::string>();
+                    } else if (vu.is_object() && vu.contains("url") && vu.at("url").is_string()) {
+                        url = vu.at("url").get<std::string>();
+                        if (!parsed.video_fps && vu.contains("fps") && vu.at("fps").is_number()) {
+                            parsed.video_fps = vu.at("fps").get<double>();
+                        }
+                    } else {
+                        bad_request("video_url must be a string or an object with a string url",
+                                    "messages");
+                    }
+                } else if (part.contains("url") && part.at("url").is_string()) {
+                    url = part.at("url").get<std::string>();
+                } else if (part.contains("video") && part.at("video").is_string()) {
+                    url = part.at("video").get<std::string>();
+                } else {
+                    bad_request("video content part must contain video_url, url, or frames",
+                                "messages");
+                }
+                parsed.kind      = ContentPartKind::VideoUrl;
+                parsed.media_url = std::move(url);
+            }
+        } else if (type == "file" || type == "input_file") {
+            if (turn.role == ChatRole::System || turn.role == ChatRole::Developer) {
+                bad_request("media content is not allowed in system/developer messages", "messages");
+            }
+            const Json& fobj =
+                (part.contains("file") && part.at("file").is_object()) ? part.at("file") : part;
+            std::string url;
+            if (fobj.contains("file_data") && fobj.at("file_data").is_string()) {
+                url = fobj.at("file_data").get<std::string>();
+            } else if (fobj.contains("file_url") && fobj.at("file_url").is_string()) {
+                url = fobj.at("file_url").get<std::string>();
+            } else if (fobj.contains("url") && fobj.at("url").is_string()) {
+                url = fobj.at("url").get<std::string>();
+            }
+            std::string fname;
+            if (fobj.contains("filename") && fobj.at("filename").is_string()) {
+                fname = fobj.at("filename").get<std::string>();
+            }
+            auto lower = [](std::string s) {
+                for (char& c : s) {
+                    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+                }
+                return s;
+            };
+            const std::string lu = lower(url.substr(0, std::min<std::size_t>(url.size(), 64)));
+            const std::string lf = lower(fname);
+            const bool is_video =
+                lu.starts_with("data:video/") || lf.ends_with(".mp4") || lf.ends_with(".mov") ||
+                lf.ends_with(".webm") || lf.ends_with(".mkv") || lf.ends_with(".avi") ||
+                lf.ends_with(".m4v");
+            const bool is_image =
+                lu.starts_with("data:image/") || lf.ends_with(".png") || lf.ends_with(".jpg") ||
+                lf.ends_with(".jpeg") || lf.ends_with(".webp") || lf.ends_with(".gif") ||
+                lf.ends_with(".bmp");
+            if (!url.empty() && is_video) {
+                parsed.kind      = ContentPartKind::VideoUrl;
+                parsed.media_url = std::move(url);
+            } else if (!url.empty() && is_image) {
+                parsed.kind      = ContentPartKind::ImageUrl;
+                parsed.media_url = std::move(url);
+            } else {
+                bad_request("file attachment must be an image or video (data:image/* or data:video/*)",
+                            "messages", "modality_not_supported");
+            }
+        } else if (type == "input_audio") {
+            bad_request("standalone content type 'input_audio' is not supported; attach audio "
+                        "inside a video or transcribe it to text",
                         "messages", "modality_not_supported");
         } else {
             bad_request("content type '" + type + "' is not supported", "messages",

@@ -102,9 +102,9 @@ std::vector<PositionRegion> ModelState::position_regions(const StateOptions& opt
   for (int i = 0; i < l.num_qsa; ++i) {
     for (const auto& p : planes)
       if (p.bytes) regions.push_back({l.kv[std::size_t(i)] + p.offset, p.bytes, p.bytes / std::size_t(cap)});
-    // Block keys: one 128-wide bf16 row per 4 tokens, after the 16-entry raw-key ring.
+    // Block keys: one 128-wide bf16 row per 4 tokens, after the 16-entry raw-key ring + 256 B ring_mrope.
     const std::size_t keys = std::size_t(cap / 4) * 128 * 2;
-    regions.push_back({l.indexer[std::size_t(i)] + align_up(16 * 128 * 2), keys, keys / std::size_t(cap)});
+    regions.push_back({l.indexer[std::size_t(i)] + align_up(16 * 128 * 2 + 256), keys, keys / std::size_t(cap)});
   }
   return regions;
 }
@@ -142,8 +142,9 @@ ModelState::ModelState(const StateOptions& options, void* memory)
     q.kv = kernels::qsa_kv_cache_view(options.kv_format, base + l.kv[std::size_t(i)], capacity_);
     auto* ix = base + l.indexer[std::size_t(i)];
     q.ring = reinterpret_cast<__nv_bfloat16*>(ix);
-    q.block_keys = reinterpret_cast<__nv_bfloat16*>(ix + align_up(16 * 128 * 2));
-    if (align_up(16 * 128 * 2) + std::size_t(capacity_ / 4) * 128 * 2 > l.indexer_bytes)
+    q.ring_mrope = reinterpret_cast<int32_t*>(ix + align_up(16 * 128 * 2));
+    q.block_keys = reinterpret_cast<__nv_bfloat16*>(ix + align_up(16 * 128 * 2 + 256));
+    if (align_up(16 * 128 * 2 + 256) + std::size_t(capacity_ / 4) * 128 * 2 > l.indexer_bytes)
       throw std::logic_error("indexer state layout does not fit indexer_state_bytes");
   }
   ple_state_ = reinterpret_cast<__nv_bfloat16*>(base + l.ple);
@@ -201,7 +202,7 @@ std::vector<ModelState::Region> ModelState::snapshot_regions() const {
   }
   r.push_back({ple_state_, std::size_t(dims::kPleConvState) * dims::kStreamHidden * 2});
   for (int i = 0; i < num_qsa_caches_; ++i) {
-    r.push_back({qsa_[std::size_t(i)].ring, 16 * 128 * 2});
+    r.push_back({qsa_[std::size_t(i)].ring, align_up(16 * 128 * 2 + 256)});
   }
   if (options_.has_dflash && dflash_ring_bytes_ > 0) {
     r.push_back({dflash_ring_base_, dflash_ring_bytes_});

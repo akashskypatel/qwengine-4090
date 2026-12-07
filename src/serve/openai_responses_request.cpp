@@ -89,12 +89,6 @@ std::string extract_text_from_value(const Json& value) {
                 if (part.contains("refusal") && part.at("refusal").is_string()) {
                     combined += part.at("refusal").get<std::string>();
                 }
-            } else if (ptype.find("image") != std::string::npos) {
-                if (!combined.empty() && combined.back() != '\n') { combined += '\n'; }
-                combined += "[Image omitted: qwengine-ada serves text-only]";
-            } else if (ptype == "input_audio" || ptype == "video_url" || ptype == "input_file") {
-                if (!combined.empty() && combined.back() != '\n') { combined += '\n'; }
-                combined += "[Non-text attachment omitted: qwengine-ada serves text-only]";
             } else if (part.contains("text") && part.at("text").is_string()) {
                 combined += part.at("text").get<std::string>();
             }
@@ -102,6 +96,159 @@ std::string extract_text_from_value(const Json& value) {
         return combined;
     }
     return value.dump();
+}
+
+void append_content_parts_from_value(const Json& value, std::vector<ContentPart>& out,
+                                     bool allow_media, const char* default_text_type) {
+    if (value.is_null()) { return; }
+    if (value.is_string()) {
+        out.push_back(ContentPart{.text = value.get<std::string>(), .type_raw = default_text_type});
+        return;
+    }
+    if (!value.is_array()) {
+        out.push_back(ContentPart{.text = value.dump(), .type_raw = default_text_type});
+        return;
+    }
+    for (const Json& part : value) {
+        if (part.is_string()) {
+            out.push_back(
+                ContentPart{.text = part.get<std::string>(), .type_raw = default_text_type});
+            continue;
+        }
+        if (!part.is_object()) {
+            out.push_back(ContentPart{.text = part.dump(), .type_raw = default_text_type});
+            continue;
+        }
+        const std::string ptype =
+            (part.contains("type") && part.at("type").is_string())
+                ? to_lower_ascii(part.at("type").get<std::string>())
+                : std::string();
+        if (ptype == "text" || ptype == "input_text" || ptype == "output_text" ||
+            ptype == "reasoning_text" || ptype == "summary_text") {
+            if (part.contains("text") && part.at("text").is_string()) {
+                out.push_back(
+                    ContentPart{.text = part.at("text").get<std::string>(), .type_raw = ptype});
+            }
+        } else if (ptype == "refusal") {
+            if (part.contains("refusal") && part.at("refusal").is_string()) {
+                out.push_back(
+                    ContentPart{.text = part.at("refusal").get<std::string>(), .type_raw = ptype});
+            }
+        } else if (allow_media &&
+                   (ptype == "input_image" || ptype == "image_url" || ptype == "image")) {
+            std::string url;
+            if (part.contains("image_url")) {
+                const Json& iu = part.at("image_url");
+                if (iu.is_string()) {
+                    url = iu.get<std::string>();
+                } else if (iu.is_object() && iu.contains("url") && iu.at("url").is_string()) {
+                    url = iu.at("url").get<std::string>();
+                }
+            } else if (part.contains("url") && part.at("url").is_string()) {
+                url = part.at("url").get<std::string>();
+            } else if (part.contains("image") && part.at("image").is_string()) {
+                url = part.at("image").get<std::string>();
+            }
+            if (!url.empty()) {
+                ContentPart cp;
+                cp.kind      = ContentPartKind::ImageUrl;
+                cp.media_url = std::move(url);
+                cp.type_raw  = ptype;
+                out.push_back(std::move(cp));
+            }
+        } else if (allow_media &&
+                   (ptype == "input_video" || ptype == "video_url" || ptype == "video")) {
+            ContentPart cp;
+            cp.type_raw = ptype;
+            if (part.contains("fps") && part.at("fps").is_number()) {
+                cp.video_fps = part.at("fps").get<double>();
+            }
+            if (part.contains("frames") && part.at("frames").is_array()) {
+                cp.kind = ContentPartKind::VideoFrames;
+                for (const Json& f : part.at("frames")) {
+                    if (f.is_string()) cp.frame_urls.push_back(f.get<std::string>());
+                }
+                if (!cp.frame_urls.empty()) out.push_back(std::move(cp));
+            } else if (part.contains("video") && part.at("video").is_array()) {
+                cp.kind = ContentPartKind::VideoFrames;
+                for (const Json& f : part.at("video")) {
+                    if (f.is_string()) cp.frame_urls.push_back(f.get<std::string>());
+                }
+                if (!cp.frame_urls.empty()) out.push_back(std::move(cp));
+            } else {
+                std::string url;
+                if (part.contains("video_url")) {
+                    const Json& vu = part.at("video_url");
+                    if (vu.is_string()) {
+                        url = vu.get<std::string>();
+                    } else if (vu.is_object() && vu.contains("url") && vu.at("url").is_string()) {
+                        url = vu.at("url").get<std::string>();
+                        if (!cp.video_fps && vu.contains("fps") && vu.at("fps").is_number()) {
+                            cp.video_fps = vu.at("fps").get<double>();
+                        }
+                    }
+                } else if (part.contains("url") && part.at("url").is_string()) {
+                    url = part.at("url").get<std::string>();
+                } else if (part.contains("video") && part.at("video").is_string()) {
+                    url = part.at("video").get<std::string>();
+                }
+                if (!url.empty()) {
+                    cp.kind      = ContentPartKind::VideoUrl;
+                    cp.media_url = std::move(url);
+                    out.push_back(std::move(cp));
+                }
+            }
+        } else if (allow_media && (ptype == "input_file" || ptype == "file")) {
+            const Json& fobj =
+                (part.contains("file") && part.at("file").is_object()) ? part.at("file") : part;
+            std::string url;
+            if (fobj.contains("file_data") && fobj.at("file_data").is_string()) {
+                url = fobj.at("file_data").get<std::string>();
+            } else if (fobj.contains("file_url") && fobj.at("file_url").is_string()) {
+                url = fobj.at("file_url").get<std::string>();
+            } else if (fobj.contains("url") && fobj.at("url").is_string()) {
+                url = fobj.at("url").get<std::string>();
+            }
+            const std::string fname =
+                (fobj.contains("filename") && fobj.at("filename").is_string())
+                    ? to_lower_ascii(fobj.at("filename").get<std::string>())
+                    : std::string();
+            const std::string lu =
+                to_lower_ascii(url.substr(0, std::min<std::size_t>(url.size(), 64)));
+            const bool is_video =
+                lu.starts_with("data:video/") || fname.ends_with(".mp4") ||
+                fname.ends_with(".mov") || fname.ends_with(".webm") || fname.ends_with(".mkv") ||
+                fname.ends_with(".avi") || fname.ends_with(".m4v");
+            const bool is_image =
+                lu.starts_with("data:image/") || fname.ends_with(".png") ||
+                fname.ends_with(".jpg") || fname.ends_with(".jpeg") || fname.ends_with(".webp") ||
+                fname.ends_with(".gif") || fname.ends_with(".bmp");
+            if (!url.empty() && is_video) {
+                ContentPart cp;
+                cp.kind      = ContentPartKind::VideoUrl;
+                cp.media_url = std::move(url);
+                cp.type_raw  = ptype;
+                out.push_back(std::move(cp));
+            } else if (!url.empty() && is_image) {
+                ContentPart cp;
+                cp.kind      = ContentPartKind::ImageUrl;
+                cp.media_url = std::move(url);
+                cp.type_raw  = ptype;
+                out.push_back(std::move(cp));
+            } else {
+                out.push_back(ContentPart{
+                    .text     = "[Non-visual attachment omitted: attach images/videos or text]",
+                    .type_raw = ptype});
+            }
+        } else if (ptype == "input_audio" || ptype == "input_file") {
+            out.push_back(ContentPart{
+                .text     = "[Non-visual attachment omitted: attach images/videos or text]",
+                .type_raw = ptype});
+        } else if (part.contains("text") && part.at("text").is_string()) {
+            out.push_back(
+                ContentPart{.text = part.at("text").get<std::string>(), .type_raw = ptype});
+        }
+    }
 }
 
 std::string normalize_tool_arguments_json(const Json& raw_args) {
@@ -339,19 +486,22 @@ void parse_responses_input(const Json& body, GenerationRequest& output) {
             } else if (item.contains("id") && item.at("id").is_string()) {
                 tool_turn.tool_call_id = item.at("id").get<std::string>();
             }
-            const std::string out_text =
-                item.contains("output") ? extract_text_from_value(item.at("output"))
-                                        : std::string();
-            tool_turn.content.push_back(ContentPart{.text = out_text, .type_raw = "text"});
+            if (item.contains("output")) {
+                append_content_parts_from_value(item.at("output"), tool_turn.content,
+                                                /*allow_media=*/true, "text");
+            }
+            if (tool_turn.content.empty()) {
+                tool_turn.content.push_back(ContentPart{.text = "", .type_raw = "text"});
+            }
             output.messages.push_back(std::move(tool_turn));
             continue;
         }
 
         if (item_type == "message" || !item_role.empty()) {
-            const std::string text =
-                item.contains("content") ? extract_text_from_value(item.at("content"))
-                                         : std::string();
             if (item_role == "assistant") {
+                const std::string text =
+                    item.contains("content") ? extract_text_from_value(item.at("content"))
+                                             : std::string();
                 if (pending_assistant && !pending_assistant->tool_calls.empty()) {
                     flush_assistant();
                 }
@@ -386,10 +536,13 @@ void parse_responses_input(const Json& body, GenerationRequest& output) {
 
             flush_assistant();
             ChatTurn turn;
+            bool allow_media = true;
             if (item_role == "system") {
-                turn.role = ChatRole::System;
+                turn.role   = ChatRole::System;
+                allow_media = false;
             } else if (item_role == "developer") {
-                turn.role = ChatRole::Developer;
+                turn.role   = ChatRole::Developer;
+                allow_media = false;
             } else if (item_role == "tool") {
                 turn.role = ChatRole::Tool;
                 if (item.contains("tool_call_id") && item.at("tool_call_id").is_string()) {
@@ -398,7 +551,13 @@ void parse_responses_input(const Json& body, GenerationRequest& output) {
             } else {
                 turn.role = ChatRole::User;
             }
-            turn.content.push_back(ContentPart{.text = text, .type_raw = "input_text"});
+            if (item.contains("content")) {
+                append_content_parts_from_value(item.at("content"), turn.content, allow_media,
+                                                "input_text");
+            }
+            if (turn.content.empty()) {
+                turn.content.push_back(ContentPart{.text = "", .type_raw = "input_text"});
+            }
             output.messages.push_back(std::move(turn));
             continue;
         }

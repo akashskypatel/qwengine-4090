@@ -146,6 +146,7 @@ ModelRuntime::ModelRuntime(const RuntimeOptions& options) : options_(options) {
         wopt.reserve_vram_bytes =
             pre_state_bytes + pre_ws_bytes + draft_est + dflash_est + desired_pool_bytes + safety_est;
         weights_                = ModelWeights::load(sf, stream_, wopt);
+        vision_weights_         = VisionWeights::load(sf, options_.read_threads);
 
         if (has_dflash) {
             dflash_weights_ =
@@ -235,6 +236,10 @@ ModelRuntime::ModelRuntime(const RuntimeOptions& options) : options_(options) {
         workspace_       = std::make_unique<WorkspaceBuffer>(wsopt);
 
         cublas_ = std::make_unique<kernels::CublasLtContext>();
+        if (vision_weights_.loaded()) {
+            vision_runner_ =
+                std::make_unique<VisionRunner>(vision_weights_, *cublas_, stream_, aux_stream_);
+        }
 
         if (weights_.has_offloaded_experts()) {
             std::size_t free_after_ws = 0, total_after_ws = 0;
@@ -326,8 +331,9 @@ ModelRuntime::ModelRuntime(const RuntimeOptions& options) : options_(options) {
             ple_buf_ = MappedHostBuffer(ple_bytes);
             ple_store_->start_background_prewarm();
         }
+        // tokens(T+1) + positions(T) + mrope(3*T) + vis_indices(T) + rope_delta(1) + padding
         input_staging_ = std::make_unique<PinnedHostBuffer>(
-            sizeof(int32_t) * (2 * std::size_t(options_.prefill_chunk) + 64));
+            sizeof(int32_t) * (6 * std::size_t(options_.prefill_chunk) + 128));
     } catch (const std::exception& e) {
         const std::string what = e.what();
         if (what.find("out of memory") != std::string::npos ||
@@ -382,10 +388,23 @@ void ModelRuntime::reset_sequence() {
     state_->reset(stream_);
     const int32_t eos =
         config_.eos_token_ids.empty() ? dims::kEosToken : config_.eos_token_ids.front();
-    history_   = io::NgramHistory::start(eos);
-    position_  = 0;
-    last_rows_ = 0;
+    history_       = io::NgramHistory::start(eos);
+    position_      = 0;
+    rope_delta_    = 0;
+    max_mrope_pos_ = -1;
+    last_rows_     = 0;
     reset_dflash_supplement();
+}
+
+std::vector<uint16_t> ModelRuntime::encode_vision(const uint16_t* patches_bf16,
+                                                  std::span<const VisionGridThw> grids) {
+    if (!vision_runner_) {
+        throw std::logic_error("encode_vision: model checkpoint has no visual encoder weights");
+    }
+    CUDA_CHECK(cudaStreamSynchronize(stream_));
+    Workspace& w = ws();
+    return vision_runner_->encode(patches_bf16, grids, w.stage_scratch, w.stage_scratch_bytes,
+                                  w.linear_ws, w.linear_ws_bytes);
 }
 
 void ModelRuntime::reset_dflash_supplement(std::span<const int32_t> seed_tokens) {
@@ -451,7 +470,7 @@ void ModelRuntime::commit(std::span<const int32_t> tokens) {
 }
 
 void ModelRuntime::prefill(std::span<const int32_t> tokens, const PrefillHooks* hooks,
-                           std::optional<int32_t> next_token) {
+                           std::optional<int32_t> next_token, const PrefillMultimodal* mm) {
     if (tokens.empty()) return;
     if (position_ + int64_t(tokens.size()) > options_.max_context) {
         throw std::length_error("prompt exceeds the context capacity");
@@ -471,13 +490,13 @@ void ModelRuntime::prefill(std::span<const int32_t> tokens, const PrefillHooks* 
         const bool last     = done + std::size_t(T) == tokens.size();
         const bool has_next = !last || next_token.has_value();
         const int32_t next  = last ? next_token.value_or(0) : tokens[done + std::size_t(T)];
-        prefill_chunk(tokens.data() + done, T, has_next, next, hooks);
+        prefill_chunk(tokens.data() + done, T, has_next, next, hooks, mm);
         done += std::size_t(T);
     }
 }
 
 void ModelRuntime::prefill_chunk(const int32_t* tokens, int32_t T, bool has_next, int32_t next,
-                                 const PrefillHooks* hooks) {
+                                 const PrefillHooks* hooks, const PrefillMultimodal* mm) {
     Workspace& w     = ws();
     const int32_t p0 = position_;
 
@@ -491,6 +510,31 @@ void ModelRuntime::prefill_chunk(const int32_t* tokens, int32_t T, bool has_next
                                cudaMemcpyHostToDevice, stream_));
     CUDA_CHECK(cudaMemcpyAsync(w.positions, pos, sizeof(int32_t) * std::size_t(T),
                                cudaMemcpyHostToDevice, stream_));
+
+    int32_t* cursor = pos + T;
+    const bool has_mrope =
+        mm != nullptr && static_cast<std::size_t>(p0 + T) <= mm->mrope_t.size() &&
+        mm->mrope_t.size() == mm->mrope_h.size() && mm->mrope_t.size() == mm->mrope_w.size();
+    int32_t chunk_max_mrope = max_mrope_pos_;
+    if (has_mrope) {
+        int32_t* m_stage = cursor;
+        cursor += 3 * T;
+        std::memcpy(m_stage, mm->mrope_t.data() + p0, sizeof(int32_t) * std::size_t(T));
+        std::memcpy(m_stage + T, mm->mrope_h.data() + p0, sizeof(int32_t) * std::size_t(T));
+        std::memcpy(m_stage + 2 * T, mm->mrope_w.data() + p0, sizeof(int32_t) * std::size_t(T));
+        for (int32_t i = 0; i < 3 * T; ++i) {
+            if (m_stage[i] > chunk_max_mrope) chunk_max_mrope = m_stage[i];
+        }
+        CUDA_CHECK(cudaMemcpyAsync(w.mrope_positions, m_stage,
+                                   sizeof(int32_t) * std::size_t(3 * T), cudaMemcpyHostToDevice,
+                                   stream_));
+    } else if (rope_delta_ != 0) {
+        int32_t* d_stage = cursor;
+        cursor += 4;
+        d_stage[0] = rope_delta_;
+        CUDA_CHECK(cudaMemcpyAsync(w.rope_delta, d_stage, sizeof(int32_t), cudaMemcpyHostToDevice,
+                                   stream_));
+    }
 
     // Gather FP8 PLE rows from host RAM/mmap into host-mapped pinned staging before layer 1
     // (skipped completely when the PLE table is VRAM-resident).
@@ -508,6 +552,44 @@ void ModelRuntime::prefill_chunk(const int32_t* tokens, int32_t T, bool has_next
     io.last_position = p0 + T - 1;
     io.ple_prev1     = history_.prev1;
     io.ple_prev2     = history_.prev2;
+    if (has_mrope) {
+        io.mrope_positions = w.mrope_positions;
+    } else if (rope_delta_ != 0) {
+        io.rope_delta_dev = w.rope_delta;
+    }
+
+    // Stage any visual embeddings falling inside [p0, p0 + T) into w.stage_scratch (completely
+    // free before layer 0 runs, so 0 extra VRAM!).
+    if (mm != nullptr && !mm->vision_token_positions.empty()) {
+        const auto beg = mm->vision_token_positions.begin();
+        const auto end = mm->vision_token_positions.end();
+        const auto lo  = std::lower_bound(beg, end, p0);
+        const auto hi  = std::lower_bound(lo, end, p0 + T);
+        const auto cnt = static_cast<int32_t>(hi - lo);
+        if (cnt > 0) {
+            const std::size_t vis_offset = static_cast<std::size_t>(lo - beg);
+            const std::size_t emb_bytes =
+                static_cast<std::size_t>(cnt) * dims::kHidden * sizeof(__nv_bfloat16);
+            const std::size_t emb_aligned = (emb_bytes + 255u) & ~std::size_t{255u};
+            const std::size_t idx_bytes   = static_cast<std::size_t>(cnt) * sizeof(int32_t);
+            if (emb_aligned + idx_bytes > w.stage_scratch_bytes) {
+                throw std::runtime_error("prefill_chunk: visual embeddings exceed stage scratch");
+            }
+            int32_t* rel_idx = cursor;
+            for (int32_t i = 0; i < cnt; ++i) rel_idx[i] = lo[i] - p0;
+            auto* d_vis_emb = static_cast<__nv_bfloat16*>(w.stage_scratch);
+            auto* d_vis_idx = reinterpret_cast<int32_t*>(
+                static_cast<std::uint8_t*>(w.stage_scratch) + emb_aligned);
+            CUDA_CHECK(cudaMemcpyAsync(d_vis_emb,
+                                       mm->vision_embeds_bf16.data() + vis_offset * dims::kHidden,
+                                       emb_bytes, cudaMemcpyHostToDevice, stream_));
+            CUDA_CHECK(cudaMemcpyAsync(d_vis_idx, rel_idx, idx_bytes, cudaMemcpyHostToDevice,
+                                       stream_));
+            io.vision_embeds  = d_vis_emb;
+            io.vision_indices = d_vis_idx;
+            io.vision_count   = cnt;
+        }
+    }
 
     forward_->embed(io, stream_);
     if (hooks && hooks->after_layer) {
@@ -559,6 +641,12 @@ void ModelRuntime::prefill_chunk(const int32_t* tokens, int32_t T, bool has_next
         config_.eos_token_ids.empty() ? dims::kEosToken : config_.eos_token_ids.front();
     history_   = history_.advanced(tokens, T, eos);
     position_ += T;
+    if (has_mrope) {
+        max_mrope_pos_ = chunk_max_mrope;
+        rope_delta_    = (max_mrope_pos_ + 1) - position_;
+    } else {
+        max_mrope_pos_ = position_ + rope_delta_ - 1;
+    }
     last_rows_ = T;
     if (hooks && hooks->after_chunk) hooks->after_chunk(position_);
 }
@@ -580,7 +668,7 @@ void ModelRuntime::snapshot_to(void* host) const {
 }
 
 void ModelRuntime::restore_from(const void* host, int32_t position,
-                                const io::NgramHistory& history) {
+                                const io::NgramHistory& history, int32_t rope_delta) {
     if (position < 0 || position > options_.max_context) {
         throw std::out_of_range("snapshot position");
     }
@@ -594,9 +682,11 @@ void ModelRuntime::restore_from(const void* host, int32_t position,
     CUDA_CHECK(cudaMemcpyAsync(state_->gdn_control(), &control, sizeof(control),
                                cudaMemcpyHostToDevice, stream_));
     CUDA_CHECK(cudaStreamSynchronize(stream_));
-    position_  = position;
-    history_   = history;
-    last_rows_ = 0;
+    position_      = position;
+    history_       = history;
+    rope_delta_    = rope_delta;
+    max_mrope_pos_ = position + rope_delta - 1;
+    last_rows_     = 0;
 }
 
 std::string ModelRuntime::summary() const {
@@ -636,6 +726,10 @@ std::string ModelRuntime::summary() const {
     if (loop_weights_.loaded()) {
         o << ", loop T=" << loop_weights_.num_passes() << " ("
           << double(loop_weights_.vram_bytes()) / double(1 << 20) << " MiB)";
+    }
+    if (vision_weights_.loaded()) {
+        o << ", vision " << double(vision_weights_.host_bytes()) / double(1 << 20)
+          << " MiB host (0 VRAM)";
     }
     return o.str();
 }

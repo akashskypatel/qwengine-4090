@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <stdexcept>
 
@@ -25,6 +26,178 @@ using Clock = std::chrono::steady_clock;
 constexpr std::string_view kThinkClose = "</think>";
 static_assert(kThinkingControl.ends_with(kCanonicalReasoningCloseSerialization));
 constexpr std::size_t kMaxResourceBytes = 64ULL << 20;
+
+constexpr TokenId kVisionStartTokenId = 248053;
+constexpr TokenId kVisionEndTokenId   = 248054;
+constexpr TokenId kImagePadTokenId    = 248056;
+constexpr TokenId kVideoPadTokenId    = 248057;
+constexpr std::int32_t kSpatialMerge  = 2;
+
+void expand_multimodal_tokens_and_mrope(const Tokenizer& tokenizer,
+                                        const std::vector<TokenId>& raw_ids,
+                                        const std::vector<MediaItem>& media,
+                                        PreparedText& out) {
+    out.media = media;
+    if (media.empty()) {
+        out.token_ids = raw_ids;
+        return;
+    }
+
+    std::vector<TokenId> expanded;
+    std::vector<std::uint8_t> mm_types;  // 0=text, 1=image, 2=video
+    // Flattened per-vision-block (llm_h, llm_w) in exact appearance order (videos split per t-slice).
+    struct GridSlice {
+        std::int32_t llm_h = 0;
+        std::int32_t llm_w = 0;
+    };
+    std::vector<GridSlice> slices;
+    expanded.reserve(raw_ids.size() + media.size() * 256);
+    mm_types.reserve(raw_ids.size() + media.size() * 256);
+
+    std::size_t media_cursor = 0;
+    for (std::size_t i = 0; i < raw_ids.size();) {
+        // Video placeholder emitted by chat_template.jinja: <|vision_start|><|video_pad|><|vision_end|>
+        if (i + 2 < raw_ids.size() && raw_ids[i] == kVisionStartTokenId &&
+            raw_ids[i + 1] == kVideoPadTokenId && raw_ids[i + 2] == kVisionEndTokenId) {
+            if (media_cursor >= media.size() || media[media_cursor].kind != MediaKind::Video) {
+                throw std::invalid_argument("multimodal video placeholder mismatch with media list");
+            }
+            const MediaItem& m = media[media_cursor];
+            if (m.grid_t <= 0 || m.grid_h <= 0 || m.grid_w <= 0 || (m.grid_h % kSpatialMerge) != 0 ||
+                (m.grid_w % kSpatialMerge) != 0) {
+                throw std::invalid_argument("invalid video grid_thw dimensions");
+            }
+            const std::int32_t llm_h        = m.grid_h / kSpatialMerge;
+            const std::int32_t llm_w        = m.grid_w / kSpatialMerge;
+            const std::int32_t frame_seqlen = llm_h * llm_w;
+
+            PreparedText::MediaTokenSpan span;
+            span.start_token  = static_cast<std::int32_t>(expanded.size());
+            span.media_index  = media_cursor;
+            span.content_hash = m.content_hash;
+
+            for (std::int32_t f = 0; f < m.grid_t; ++f) {
+                const float ts =
+                    (static_cast<std::size_t>(f) < m.frame_timestamps.size())
+                        ? m.frame_timestamps[static_cast<std::size_t>(f)]
+                        : static_cast<float>(f);
+                char ts_buf[64];
+                std::snprintf(ts_buf, sizeof(ts_buf), "<%.1f seconds>", static_cast<double>(ts));
+                const std::vector<TokenId> ts_ids = tokenizer.encode(ts_buf);
+                for (TokenId tid : ts_ids) {
+                    expanded.push_back(tid);
+                    mm_types.push_back(0);
+                }
+                expanded.push_back(kVisionStartTokenId);
+                mm_types.push_back(0);
+                for (std::int32_t k = 0; k < frame_seqlen; ++k) {
+                    out.vision_token_positions.push_back(static_cast<std::int32_t>(expanded.size()));
+                    expanded.push_back(kVideoPadTokenId);
+                    mm_types.push_back(2);
+                }
+                expanded.push_back(kVisionEndTokenId);
+                mm_types.push_back(0);
+                slices.push_back({llm_h, llm_w});
+            }
+            span.end_token = static_cast<std::int32_t>(expanded.size());
+            out.media_spans.push_back(span);
+            ++media_cursor;
+            i += 3;
+            continue;
+        }
+
+        // Image placeholder emitted by chat_template.jinja: <|image_pad|> inside <|vision_start|>...<|vision_end|>
+        if (raw_ids[i] == kImagePadTokenId) {
+            if (media_cursor >= media.size() || media[media_cursor].kind != MediaKind::Image) {
+                throw std::invalid_argument("multimodal image placeholder mismatch with media list");
+            }
+            const MediaItem& m = media[media_cursor];
+            if (m.grid_t != 1 || m.grid_h <= 0 || m.grid_w <= 0 || (m.grid_h % kSpatialMerge) != 0 ||
+                (m.grid_w % kSpatialMerge) != 0) {
+                throw std::invalid_argument("invalid image grid_thw dimensions");
+            }
+            const std::int32_t llm_h  = m.grid_h / kSpatialMerge;
+            const std::int32_t llm_w  = m.grid_w / kSpatialMerge;
+            const std::int32_t n_toks = llm_h * llm_w;
+
+            PreparedText::MediaTokenSpan span;
+            span.start_token  = static_cast<std::int32_t>(expanded.size());
+            span.media_index  = media_cursor;
+            span.content_hash = m.content_hash;
+            for (std::int32_t k = 0; k < n_toks; ++k) {
+                out.vision_token_positions.push_back(static_cast<std::int32_t>(expanded.size()));
+                expanded.push_back(kImagePadTokenId);
+                mm_types.push_back(1);
+            }
+            span.end_token = static_cast<std::int32_t>(expanded.size());
+            out.media_spans.push_back(span);
+            slices.push_back({llm_h, llm_w});
+            ++media_cursor;
+            i += 1;
+            continue;
+        }
+
+        expanded.push_back(raw_ids[i]);
+        mm_types.push_back(0);
+        ++i;
+    }
+
+    if (media_cursor != media.size()) {
+        throw std::invalid_argument("multimodal media count mismatch: template rendered " +
+                                    std::to_string(media_cursor) + " media items, input provided " +
+                                    std::to_string(media.size()));
+    }
+
+    // Exact Qwen4ExpModel.get_rope_index 3D MRoPE calculation.
+    const std::size_t L = expanded.size();
+    out.mrope_t.resize(L);
+    out.mrope_h.resize(L);
+    out.mrope_w.resize(L);
+
+    std::int32_t current_pos = 0;
+    std::int32_t max_pos     = 0;
+    std::size_t slice_cursor = 0;
+    for (std::size_t pos = 0; pos < L;) {
+        const std::uint8_t mtype = mm_types[pos];
+        std::size_t end          = pos + 1;
+        while (end < L && mm_types[end] == mtype) ++end;
+        const std::size_t len = end - pos;
+        if (mtype == 0) {
+            for (std::size_t k = 0; k < len; ++k) {
+                const std::int32_t p = current_pos + static_cast<std::int32_t>(k);
+                out.mrope_t[pos + k] = p;
+                out.mrope_h[pos + k] = p;
+                out.mrope_w[pos + k] = p;
+                if (p > max_pos) max_pos = p;
+            }
+            current_pos += static_cast<std::int32_t>(len);
+        } else {
+            const GridSlice& gs = slices.at(slice_cursor++);
+            if (static_cast<std::size_t>(gs.llm_h) * static_cast<std::size_t>(gs.llm_w) != len) {
+                throw std::logic_error("multimodal MRoPE slice length mismatch");
+            }
+            std::size_t k = 0;
+            for (std::int32_t r = 0; r < gs.llm_h; ++r) {
+                for (std::int32_t c = 0; c < gs.llm_w; ++c, ++k) {
+                    const std::int32_t pt = current_pos;
+                    const std::int32_t ph = current_pos + r;
+                    const std::int32_t pw = current_pos + c;
+                    out.mrope_t[pos + k]  = pt;
+                    out.mrope_h[pos + k]  = ph;
+                    out.mrope_w[pos + k]  = pw;
+                    if (pt > max_pos) max_pos = pt;
+                    if (ph > max_pos) max_pos = ph;
+                    if (pw > max_pos) max_pos = pw;
+                }
+            }
+            current_pos += std::max(gs.llm_h, gs.llm_w);
+        }
+        pos = end;
+    }
+
+    out.rope_delta = (L > 0) ? (max_pos + 1 - static_cast<std::int32_t>(L)) : 0;
+    out.token_ids  = std::move(expanded);
+}
 
 std::string read_file(const std::filesystem::path& path, std::size_t max_bytes) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
@@ -266,8 +439,10 @@ PreparedText Frontend::prepare(PromptInput input, const PreparationControl& cont
     RenderedChat rendered      = impl_->render(input, control);
     const auto rendered_at     = Clock::now();
     result.starts_in_reasoning = rendered.starts_in_reasoning;
-    result.token_ids = impl_->encode(rendered, static_cast<std::size_t>(impl_->max_context) + 1U);
+    std::vector<TokenId> raw_ids =
+        impl_->encode(rendered, static_cast<std::size_t>(impl_->max_context) + 1U);
     check_preparation_control(control, "tokenization");
+    expand_multimodal_tokens_and_mrope(*impl_->tokenizer, raw_ids, input.media, result);
     if (result.token_ids.size() > impl_->max_context) {
         throw_context_length_exceeded(result.token_ids.size(), impl_->max_context);
     }
@@ -282,10 +457,12 @@ PreparedText Frontend::prepare(PromptInput input, const PreparationControl& cont
 std::uint32_t Frontend::count_tokens(PromptInput input, const PreparationControl& control) const {
     check_preparation_control(control, "prompt preparation");
     const RenderedChat rendered = impl_->render(input, control);
-    const auto count            = impl_->encode(rendered, SIZE_MAX).size();
+    const auto raw_ids          = impl_->encode(rendered, SIZE_MAX);
     check_preparation_control(control, "tokenization");
+    PreparedText tmp;
+    expand_multimodal_tokens_and_mrope(*impl_->tokenizer, raw_ids, input.media, tmp);
     return static_cast<std::uint32_t>(
-        std::min<std::size_t>(count, std::numeric_limits<std::uint32_t>::max()));
+        std::min<std::size_t>(tmp.token_ids.size(), std::numeric_limits<std::uint32_t>::max()));
 }
 
 std::string Frontend::render(const PromptInput& input, const PreparationControl& control) const {

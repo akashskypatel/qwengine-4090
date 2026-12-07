@@ -217,6 +217,7 @@ private:
     std::unique_ptr<engine::SessionStore> sessions_;
     text::PromptLookup lookup_;
     std::vector<std::int32_t> seq_;
+    std::vector<text::PreparedText::MediaTokenSpan> seq_media_;
     RuntimeStats local_;
 };
 
@@ -491,12 +492,32 @@ void Engine::Impl::process(RequestState& rq) {
     sampling.seed              = rq.sampling.seed;
     runner_->set_sampling(sampling);
 
-    // Session reuse.
+    // Session reuse (media-aware: never reuse across differing or partial media spans).
     std::int32_t reused = 0;
     try {
         if (rq.prompt.allow_prefix_reuse && rq.options.execution.allow_prefix_reuse) {
-            const std::size_t lcp = engine::common_prefix(seq_, prompt);
-            reused                = sessions_->restore_best(*rt_, lcp, prompt.size());
+            std::size_t lcp = engine::common_prefix(seq_, prompt);
+            const auto clamp_media = [&](const std::vector<text::PreparedText::MediaTokenSpan>& a,
+                                         const std::vector<text::PreparedText::MediaTokenSpan>& b) {
+                for (const auto& sa : a) {
+                    if (static_cast<std::size_t>(sa.start_token) >= lcp) break;
+                    if (static_cast<std::size_t>(sa.end_token) > lcp) {
+                        lcp = static_cast<std::size_t>(sa.start_token);
+                        break;
+                    }
+                    const bool matched = std::any_of(b.begin(), b.end(), [&](const auto& sb) {
+                        return sb.start_token == sa.start_token && sb.end_token == sa.end_token &&
+                               sb.content_hash == sa.content_hash;
+                    });
+                    if (!matched) {
+                        lcp = static_cast<std::size_t>(sa.start_token);
+                        break;
+                    }
+                }
+            };
+            clamp_media(seq_media_, rq.prompt.media_spans);
+            clamp_media(rq.prompt.media_spans, seq_media_);
+            reused = sessions_->restore_best(*rt_, lcp, prompt.size());
         }
         if (reused == 0) {
             rt_->reset_sequence();
@@ -510,10 +531,12 @@ void Engine::Impl::process(RequestState& rq) {
         }
     } catch (...) {
         seq_.clear();
+        seq_media_.clear();
         sessions_->clear();
         throw;
     }
     seq_.assign(prompt.begin(), prompt.end());
+    seq_media_                  = rq.prompt.media_spans;
     result.reused_prompt_tokens = static_cast<std::uint32_t>(reused);
     ++local_.requests;
     local_.reused_prompt_tokens += static_cast<std::uint64_t>(reused);
@@ -572,8 +595,59 @@ void Engine::Impl::process(RequestState& rq) {
 
     text::OutputDecision decision;
     try {
-        // Prefill.
+        // Prefill (+ optional zero-VRAM streaming Vision/Video encoding for uncached media items).
         const auto t_prefill = Clock::now();
+        std::vector<std::uint16_t> encoded_vision_embeds;
+        std::vector<std::int32_t> uncached_vis_positions;
+        model::PrefillMultimodal mm_ctx;
+        const model::PrefillMultimodal* mm_ptr = nullptr;
+        if (!rq.prompt.media.empty()) {
+            if (!rt_->has_vision()) {
+                throw RequestError(RequestErrorKind::InvalidRequest,
+                                   "loaded checkpoint has no vision encoder weights");
+            }
+            std::vector<model::VisionGridThw> grids;
+            std::vector<std::size_t> uncached_media_indices;
+            for (const auto& sp : rq.prompt.media_spans) {
+                if (sp.start_token >= reused) {
+                    const auto& m = rq.prompt.media.at(sp.media_index);
+                    grids.push_back(model::VisionGridThw{m.grid_t, m.grid_h, m.grid_w});
+                    uncached_media_indices.push_back(sp.media_index);
+                }
+            }
+            if (!grids.empty()) {
+                const auto t_vis = Clock::now();
+                if (uncached_media_indices.size() == 1) {
+                    const auto& m = rq.prompt.media.at(uncached_media_indices[0]);
+                    encoded_vision_embeds =
+                        rt_->encode_vision(m.patches_bf16->data(), grids);
+                } else {
+                    std::size_t total_elems = 0;
+                    for (std::size_t idx : uncached_media_indices) {
+                        total_elems += rq.prompt.media.at(idx).patches_bf16->size();
+                    }
+                    std::vector<std::uint16_t> cat_patches;
+                    cat_patches.reserve(total_elems);
+                    for (std::size_t idx : uncached_media_indices) {
+                        const auto& p = *rq.prompt.media.at(idx).patches_bf16;
+                        cat_patches.insert(cat_patches.end(), p.begin(), p.end());
+                    }
+                    encoded_vision_embeds = rt_->encode_vision(cat_patches.data(), grids);
+                }
+                for (std::int32_t vpos : rq.prompt.vision_token_positions) {
+                    if (vpos >= reused) uncached_vis_positions.push_back(vpos);
+                }
+                const double vis_ms = seconds_between(t_vis, Clock::now()) * 1000.0;
+                spdlog::info("vision encoded {} item(s) ({} vision tokens) in {:.1f} ms",
+                             grids.size(), uncached_vis_positions.size(), vis_ms);
+            }
+            mm_ctx.mrope_t                = rq.prompt.mrope_t;
+            mm_ctx.mrope_h                = rq.prompt.mrope_h;
+            mm_ctx.mrope_w                = rq.prompt.mrope_w;
+            mm_ctx.vision_embeds_bf16     = encoded_vision_embeds;
+            mm_ctx.vision_token_positions = uncached_vis_positions;
+            mm_ptr                        = &mm_ctx;
+        }
         model::PrefillHooks hooks;
         hooks.after_chunk = [&](std::int32_t position) {
             if (position < n && position % engine::kSnapshotInterval == 0) {
@@ -584,9 +658,12 @@ void Engine::Impl::process(RequestState& rq) {
         };
         try {
             rt_->prefill(std::span<const std::int32_t>(prompt).subspan(std::size_t(reused)),
-                         &hooks);
+                         &hooks, std::nullopt, mm_ptr);
         } catch (const PrefillCancelled& cancelled) {
             seq_.resize(std::size_t(cancelled.position) + 1);
+            std::erase_if(seq_media_, [&](const auto& sp) {
+                return sp.end_token > cancelled.position;
+            });
             sessions_->drop_above(cancelled.position);
             local_.computed_prefill_tokens += std::uint64_t(cancelled.position - reused);
             result.finish_reason           = FinishReason::Cancelled;
@@ -740,6 +817,7 @@ void Engine::Impl::process(RequestState& rq) {
         sessions_->take(*rt_);  // generation end
     } catch (...) {
         seq_.clear();
+        seq_media_.clear();
         sessions_->clear();
         throw;
     }

@@ -44,7 +44,7 @@ enum class Pass : uint8_t { Prefill, Decode, Verify };
 struct StepIo {
     int32_t T                      = 0;
     const int32_t* tokens          = nullptr;  // device [T]
-    const int32_t* positions       = nullptr;  // device [T], consecutive
+    const int32_t* positions       = nullptr;  // device [T], consecutive physical KV slots
     Pass pass                      = Pass::Prefill;
     // Prefill only: host copy of positions[T-1] (sizes the indexer score grid).
     int32_t last_position          = 0;
@@ -52,6 +52,16 @@ struct StepIo {
     const int32_t* ple_history_dev = nullptr;
     int32_t ple_prev1              = dims::kEosToken;
     int32_t ple_prev2              = dims::kEosToken;
+    // Optional 3D interleaved MRoPE & multimodal visual embedding injection:
+    //   mrope_positions : device [3][T] (T, H, W rows) during multimodal prefill (null => 1D + rope_delta)
+    //   rope_delta_dev  : device [1] scalar added to 1D RoPE position during post-vision decode/prefill
+    //   vision_embeds   : device BF16 [vision_count][2048] injected into ws.X during embed()
+    //   vision_indices  : device I32  [vision_count] in-chunk token indices [0, T)
+    const int32_t* mrope_positions     = nullptr;
+    const int32_t* rope_delta_dev      = nullptr;
+    const __nv_bfloat16* vision_embeds = nullptr;
+    const int32_t* vision_indices      = nullptr;
+    int32_t vision_count               = 0;
 };
 
 struct ForwardContext {

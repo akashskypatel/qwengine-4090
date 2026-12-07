@@ -54,3 +54,15 @@ target_link_libraries(test_hybrid_moe PRIVATE
   qwengine_core
   CUDA::cudart)
 add_test(NAME hybrid_moe COMMAND test_hybrid_moe)
+
+add_executable(test_vision_mrope test_vision_mrope.cu)
+qwengine_internal_includes(test_vision_mrope)
+target_link_libraries(test_vision_mrope PRIVATE
+  qwengine_model
+  qwengine_kernels_vision
+  qwengine_kernels_qsa
+  qwengine_kernels_head
+  qwengine_kernels_linear
+  qwengine_core
+  CUDA::cudart)
+add_test(NAME vision_mrope COMMAND test_vision_mrope)

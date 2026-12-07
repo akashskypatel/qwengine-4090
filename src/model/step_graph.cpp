@@ -141,6 +141,7 @@ void StepRunner::ensure_offload_layer_graphs(int32_t T, cudaStream_t s) {
     io.positions       = in_dev_->positions;
     io.pass            = T == 1 ? Pass::Decode : Pass::Verify;
     io.ple_history_dev = in_dev_->ple_history;
+    io.rope_delta_dev  = &in_dev_->rope_delta;
     for (int32_t l = hybrid_split_layer_; l < dims::kLayers; ++l) {
         if (rt_.weights().layer(l).experts_on_gpu) continue;
         auto& slot = offload_pre_graphs_[std::size_t(l)][std::size_t(T)];
@@ -224,10 +225,11 @@ void StepRunner::enqueue_mtp(int32_t T, const float* x_src, cudaStream_t s, bool
     const MtpWeights& m = rt_.weights().mtp();
     if (!transition_done) step_mtp_transition(in_dev_, out_dev_, T, scratch_, s);
     StepIo bio;
-    bio.T         = T;
-    bio.tokens    = scratch_->alignment_ids;
-    bio.positions = in_dev_->positions;
-    bio.pass      = T == 1 ? Pass::Decode : Pass::Verify;
+    bio.T              = T;
+    bio.tokens         = scratch_->alignment_ids;
+    bio.positions      = in_dev_->positions;
+    bio.pass           = T == 1 ? Pass::Decode : Pass::Verify;
+    bio.rope_delta_dev = &in_dev_->rope_delta;
     if (T == 1) {
         fwd.mtp_layer(x_src, bio, s);
         fwd.final_mixer(m.mixer, ws.X_mtp, 1, ws.mix, s);
@@ -236,19 +238,21 @@ void StepRunner::enqueue_mtp(int32_t T, const float* x_src, cudaStream_t s, bool
         fwd.mtp_layer_kv_prep(x_src, bio, s);
         step_select_mtp_qsa(ws.q, ws.qkv, ws.q_idx, ws.inj, ws.X_mtp, out_dev_, x_ar_, s);
         StepIo mio1;
-        mio1.T         = 1;
-        mio1.positions = &scratch_->bridge_pos;
-        mio1.pass      = Pass::Decode;
+        mio1.T              = 1;
+        mio1.positions      = &scratch_->bridge_pos;
+        mio1.pass           = Pass::Decode;
+        mio1.rope_delta_dev = &in_dev_->rope_delta;
         fwd.mtp_layer_finish_single(x_ar_, mio1, s);
         fwd.final_mixer(m.mixer, x_ar_, 1, ws.mix, s);
         draft_and_advance(&scratch_->bridge_pos, 0, &dists_->next[0], nullptr, nullptr, s);
     }
     for (int32_t i = 0; i + 1 < kMtpDrafts; ++i) {
         StepIo aio;
-        aio.T         = 1;
-        aio.tokens    = &scratch_->ar_token[i];
-        aio.positions = &scratch_->ar_positions[i];
-        aio.pass      = Pass::Decode;
+        aio.T              = 1;
+        aio.tokens         = &scratch_->ar_token[i];
+        aio.positions      = &scratch_->ar_positions[i];
+        aio.pass           = Pass::Decode;
+        aio.rope_delta_dev = &in_dev_->rope_delta;
         fwd.mtp_layer(x_ar_, aio, s);
         fwd.final_mixer(m.mixer, ws.X_mtp, 1, ws.mix, s);
         const bool need_hidden = (i + 2 < kMtpDrafts);
@@ -305,6 +309,7 @@ void StepRunner::enqueue_prefix(int32_t T, cudaStream_t s) {
     io.positions       = in_dev_->positions;
     io.pass            = T == 1 ? Pass::Decode : Pass::Verify;
     io.ple_history_dev = in_dev_->ple_history;
+    io.rope_delta_dev  = &in_dev_->rope_delta;
     fwd.embed(io, s);
     for (int32_t l = 0; l < hybrid_split_layer_; ++l) {
         fwd.layer(l, io, s, /*loop_pass=*/0, /*capture_dflash=*/true);
@@ -319,6 +324,7 @@ void StepRunner::enqueue_offload_middle(int32_t T, cudaStream_t s) {
     io.positions       = in_dev_->positions;
     io.pass            = T == 1 ? Pass::Decode : Pass::Verify;
     io.ple_history_dev = in_dev_->ple_history;
+    io.rope_delta_dev  = &in_dev_->rope_delta;
     const bool use_layer_graphs = (fwd.context().ablation == nullptr);
     for (int32_t l = hybrid_split_layer_; l < dims::kLayers; ++l) {
         auto& g = offload_pre_graphs_[std::size_t(l)][std::size_t(T)];
@@ -406,6 +412,7 @@ void StepRunner::enqueue_step(int32_t T, cudaStream_t s, bool draft) {
     io.positions       = in_dev_->positions;
     io.pass            = T == 1 ? Pass::Decode : Pass::Verify;
     io.ple_history_dev = in_dev_->ple_history;
+    io.rope_delta_dev  = &in_dev_->rope_delta;
     fwd.embed(io, s);
     fwd.all_layers(io, s);
     enqueue_suffix(T, s, draft);
@@ -446,6 +453,7 @@ StepResult StepRunner::first_token(int32_t length) {
     in_host_->positions[0] = rt_.position() - 1;
     in_host_->length       = length;
     in_host_->seq          = rt_.next_seq();
+    in_host_->rope_delta   = rt_.rope_delta();
     step_copy(in_dev_, in_mapped_, sizeof(StepInDev), s);
     const float* x_last = ws.X + std::size_t(rows - 1) * dims::kStreamHidden;
     fwd.final_mixer(rt_.weights().mixer(), x_last, 1, ws.mix, s);
@@ -503,6 +511,7 @@ StepResult StepRunner::step(int32_t anchor, std::span<const int32_t> drafts, boo
                                std::equal(drafts.begin(), drafts.end(), last_mtp_.begin());
     in_host_->ple_history[0] = rt_.ngram_history().prev1;
     in_host_->ple_history[1] = rt_.ngram_history().prev2;
+    in_host_->rope_delta     = rt_.rope_delta();
 
     auto& graph_slot  = graphs_[raw_greedy_ ? 1u : 0u][std::size_t(T)];
     auto& prefix_slot = prefix_graphs_[std::size_t(T)];

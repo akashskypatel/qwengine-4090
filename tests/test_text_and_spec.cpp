@@ -247,8 +247,11 @@ void test_openai_responses_protocol() {
     require(parsed.generation.messages.size() == 4, "responses message merging count mismatch");
     require(parsed.generation.messages[0].role == ChatRole::System, "turn 0 should be system");
     require(parsed.generation.messages[1].role == ChatRole::User, "turn 1 should be user");
-    require(parsed.generation.messages[1].content[0].text.find("Image omitted") != std::string::npos,
-            "image placeholder missing");
+    require(parsed.generation.messages[1].content.size() == 2 &&
+                parsed.generation.messages[1].content[0].text == "Check files" &&
+                parsed.generation.messages[1].content[1].kind == serve::ContentPartKind::ImageUrl &&
+                parsed.generation.messages[1].content[1].media_url == "data:image/png;base64,AAAA",
+            "native image part parsing mismatch");
     require(parsed.generation.messages[2].role == ChatRole::Assistant, "turn 2 should be assistant");
     require(parsed.generation.messages[2].reasoning_content == "Let me list files.",
             "merged assistant reasoning mismatch");

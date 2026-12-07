@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -298,9 +299,42 @@ enum class ChatRole : std::uint8_t {
     Tool,
 };
 
+enum class MediaKind : std::uint8_t {
+    Image,
+    Video,
+};
+
+struct MediaItem {
+    MediaKind kind = MediaKind::Image;
+    // Preprocessed patch tensor in Qwen4 merge-block layout:
+    // BF16 raw uint16 bits of shape [grid_t * grid_h * grid_w, 1536].
+    std::shared_ptr<const std::vector<std::uint16_t>> patches_bf16;
+    std::int32_t grid_t = 0;
+    std::int32_t grid_h = 0;
+    std::int32_t grid_w = 0;
+    // Midpoint timestamps (seconds) for each temporal slice (size == grid_t for Video).
+    std::vector<float> frame_timestamps;
+    // Content fingerprint used to keep KV prefix reuse strictly sound across multimodal turns.
+    std::uint64_t content_hash = 0;
+};
+
+enum class ChatPartKind : std::uint8_t {
+    Text,
+    Image,
+    Video,
+};
+
+struct ChatPart {
+    ChatPartKind kind       = ChatPartKind::Text;
+    std::string text;
+    std::size_t media_index = 0;
+};
+
 struct ChatMessage {
     ChatRole role = ChatRole::User;
     std::string content;
+    // Optional ordered multimodal parts; when non-empty, supersedes `content` during rendering.
+    std::vector<ChatPart> parts;
     std::string reasoning_content;
     std::vector<ToolCall> tool_calls;
     std::string tool_call_id;
@@ -364,6 +398,7 @@ struct PromptOptions {
 struct PromptInput {
     std::vector<ChatMessage> messages;
     PromptOptions options;
+    std::vector<MediaItem> media;
 };
 
 enum class RequestErrorKind : std::uint8_t {

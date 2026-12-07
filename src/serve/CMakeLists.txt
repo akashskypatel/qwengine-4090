@@ -10,6 +10,7 @@ add_library(qwengine_serve_protocol STATIC
   openai_chat_response.cpp
   openai_responses_request.cpp
   openai_responses_response.cpp
+  media_loader.cpp
   translate.cpp
   generation_outcome.cpp
   http_transport.cpp

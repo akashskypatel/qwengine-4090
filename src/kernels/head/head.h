@@ -26,6 +26,11 @@ namespace qwengine::kernels {
 void embed_gather(const __nv_bfloat16* table, const std::int32_t* tokens, std::int32_t T,
                   float* X, __nv_bfloat16* emb, cudaStream_t stream);
 
+// Overwrites X[token_indices[i]][s][0..2047] = float(vision_embeds[i][0..2047]) for all 4 streams
+// (and optionally emb[token_indices[i]][0..2047] when emb != nullptr).
+void embed_inject_vision(const __nv_bfloat16* vision_embeds, const std::int32_t* token_indices,
+                         std::int32_t count, float* X, __nv_bfloat16* emb, cudaStream_t stream);
+
 // ---------------------------------------------------------------- argmax
 
 // out[t] = min argmax_{v < token_domain} logits[t][v] over FP32 [T][248320] logits (ties go to

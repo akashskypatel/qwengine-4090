@@ -30,9 +30,16 @@ struct Workspace {
   WorkspaceOptions options;
 
   // Inputs (device).
-  int32_t* tokens = nullptr;     // [max_tokens + 1], next prompt token for MTP
-  int32_t* positions = nullptr;  // [max_tokens]
-  uint32_t* seq = nullptr;       // [1]
+  int32_t* tokens = nullptr;           // [max_tokens + 1], next prompt token for MTP
+  int32_t* positions = nullptr;        // [max_tokens]
+  int32_t* mrope_positions = nullptr;  // [3 * max_tokens] (T, H, W) during multimodal prefill
+  int32_t* rope_delta = nullptr;       // [4] scalar MRoPE delta for post-vision text prefill
+  uint32_t* seq = nullptr;             // [1]
+
+  // Shared phase-aliased stage scratch region (400+ MiB at T=4096), completely free before layer 0
+  // runs; reused by VisionRunner and prefill embed_inject_vision for 0 MiB permanent VRAM overhead.
+  void* stage_scratch = nullptr;
+  std::size_t stage_scratch_bytes = 0;
 
   // Residual streams and GR.
   float* X = nullptr;            // [T][4][2560]
