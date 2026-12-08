@@ -186,7 +186,63 @@ void test_qwen4_frontend_if_present() {
         require(d2.continuation == text::ContinuationAction::ApplyTargetControl,
                 "degenerate thinking loop must trigger graceful ApplyTargetControl");
     }
-    std::cout << "  qwen4 frontend + reasoning + loop-guard + tool-call parsing ok\n";
+    // 5. Implicit <tool_call> inside <think> (forgotten </think>) must transition cleanly to tool call.
+    {
+        auto sess = fe.make_output_session(p_tool, fe.default_stop_policy(), OutputOptions{}, ThinkingControlOptions{});
+        const std::string sim =
+            "I will check NYC weather now:<tool_call>\n<function=get_weather>\n<parameter=city>\nNYC\n</parameter>\n</function>\n</tool_call><|im_end|>";
+        auto ids = fe.tokenize_text(sim);
+        std::string reasoning, content;
+        for (TokenId id : ids) {
+            auto dec = sess.preview_model(std::span<const TokenId>(&id, 1), 128, FinishReason::OutputLimit);
+            for (const auto& delta : sess.commit_preview()) {
+                (delta.channel == OutputChannel::Reasoning ? reasoning : content) += delta.text;
+            }
+            if (dec.finished()) break;
+        }
+        auto calls = sess.take_tool_calls();
+        require(reasoning.find("NYC weather") != std::string::npos, "implicit tool_call reasoning mismatch");
+        require(calls.size() == 1 && calls[0].name == "get_weather",
+                "implicit <tool_call> inside <think> must still parse as real tool call");
+        require(calls[0].arguments_json.find("NYC") != std::string::npos, "implicit tool_call args mismatch");
+    }
+    // 6. Premature <|im_end|> inside <think> must trigger ApplyTargetControl instead of output=0 stop.
+    {
+        PromptInput pi;
+        pi.messages.push_back(ChatMessage{.role = ChatRole::User, .content = "hi"});
+        pi.options.reasoning_effort = ReasoningEffort::High;
+        auto prepared               = fe.prepare(pi);
+        auto sess = fe.make_output_session(prepared, fe.default_stop_policy(), OutputOptions{}, ThinkingControlOptions{});
+        auto prem = fe.tokenize_text("Halfway through thinking...<|im_end|>");
+        auto dec  = sess.preview_model(prem, 512, FinishReason::OutputLimit);
+        (void)sess.commit_preview();
+        require(!dec.finished() && dec.continuation == text::ContinuationAction::ApplyTargetControl,
+                "premature <|im_end|> inside <think> must trigger ApplyTargetControl");
+        require(dec.accepted_tokens + 1U == prem.size(),
+                "premature <|im_end|> itself must not be accepted");
+        auto ctrl = sess.pending_control_tokens();
+        require(!ctrl.empty(), "pending thinking control tokens must be non-empty");
+        auto dctrl = sess.preview_control(ctrl, 256);
+        (void)sess.commit_preview();
+        require(!dctrl.finished(), "control close must keep generation open for answer");
+        auto ans = fe.tokenize_text("Final answer.<|im_end|>");
+        std::string content;
+        auto dans = sess.preview_model(ans, 200, FinishReason::OutputLimit);
+        for (const auto& delta : sess.commit_preview()) {
+            if (delta.channel == OutputChannel::Content) content += delta.text;
+        }
+        require(dans.finish_reason == FinishReason::StopToken && content == "Final answer.",
+                "answer after premature-EOS recovery must succeed cleanly");
+    }
+    // 7. reasoning_effort aliases medium/max/minimal in chat_template_kwargs must normalize without 400.
+    {
+        PromptInput pi;
+        pi.messages.push_back(ChatMessage{.role = ChatRole::User, .content = "hi"});
+        pi.options.chat_template_kwargs_json = R"({"reasoning_effort":"medium"})";
+        auto p_med = fe.prepare(pi);
+        require(p_med.starts_in_reasoning, "medium reasoning_effort should normalize to high");
+    }
+    std::cout << "  qwen4 frontend + reasoning + loop-guard + tool-call + recovery ok\n";
 }
 
 void test_openai_responses_protocol() {

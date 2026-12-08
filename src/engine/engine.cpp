@@ -685,11 +685,14 @@ void Engine::Impl::process(RequestState& rq) {
         local_.prefill_seconds += result.timings.prefill_seconds;
 
         TokenId anchor = step.licensed[0];
-        seq_.push_back(anchor);
         std::array<std::int32_t, model::kStepMaxTokens> mtp_drafts{};
         std::copy(std::begin(step.mtp_drafts), std::end(step.mtp_drafts), mtp_drafts.begin());
-        int mtp_available = step.mtp_count;
-        decision          = feed(std::span<const TokenId>(&anchor, 1));
+        int mtp_available          = step.mtp_count;
+        decision                   = feed(std::span<const TokenId>(&anchor, 1));
+        bool skip_anchor_on_control =
+            decision.continuation == text::ContinuationAction::ApplyTargetControl &&
+            decision.accepted_tokens == 0;
+        if (!skip_anchor_on_control) { seq_.push_back(anchor); }
 
         const bool lookup_enabled = options.speculative.backend == SpeculativeBackend::Auto ||
                                     options.speculative.backend == SpeculativeBackend::Lookup;
@@ -710,7 +713,9 @@ void Engine::Impl::process(RequestState& rq) {
                 record_timed();
                 const auto control_span = session.pending_control_tokens();
                 const std::vector<TokenId> control(control_span.begin(), control_span.end());
-                std::vector<TokenId> forced{anchor};
+                std::vector<TokenId> forced;
+                if (!skip_anchor_on_control) { forced.push_back(anchor); }
+                skip_anchor_on_control = false;
                 forced.insert(forced.end(), control.begin(), control.end() - 1);
                 for (const TokenId token : forced) {
                     if (rt_->position() + 1 > capacity) break;
@@ -802,11 +807,22 @@ void Engine::Impl::process(RequestState& rq) {
             }
 
             const auto licensed = r.tokens();
-            seq_.insert(seq_.end(), licensed.begin(), licensed.end());
-            anchor = licensed.back();
             std::copy(std::begin(r.mtp_drafts), std::end(r.mtp_drafts), mtp_drafts.begin());
             mtp_available = r.mtp_count;
             decision      = feed(licensed);
+            skip_anchor_on_control =
+                decision.continuation == text::ContinuationAction::ApplyTargetControl &&
+                decision.accepted_tokens < licensed.size();
+            if (skip_anchor_on_control) {
+                // licensed[0 .. L-2] were already committed by runner_->step(); licensed[L-1]
+                // was NOT committed yet, so omit it from seq_ and skip feeding it before control.
+                if (licensed.size() > 1) {
+                    seq_.insert(seq_.end(), licensed.begin(), licensed.end() - 1);
+                }
+            } else {
+                seq_.insert(seq_.end(), licensed.begin(), licensed.end());
+                anchor = licensed.back();
+            }
             if (local_.decode_steps % 32 == 0) publish_stats();
         }
         record_timed();

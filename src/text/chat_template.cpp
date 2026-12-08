@@ -5,6 +5,8 @@
 
 #include "text/prompt_layout.h"
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <stdexcept>
 
@@ -77,13 +79,27 @@ Json template_parameters(const ChatRenderOptions& options, const Json& special_t
     }
     if (context.contains("reasoning_effort")) {
         auto& effort = context["reasoning_effort"];
-        if (!effort.is_string() ||
-            (effort != "none" && effort != "off" && effort != "low" && effort != "high" &&
-             effort != "xhigh")) {
+        if (!effort.is_string()) {
             throw std::invalid_argument("unsupported reasoning_effort; supported values are "
-                                        "xhigh, high (default), low, and off (or none)");
+                                        "xhigh, max, high (default), medium, low, minimal, and off (or none)");
         }
-        if (effort == "none") effort = "off";
+        std::string ev = effort.get<std::string>();
+        std::transform(ev.begin(), ev.end(), ev.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (ev == "none") {
+            ev = "off";
+        } else if (ev == "minimal") {
+            ev = "low";
+        } else if (ev == "medium") {
+            ev = "high";
+        } else if (ev == "max") {
+            ev = "xhigh";
+        }
+        if (ev != "off" && ev != "low" && ev != "high" && ev != "xhigh") {
+            throw std::invalid_argument("unsupported reasoning_effort; supported values are "
+                                        "xhigh, max, high (default), medium, low, minimal, and off (or none)");
+        }
+        effort = ev;
         const bool thinking = effort != "off";
         if (context.contains("enable_thinking") && context["enable_thinking"] != thinking) {
             throw std::invalid_argument("reasoning_effort conflicts with enable_thinking");
