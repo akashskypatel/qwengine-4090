@@ -254,9 +254,16 @@ qwengine::RequestOptions to_request_options(const GenerationRequest& request,
             request.thinking_budget ? request.thinking_budget : server.default_thinking_budget;
         constexpr std::uint32_t kControlHeadroom = 64U;
         const auto max_out                       = static_cast<std::uint32_t>(request.max_tokens);
-        if (budget && max_out > *budget && (max_out - *budget) < kControlHeadroom) {
-            if (max_out > kControlHeadroom) {
-                budget = max_out - kControlHeadroom;
+        if (budget) {
+            // Reserve real answer headroom below max_tokens so thinking can never swallow 100%
+            // of max_tokens and terminate inside <think> with content="" and finish_reason="length".
+            const std::uint32_t reserve =
+                max_out > 2U * kControlHeadroom
+                    ? std::clamp<std::uint32_t>(max_out / 3U, kControlHeadroom, 2048U)
+                    : kControlHeadroom;
+            if (max_out > reserve) {
+                const std::uint32_t max_thinking = max_out - reserve;
+                if (*budget > max_thinking) { budget = max_thinking; }
             } else {
                 budget.reset();
             }
