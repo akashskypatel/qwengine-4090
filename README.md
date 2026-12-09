@@ -2,11 +2,11 @@
 
 # qwengine
 
-**High-throughput C++20 / CUDA inference engine for Qwen4-35B-A3B (NVFP4) on NVIDIA Blackwell.**
+**High-throughput C++20 / CUDA inference engine for Qwen4-35B-A3B (NVFP4) on NVIDIA Blackwell, Ada, and Ampere GPUs.**
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat-square)](LICENSE)
 [![CUDA](https://img.shields.io/badge/CUDA-13.4+-76B900.svg?style=flat-square&logo=nvidia&logoColor=white)](#requirements)
-[![Architecture](https://img.shields.io/badge/Arch-Blackwell_sm__120a-111111.svg?style=flat-square)](#requirements)
+[![Architecture](https://img.shields.io/badge/Arch-sm__86_|_sm__89_|_sm__120a-111111.svg?style=flat-square)](#requirements)
 [![NVFP4 Model](https://img.shields.io/badge/%F0%9F%A4%97-NVFP4_v3_Model-FFD21E.svg?style=flat-square)](https://huggingface.co/satellitedown/Qwen4-35B-A3B-NVFP4-Abliterated)
 [![GGUF Models](https://img.shields.io/badge/%F0%9F%A4%97-Imatrix_GGUFs-FFD21E.svg?style=flat-square)](https://huggingface.co/satellitedown/Qwen4-35B-A3B-Abliterated-GGUF)
 
@@ -42,8 +42,12 @@ qwengine update   # pull updates, rebuild, and delta-download only changed shard
 
 ### Requirements
 
-- **GPU:** NVIDIA Blackwell (`sm_120a`, >= 32 GB VRAM — e.g. RTX 5090 or RTX PRO 6000), driver >= 580
-- **RAM:** >= 32 GB (64 GB recommended on 32 GB GPUs; 48–96+ GB GPUs automatically hold the 19.1 GiB PLE table in VRAM)
+- **GPU:** NVIDIA GPU with >= 24 GB VRAM and driver >= 580 (CUDA 13.4):
+  - **Blackwell (`sm_120a`, >= 32 GB):** RTX 5090 / RTX PRO 6000 — native FP4/FP8/cluster/PDL kernels, `256K` default context (`23.85 GiB` VRAM)
+  - **Ada (`sm_89`, 24–48 GB):** RTX 4090 / L40S — native FP8 + bit-exact SWAR NVFP4 decode, `64K` default context on 24 GB (`21.66 GiB` VRAM)
+  - **Ampere (`sm_86`, 24–48 GB):** RTX 3090 / 3090 Ti / RTX A6000 — Ampere BF16/FP16 MMA + bit-exact SWAR NVFP4 decode, `64K` default context on 24 GB (`21.66 GiB` VRAM; `128K` with `--kv k8v4` at `22.11 GiB`)
+  - The installer (`bash setup.sh`) auto-detects your GPU and lets you confirm or pick a target (`QWENGINE_CUDA_ARCH=auto|86|89|120a`).
+- **RAM:** >= 32 GB (64 GB recommended on 24–32 GB GPUs; 48–96+ GB GPUs automatically hold the 19.1 GiB PLE table in VRAM)
 - **OS:** Linux `x86_64`
 
 ---
@@ -125,11 +129,15 @@ unset QWENGINE_LOOP_DIR QWENGINE_LOOP_DEPTH && qwengine restart
 <summary><strong>Manual Build & Tests</strong></summary>
 
 ```bash
-# Release build
+# Release build — Blackwell sm_120a (RTX 5090 / PRO 6000)
 cmake --preset release -DCMAKE_CUDA_COMPILER=/opt/cuda/bin/nvcc
 cmake --build build -j
 
-# Unit & GPU kernel tests
+# Release build — Ampere sm_86 (RTX 3090 / 3090 Ti / A6000) or Ada sm_89 (RTX 4090)
+cmake --preset release-sm86 -DCMAKE_CUDA_COMPILER=/opt/cuda/bin/nvcc
+cmake --build --preset release-sm86 -j
+
+# Unit & GPU kernel tests (use dev-sm86 for sm_86)
 cmake --preset dev -DCMAKE_CUDA_COMPILER=/opt/cuda/bin/nvcc
 cmake --build build -j && ctest --preset dev --output-on-failure
 ```

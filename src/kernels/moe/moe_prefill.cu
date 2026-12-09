@@ -8,6 +8,7 @@
 
 #include "core/device.h"
 #include "kernels/common/math.h"
+#include "kernels/common/nvfp4_codec.cuh"
 
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
@@ -209,18 +210,6 @@ prefill_route_kernel(const int* __restrict__ idx, int T, int TR, MoePrefillWorks
 enum class Mode { Up, Down };
 
 constexpr int TN = 128, BK = 64, AS = 3, NT = 256, KCH = BK / 8;
-
-__device__ __forceinline__ std::uint32_t bf16x2_from_e2m1x2(std::uint32_t byte_val) {
-    std::uint32_t r;
-    asm("{\n"
-        ".reg .b8 b0;\n"
-        "cvt.u8.u32 b0, %1;\n"
-        "cvt.rn.bf16x2.e2m1x2 %0, b0;\n"
-        "}"
-        : "=r"(r)
-        : "r"(byte_val));
-    return r;
-}
 
 template <int K, int TM>
 struct Cfg {

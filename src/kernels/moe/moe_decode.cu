@@ -9,6 +9,7 @@
 #include "core/device.h"
 #include "kernels/common/l2.cuh"
 #include "kernels/common/math.h"
+#include "kernels/common/nvfp4_codec.cuh"
 #include "kernels/common/pdl.cuh"
 #include "kernels/common/score_id_order.cuh"
 
@@ -97,28 +98,9 @@ __device__ __forceinline__ ChunkNvfp4 load_chunk(const std::uint8_t* codes,
     return ch;
 }
 
-__device__ __forceinline__ std::uint32_t f16x2_from_e4m3x2(std::uint16_t v) {
-    std::uint32_t r;
-    asm("cvt.rn.f16x2.e4m3x2 %0, %1;" : "=r"(r) : "h"(v));
-    return r;
-}
-
-__device__ __forceinline__ void bf16x2_from_e2m1x4(std::uint32_t w, std::uint32_t (&b)[4]) {
-    asm("{\n"
-        ".reg .b8 b0, b1, b2, b3;\n"
-        "mov.b32 {b0, b1, b2, b3}, %4;\n"
-        "cvt.rn.bf16x2.e2m1x2 %0, b0;\n"
-        "cvt.rn.bf16x2.e2m1x2 %1, b1;\n"
-        "cvt.rn.bf16x2.e2m1x2 %2, b2;\n"
-        "cvt.rn.bf16x2.e2m1x2 %3, b3;\n"
-        "}"
-        : "=r"(b[0]), "=r"(b[1]), "=r"(b[2]), "=r"(b[3])
-        : "r"(w));
-}
-
-// Native Blackwell NVFP4 -> BF16x2 decode without per-element global factor (hoisted to epilogue):
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
+// NVFP4 -> BF16x2 decode without per-element global factor (hoisted to epilogue):
 // E2M1 (3 sig bits) x E4M3 (4 sig bits) = 7 sig bits, which is 100% exact in BF16 (8 sig bits).
-// Compiles to 1x F2FP.BF16.E2M1.UNPACK_B + 1x HMUL2.BF16 per pair (2 insts vs 7 insts).
 __device__ __forceinline__ void decode_nvfp4(const ChunkNvfp4& ch, std::uint32_t (&o)[16]) {
     const std::uint32_t s2 = f16x2_from_e4m3x2(ch.s);
     const float2 sf = __half22float2(*reinterpret_cast<const __half2*>(&s2));
@@ -137,6 +119,7 @@ __device__ __forceinline__ void decode_nvfp4(const ChunkNvfp4& ch, std::uint32_t
         }
     }
 }
+#endif
 
 __device__ __forceinline__ void mma_bf16(float (&d)[4], std::uint32_t a0, std::uint32_t a1,
                                          std::uint32_t a2, std::uint32_t a3, std::uint32_t b0,
@@ -178,6 +161,7 @@ __device__ __forceinline__ void load_x(Frag& f, const __nv_bfloat16* xrow, int c
 // pdl_wait / pdl_trigger / pdl_coherent / pdl_load_settled come from kernels/common/pdl.cuh.
 
 __device__ __forceinline__ void mma_frag(const Frag& f, float (&d)[4]) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
     std::uint32_t a[16], b[16];
     decode_nvfp4(f.r0, a);
     decode_nvfp4(f.r1, b);
@@ -185,6 +169,41 @@ __device__ __forceinline__ void mma_frag(const Frag& f, float (&d)[4]) {
     for (int i = 0; i < 8; ++i) {
         mma_bf16(d, a[2 * i], b[2 * i], a[2 * i + 1], b[2 * i + 1], f.x[2 * i], f.x[2 * i + 1]);
     }
+#else
+    // Stream one 32-bit code word (8 weights = 2 MMAs) at a time on Ampere/Ada to avoid keeping
+    // 32 decoded BF16x2 registers live simultaneously alongside double-buffered Frag loads.
+    const std::uint32_t s0_raw = f16x2_from_e4m3x2(f.r0.s);
+    const float2 s0f = __half22float2(*reinterpret_cast<const __half2*>(&s0_raw));
+    const __nv_bfloat162 s0_lo = __float2bfloat162_rn(s0f.x);
+    const __nv_bfloat162 s0_hi = __float2bfloat162_rn(s0f.y);
+
+    const std::uint32_t s1_raw = f16x2_from_e4m3x2(f.r1.s);
+    const float2 s1f = __half22float2(*reinterpret_cast<const __half2*>(&s1_raw));
+    const __nv_bfloat162 s1_lo = __float2bfloat162_rn(s1f.x);
+    const __nv_bfloat162 s1_hi = __float2bfloat162_rn(s1f.y);
+
+    const std::uint32_t w0[4] = {f.r0.q.x, f.r0.q.y, f.r0.q.z, f.r0.q.w};
+    const std::uint32_t w1[4] = {f.r1.q.x, f.r1.q.y, f.r1.q.z, f.r1.q.w};
+#pragma unroll
+    for (int w = 0; w < 4; ++w) {
+        const __nv_bfloat162 sc0 = w < 2 ? s0_lo : s0_hi;
+        const __nv_bfloat162 sc1 = w < 2 ? s1_lo : s1_hi;
+        std::uint32_t a[4], b[4];
+        bf16x2_from_e2m1x4(w0[w], a);
+        bf16x2_from_e2m1x4(w1[w], b);
+#pragma unroll
+        for (int k = 0; k < 4; ++k) {
+            const __nv_bfloat162 ca = __hmul2(*reinterpret_cast<const __nv_bfloat162*>(&a[k]), sc0);
+            const __nv_bfloat162 cb = __hmul2(*reinterpret_cast<const __nv_bfloat162*>(&b[k]), sc1);
+            a[k] = *reinterpret_cast<const std::uint32_t*>(&ca);
+            b[k] = *reinterpret_cast<const std::uint32_t*>(&cb);
+        }
+        const int i0 = 2 * w;
+        const int i1 = i0 + 1;
+        mma_bf16(d, a[0], b[0], a[1], b[1], f.x[2 * i0], f.x[2 * i0 + 1]);
+        mma_bf16(d, a[2], b[2], a[3], b[3], f.x[2 * i1], f.x[2 * i1 + 1]);
+    }
+#endif
 }
 
 __device__ __forceinline__ std::uint64_t slot_mask(int e, int lo, int hi) {
