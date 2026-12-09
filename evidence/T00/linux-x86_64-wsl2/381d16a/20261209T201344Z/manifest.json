@@ -1,0 +1,30 @@
+{
+  "task_id": "T00",
+  "test_ids": ["T00-V00 (synthetic outcome component)", "T00-V01 (Linux re-run)"],
+  "phase": "PRE-LIVE",
+  "platform": "linux-x86_64-wsl2",
+  "run_id": "20261209T201344Z",
+  "source": {
+    "repo": "qwengine-4090",
+    "commit": "381d16a29b3bddec0217cbe48c98ded0847046a0",
+    "tree": "stock e9089fd + commit 381d16a test files only (tests/test_t00_repro.cpp, tests/t00_manifest_check.py, tests/CMakeLists.txt); no production source modified",
+    "wsl_path": "~/qwengine-t00",
+    "build_dir": "~/qwengine-t00/build"
+  },
+  "host": {
+    "distro": "AlmaLinux 8.10 (Cerulean Leopard) on WSL2",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "note": "same WSL instance and GPU environment as the e9089fd stock build run (see ../e9089fd/20261209T201344Z/manifest.json); GPU not used (host-only test)"
+  },
+  "toolchain": {
+    "cmake": "4.4.4 (same pinned venv)",
+    "ninja": "1.13.2",
+    "cxx": "GCC 14.2.1 20250110 (Red Hat 14.2.1-11) via /opt/rh/gcc-toolset-14",
+    "cuda": "not used (t00_repro links no CUDA libraries)"
+  },
+  "model": {
+    "loaded": false,
+    "note": "QA04 freeze respected: no model, no inference, no CUDA context."
+  },
+  "qa04_freeze": "respected"
+}

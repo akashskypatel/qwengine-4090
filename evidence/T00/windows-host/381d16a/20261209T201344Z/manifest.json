@@ -1,0 +1,38 @@
+{
+  "task_id": "T00",
+  "test_ids": ["T00-V01"],
+  "phase": "PRE-LIVE",
+  "platform": "windows-host",
+  "run_id": "20261209T201344Z",
+  "source": {
+    "repo": "qwengine-4090",
+    "branch": "traycer/qwengine-4090-dapper-sparrow",
+    "base_commit": "e9089fdb556e0f5d9fb63fd864860b2ae87d33eb",
+    "base_commit_date": "2026-12-09T10:16:59-08:00",
+    "tested_content": "base commit + T00 test files (tests/test_t00_repro.cpp, tests/t00_manifest_check.py, tests/CMakeLists.txt); committed as 381d16a29b3bddec0217cbe48c98ded0847046a0",
+    "worktree": "C:\\Users\\Akash\\.traycer\\worktrees\\akashskypatel__qwengine-4090\\traycer-qwengine-4090-dapper-sparrow-98d6792cc77b"
+  },
+  "host": {
+    "os": "Microsoft Windows 11 Pro",
+    "os_version": "10.0.26300",
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
+    "gpus": [
+      {"name": "NVIDIA GeForce RTX 4090", "uuid": "GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce", "driver": "617.42", "note": "~1944 MiB free VRAM at capture time; not used by this run (host-only tests)"},
+      {"name": "NVIDIA GeForce RTX 3080", "uuid": "GPU-2281aef8-2cda-f4c2-4e51-88f25c7df107", "driver": "617.42", "note": "not used"}
+    ]
+  },
+  "toolchain": {
+    "cxx": "g++.exe (Rev3, Built by MSYS2 project) 16.1.0 at C:\\msys64\\ucrt64\\bin\\g++.exe",
+    "python": "Python 3.14.5 (Windows host)",
+    "cuda": "not used (host-only, CUDA-free tests)"
+  },
+  "model": {
+    "loaded": false,
+    "manifest_checked": "runtime-manifest.json",
+    "manifest_repo_id": "satellitedown/Qwen4-35B-A3B-NVFP4-Abliterated",
+    "manifest_revision": "e0eb70d36f6607602cb8c8c709c8edb9ef282dc3",
+    "manifest_files": 10,
+    "manifest_total_bytes": 46100226261
+  },
+  "qa04_freeze": "respected: no model loaded, no inference run, no CUDA execution"
+}

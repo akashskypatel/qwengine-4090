@@ -1,0 +1,50 @@
+{
+  "task_id": "T00",
+  "test_ids": ["T00-V00"],
+  "phase": "PRE-LIVE",
+  "platform": "linux-x86_64-wsl2",
+  "run_id": "20261209T201344Z",
+  "source": {
+    "repo": "qwengine-4090",
+    "commit": "e9089fdb556e0f5d9fb63fd864860b2ae87d33eb",
+    "purity": "pure stock tree copied from the Windows worktree at e9089fd before any T00 test files were written (.git excluded; 9.3 MB). No production source modified.",
+    "wsl_path": "~/qwengine-t00",
+    "build_dir": "~/qwengine-t00/build"
+  },
+  "host": {
+    "distro": "AlmaLinux 8.10 (Cerulean Leopard) on WSL2",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor (6 vCPU visible to WSL)",
+    "mem_available_kb": 31269880,
+    "gpus": [
+      {"name": "NVIDIA GeForce RTX 4090", "uuid": "GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce", "driver": "617.42", "cuda_version_reported": "13.4", "memory_total_mib": 24564, "memory_free_mib": 2072},
+      {"name": "NVIDIA GeForce RTX 3080", "uuid": "GPU-2281aef8-2cda-f4c2-4e51-88f25c7df107", "driver": "617.42", "memory_total_mib": 12288, "memory_free_mib": 9869, "note": "not used for the build"}
+    ],
+    "gpu_note": "WSL GPU passthrough verified via /usr/lib/wsl/lib/nvidia-smi (not on default PATH). No CUDA context was created by this run; build-only."
+  },
+  "toolchain": {
+    "cmake": "4.4.4 (uv venv, pinned by runtime-manifest.json build_tools)",
+    "ninja": "1.13.2 (uv venv, pinned)",
+    "nvcc": "CUDA 13.4, V13.4.92 (private wheel toolkit ~/qwengine-t00/.cuda-toolkit/nvidia/cu13, pinned by runtime-manifest.json cuda)",
+    "host_compiler": "GCC 14.2.1 20250110 (Red Hat 14.2.1-11) via /opt/rh/gcc-toolset-14 (system default GCC 8.5.0 lacks full C++20 support; nvcc host-compiler probe selected the toolset)",
+    "cuda_arch": "sm_89 (CMAKE_CUDA_ARCHITECTURES=89)",
+    "build_jobs": 6
+  },
+  "artifacts_sha256": {
+    "build/apps/qwengine-serve": "cc01d2613988d8264a740723c91a74cbccb96d1364af58f2d5bccbff49fcbd6d",
+    "build/apps/qwengine-bench": "cb9c079e42b89b4fd6ed2f77146eca985e82b8a3339b7a11795ec838689ca876",
+    "full_list": "see build.log section '== artifact hashes =='"
+  },
+  "model": {
+    "loaded": false,
+    "downloaded": false,
+    "note": "QA04 freeze: no model fetched or loaded; T00-V02 stays DEFERRED-LIVE."
+  },
+  "deviations_from_install_sh": [
+    "1. huggingface_hub / model download skipped (QA04 freeze).",
+    "2. install.sh nvidia-smi hard gate not treated as a blocker; GPU presence verified separately via /usr/lib/wsl/lib/nvidia-smi before the build.",
+    "3. release/dev presets used with -DCMAKE_CUDA_COMPILER and -DCUDAToolkit_ROOT overrides pointing at the private toolkit (presets do not set these; only the install preset does).",
+    "4. Extra libcublas.so -> libcublas.so.13 symlink: install.sh ensure_link (L480-482) omits it and find_library(NAMES cublas) cannot match libcublas.so.13, so CUDA::cublas (linked by qwengine-ablate, apps/CMakeLists.txt L31) is unfindable on a clean host with no system CUDA. Observed as a hard configure failure in the first attempt (see summary.md). Recorded as a potential stock-installer finding for the backlog; NOT fixed in T00."
+  ],
+  "qa04_freeze": "respected: configure/compile/link + test listing + --help only; no engine start, no inference, no model load, no unrestricted CTest"
+}

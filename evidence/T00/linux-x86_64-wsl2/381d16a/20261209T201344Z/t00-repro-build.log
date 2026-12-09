@@ -1,0 +1,29 @@
+-- Configuring done (228.1s)
+-- Generating done (0.0s)
+-- Build files have been written to: /home/vscode/qwengine-t00/build
+[1/125] Generating CXX dyndep file src/core/CMakeFiles/qwengine_core.dir/CXX.dd
+[2/119] Generating CXX dyndep file third_party/spdlog/CMakeFiles/ninfer_third_party_spdlog.dir/CXX.dd
+[3/111] Generating CXX dyndep file src/text/CMakeFiles/qwengine_unicode.dir/CXX.dd
+[4/109] Generating CXX dyndep file third_party/llama-jinja/CMakeFiles/ninfer_jinja.dir/CXX.dd
+[5/101] Generating CXX dyndep file src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/CXX.dd
+[6/98] Generating CXX dyndep file src/kernels/gdn/CMakeFiles/qwengine_kernels_gdn.dir/CXX.dd
+[7/96] Generating CXX dyndep file src/kernels/moe/CMakeFiles/qwengine_kernels_moe.dir/CXX.dd
+[8/93] Generating CXX dyndep file src/io/CMakeFiles/qwengine_io.dir/CXX.dd
+[9/90] Generating CXX dyndep file src/text/CMakeFiles/qwengine_text.dir/CXX.dd
+[10/81] Generating CXX dyndep file src/engine/CMakeFiles/qwengine_speculation.dir/CXX.dd
+[11/79] Generating CXX dyndep file src/model/CMakeFiles/qwengine_model.dir/CXX.dd
+[12/64] Generating CXX dyndep file src/engine/CMakeFiles/qwengine_engine.dir/CXX.dd
+[13/61] Generating CXX dyndep file src/serve/CMakeFiles/qwengine_serve_protocol.dir/CXX.dd
+[14/47] Generating CXX dyndep file src/serve/CMakeFiles/qwengine_serve.dir/CXX.dd
+[15/42] Generating CXX dyndep file apps/CMakeFiles/qwengine_cli_options.dir/CXX.dd
+[16/40] Generating CXX dyndep file apps/CMakeFiles/qwengine_bench_support.dir/CXX.dd
+[17/38] Generating CXX dyndep file apps/CMakeFiles/qwengine.dir/CXX.dd
+[18/36] Generating CXX dyndep file apps/CMakeFiles/qwengine-serve.dir/CXX.dd
+[19/34] Generating CXX dyndep file apps/CMakeFiles/qwengine-bench.dir/CXX.dd
+[20/32] Generating CXX dyndep file apps/CMakeFiles/qwengine-ablate.dir/CXX.dd
+[21/30] Generating CXX dyndep file apps/CMakeFiles/qwengine-profile.dir/CXX.dd
+[22/28] Generating CXX dyndep file tests/CMakeFiles/test_text_and_spec.dir/CXX.dd
+[23/26] Scanning /home/vscode/qwengine-t00/tests/test_t00_repro.cpp for CXX dependencies
+[24/26] Generating CXX dyndep file tests/CMakeFiles/t00_repro.dir/CXX.dd
+[25/26] Building CXX object tests/CMakeFiles/t00_repro.dir/test_t00_repro.cpp.o
+[26/26] Linking CXX executable tests/t00_repro

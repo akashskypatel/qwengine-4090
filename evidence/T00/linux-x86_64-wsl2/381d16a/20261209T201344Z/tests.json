@@ -1,0 +1,19 @@
+{
+  "task_id": "T00",
+  "run_id": "20261209T201344Z",
+  "tests": [
+    {
+      "id": "t00_repro via CTest on Linux (T00-V01 Linux re-run; T00-V00 executed synthetic outcome)",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "cmake --preset dev <toolkit overrides>; cmake --build --preset dev --parallel 6; ctest --test-dir build -N; ctest --test-dir build -R t00_repro --output-on-failure",
+      "expected": "t00_repro compiles with GCC 14.2.1 (C++20, no CUDA), registers as Test #8, and passes; ctest listing shows 8 tests (7 stock + t00_repro)",
+      "observed": "26/26 dev targets rebuilt with t00_repro linked; ctest -N lists 8 tests; 'Test #8: t00_repro ... Passed 0.00 sec; 100% tests passed out of 1'",
+      "exit_code": 0,
+      "evidence": "t00-repro-build.log, t00-ctest-list-after.log, t00-repro-linux.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    }
+  ],
+  "notes": "Explicit selection (-R t00_repro) only; no unrestricted CTest before QA04. The 7 stock suites remain DEFERRED-LIVE (see ../e9089fd/20261209T201344Z/tests.json deferral record)."
+}

@@ -1,0 +1,29 @@
+F01: looped offloaded prefill uses the wrong expert layer
+  op                  buf  contents        tags          requested actual
+  layer 27 pass 0 (miss)        0   [27, 28]         [-1, 28]         27       27
+  layer 27 pass 1 (miss)        1   [28, 27]         [28, 28]         27       27
+  layer 27 pass 2 (miss)        0   [27, 28]         [28, 28]         27       27
+  layer 28 coda       0   [27, 29]         [-1, 29]         28       27   (apparent hit on stale tag)
+  F01 REPRODUCED: requested=28 actual=27 -- the miss path overwrites
+  the staging buffer without clearing prefetched_layer_, so the coda
+  call hits a stale tag for layer 28 while buffer 0 holds layer 27.
+F02: cache minimum and admitted pool budget disagree
+  bytes_for_slots(64)                     = 113246976 B
+  max_slots_in_bytes(113,246,976)         = 63 slots
+  required for a full M=8 x K=8 verify    = 64 slots
+  F02 REPRODUCED: the constructor clamps Cache-mode pools to a
+  minimum that the conservative inverse function admits as only 63
+  slots; a batch with 64 distinct experts can hit 'no unpinned
+  cache slot available' (expert_offload.cu pick_victim_slot).
+  boundary observations (slots -> bytes_for_slots, admitted back):
+    0 -> 0 B, max_slots_in_bytes -> 0
+    63 -> 111477504 B, max_slots_in_bytes -> 62
+    64 -> 113246976 B, max_slots_in_bytes -> 63
+    65 -> 115017216 B, max_slots_in_bytes -> 64
+    pool of bytes_for_slots(64) + 2,048 B admits 64 slots (the floor itself does not)
+  computed kTotal                          = 452987904 B
+  default 900 MiB pool: double-buffered    = yes, cache_slots_ = 533
+  OBSERVATION: expert_offload.h L42 comment says kTotal = 452,988,928 B;
+  the constants compute 452987904 B (delta 1024 B). Left as-is in T00.
+t00_repro: all F01/F02 defect reproducers matched the audit trace
+REPRO_EXIT=0

@@ -1,0 +1,79 @@
+{
+  "task_id": "T00",
+  "run_id": "20261209T201344Z",
+  "tests": [
+    {
+      "id": "T00-V00 / stock release build",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "cmake --preset release -DCMAKE_CUDA_ARCHITECTURES=89 -DCMAKE_CUDA_COMPILER=<private>/bin/nvcc -DCUDAToolkit_ROOT=<private> (plus compiler overrides); cmake --build --preset release --parallel 6",
+      "expected": "configure/compile/link all release targets on Linux x86_64 (platform supported by the stock revision), sm_89",
+      "observed": "Configuring done (259.1s); 236/236 targets built; RELEASE_BUILD_DONE; executables qwengine, qwengine-serve, qwengine-bench, qwengine-ablate, qwengine-profile linked",
+      "exit_code": 0,
+      "evidence": "build.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "T00-V00 / stock dev build (QWENGINE_BUILD_TESTS=ON)",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "cmake --preset dev <same overrides>; cmake --build --preset dev --parallel 6",
+      "expected": "configure/compile/link dev targets including the 7 registered test executables",
+      "observed": "Configuring done (228.8s); all 7 test executables built and linked (test_nvfp4_moe, test_ple_and_kernels, test_text_and_spec, test_dflash2, test_loop, test_hybrid_moe, test_vision_mrope); DEV_BUILD_DONE",
+      "exit_code": 0,
+      "evidence": "build.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "T00-V00 / test listing",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "ctest --test-dir build -N",
+      "expected": "enumerate registered tests without executing",
+      "observed": "7 tests listed: nvfp4_moe, ple_and_kernels, text_and_spec, dflash2, loop, hybrid_moe, vision_mrope (pure stock tree; t00_repro added at commit 381d16a, see the 381d16a evidence run)",
+      "exit_code": 0,
+      "evidence": "build.log (section '== ctest test listing ==')",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "T00-V00 / serve --help",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "build/apps/qwengine-serve --help",
+      "expected": "artifact runs and prints usage without loading a model",
+      "observed": "qwengine-serve --help ok",
+      "exit_code": 0,
+      "evidence": "build.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "T00-V00 / bench + profile help and environment metadata",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "build/apps/qwengine-bench --help; build/apps/qwengine-profile --help; build/apps/qwengine-profile (no args); nvidia-smi -q; nvcc --version; uname/os-release/cpuinfo/meminfo",
+      "expected": "exact supported flags captured; environment recorded",
+      "observed": "qwengine-bench --help printed full usage (model-dir required; no model loaded). OBSERVATION: qwengine-profile does not accept --help ('error: unknown arg: --help') and with no args reports 'error: config: cannot open /mnt/data/qwen4/nvfp4/config.json' (hardcoded default path) with exit 0. Both recorded as stock behavior observations, not fixed in T00.",
+      "exit_code": 0,
+      "evidence": "metadata.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "T00-V00 / stock test suites execution",
+      "phase": "PRE-LIVE",
+      "status": "DEFERRED-LIVE",
+      "command": null,
+      "expected": null,
+      "observed": "The 7 registered suites were NOT executed in this run. They are mixed suites whose model-free subcases are not yet classified (QA01-V00 owns label/allowlist enforcement); execution.md forbids running a mixed suite's model-loading subcase before QA04, and test_loop/test_vision_mrope contain conditional model/adapter load paths while test_text_and_spec runs inference on synthetic weights. Undocumented skips are a FAIL condition, so this deferral is recorded here explicitly with reason. The model-free synthetic outcome for this gate is t00_repro (host-only, no CUDA, no model), executed at commit 381d16a on this same WSL tree — see evidence/T00/linux-x86_64-wsl2/381d16a/20261209T201344Z/.",
+      "exit_code": null,
+      "evidence": "this file (deferral rationale)",
+      "skip_reason": "QA04 freeze + QA01 owns test isolation/labels; no demonstrated model-free allowlist for the 7 mixed suites yet",
+      "qa04_freeze_id": null
+    }
+  ],
+  "notes": "No checkpoint was opened by any inference process (no inference process was started). Hardware present (RTX 4090 via WSL passthrough, recorded), so no BLOCKED-for-hardware cases. GPU was NOT used: build-only run."
+}

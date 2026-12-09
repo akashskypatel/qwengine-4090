@@ -1,0 +1,31 @@
+{
+  "task_id": "T00",
+  "run_id": "20261209T201344Z",
+  "tests": [
+    {
+      "id": "t00_repro (T00-V01 component)",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "C:\\msys64\\ucrt64\\bin\\g++.exe -std=c++20 -O2 -Wall -Wextra -I src -I include -I third_party tests/test_t00_repro.cpp -o %TEMP%\\t00_repro_win.exe && %TEMP%\\t00_repro_win.exe",
+      "expected": "F01 trace: offloaded prefill calls (27,28)x3 then (28,29); coda call requested=28 actual=27 via stale tag; F02: bytes_for_slots(64)=113246976 B, max_slots_in_bytes->63, boundary table 0/63/64/65, floor+2048 B admits 64, kTotal=452987904 B, default 900 MiB pool double-buffered with cache_slots_=533; exit 0",
+      "observed": "exact match on all assertions; trace rows miss buf0 [27,28]/[-1,28], miss buf1 [28,27]/[28,28], miss buf0 [27,28]/[28,28], coda apparent hit buf0 requested=28 actual=27; F02 numbers as expected; 't00_repro: all F01/F02 defect reproducers matched the audit trace'",
+      "exit_code": 0,
+      "evidence": "t00-repro-windows.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "t00_manifest_check (T00-V01 component)",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "python tests/t00_manifest_check.py",
+      "expected": "runtime-manifest.json schema valid: 40-hex model revision, safe directory name, per-file size/sha256 metadata, serving profile fields, name==version pins for cuda_packages and build_tools; exit 0",
+      "observed": "10 model files, 46100226261 bytes (46.1 GB); repo satellitedown/Qwen4-35B-A3B-NVFP4-Abliterated @ e0eb70d36f6607602cb8c8c709c8edb9ef282dc3 (v3); 7 cuda packages + 2 build tools pinned; 'PASS: runtime-manifest.json schema and pinned revisions valid'",
+      "exit_code": 0,
+      "evidence": "t00-manifest-check.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    }
+  ],
+  "notes": "Host-only execution: no CUDA context created, no model file opened, no inference process started. QA04 freeze respected."
+}
