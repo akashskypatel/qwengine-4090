@@ -2,6 +2,10 @@
 
 [Roadmap](README.md) | [Updated review](https://github.com/akashskypatel/qwengine-4090/blob/a433fb1c7d74f99a70e6f701436b9d7cc94641db/qwengine-4090.md) | [Backlog](backlog.md)
 
+## Test sequencing
+
+All existing audit acceptance criteria are retained, but real-model loading/inference and end-to-end measurements are FINAL-LIVE only. Required implementation/build work and synthetic tests finish first. [QA04](epics/01-foundation.md#qa04) freezes the complete selected scope; [QA03](epics/01-foundation.md#qa03) is a final-live baseline, not a prerequisite for implementing optimization candidates. The [final live register](live-qualification.md) maps deferred test IDs. No performance candidate is promoted before model-backed final qualification.
+
 ## Independent findings
 
 | Finding | Required / conditional work | Qualification evidence |
@@ -51,6 +55,7 @@
 | Optional multimodal | [MM01](epics/07-multimodal.md#mm01), [MM02](epics/07-multimodal.md#mm02), [MM03](epics/07-multimodal.md#mm03) |
 | Native Windows | [W01](epics/08-windows.md#w01), [W02](epics/08-windows.md#w02), [W03](epics/08-windows.md#w03), [W04](epics/08-windows.md#w04), [W05](epics/08-windows.md#w05), [W06](epics/08-windows.md#w06) |
 | Bounded staging, looped graph, non-prefix placement, concurrency | [A01](epics/09-release.md#a01), [A02](epics/09-release.md#a02), [A03](epics/09-release.md#a03), [A04](epics/09-release.md#a04) |
+| Integrated implementation/build freeze before any model load | [QA04](epics/01-foundation.md#qa04), QA04-V01/V02 |
 | Expanded test and evidence coverage | [QA01](epics/01-foundation.md#qa01), [QA02](epics/01-foundation.md#qa02), [QA03](epics/01-foundation.md#qa03) |
 
 ## Risk register
@@ -62,7 +67,7 @@
 | Host page/pin pressure, WDDM or WSL | High | Separate host ledger, fault injection, PLE cold/warm, early reject or bounded staging; qualify each OS |
 | Numeric/quality drift | High | Preserve target distribution, A16/K8V8 controls, versioned fixture and C-NUM/C-DIST/C-QUALITY |
 | False utilization or microbench win | Medium | 64/128 CTAs not exclusive SM assignment, QSA cap alone creates empties at 2051 keys, L2 nominal fit not residency; C-PERF end-to-end |
-| No GPU, model, compiler or fixtures | High | Host tests allowed; hardware gates BLOCKED, not passed; no speed claim |
+| No GPU, model, compiler or fixtures | High | Host and synthetic GPU tests allowed; real-model tests intentionally DEFERRED-LIVE until QA04, then missing hardware/fixtures BLOCKED; no speed claim |
 | Optional architecture scope creep | Medium | Separate A/MM/DEP tracks, E09/E14 children; A04 RFC only; one active request is not continuous batching |
 | Source/revision divergence | Medium | Pin audit and baseline; read current files before implementation, rebaseline if drift; preserve manifest and upstream attribution |
 

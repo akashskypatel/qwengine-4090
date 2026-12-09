@@ -2,12 +2,13 @@
 
 [Roadmap](../README.md) | [Domain tasks](../epics/05-kernels.md) | [Shared validation protocol](../validation.md)
 
-These are planned tests, not results. All start NOT RUN. Each test requires the pinned source and input fixtures, exact command/config/seed, actual observed values and exit status in its evidence record. Host/build tests may use mocks; physical GPU tests must actually execute on the named environment. C-NUM, C-DIST, C-QUALITY, C-MEM and C-PERF are defined in [validation.md](../validation.md). Fail conditions are disjunctive; all pass conditions must hold. Missing evidence/fixtures/hardware => BLOCKED, never PASS.
+These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are model-free and run during implementation/build verification. **FINAL-LIVE** cases are intentionally deferred until QA04 freezes the entire selected implementation scope; do not execute a model-dependent test earlier. See [live qualification](../live-qualification.md). Each test requires the pinned source and input fixtures, exact command/config/seed, actual observed values and exit status in its evidence record. Host/build tests may use mocks; physical GPU tests must actually execute on the named environment. C-NUM, C-DIST, C-QUALITY, C-MEM and C-PERF are defined in [validation.md](../validation.md). Fail conditions are disjunctive; all pass conditions must hold. Missing evidence/fixtures/hardware in an eligible phase => BLOCKED, never PASS. Before QA04, FINAL-LIVE remains DEFERRED-LIVE, not a failure or prerequisite for build readiness.
 
 ## E03 — GR FuseRows=2 variant on 128 SMs
 
 ### E03-V01
 
+- **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** GPU.
 - **Procedure / input:** Compare 2 vs 4 rows for T=1..16 incl tails, both injection modes, eager/graph, direct unfused reference.
 - **PASS:** C-NUM; stable logits and no sanitizer errors; expected 128 vs 64 CTAs trace for chosen variants.
@@ -16,6 +17,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E03-V02
 
+- **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
 - **Procedure / input:** Profile registers/spills, occupancy, DRAM reads, kernel and whole-step latency for coding/short/long contexts.
 - **PASS:** C-PERF end-to-end, no unacceptable resource regression; otherwise keep existing.
@@ -24,8 +26,18 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ## E04 — Balanced QSA split partition and policy
 
+### E04-V00
+
+- **Phase:** PRE-LIVE. Model-free synthetic or mocked inputs only.
+- **Environment:** host/build or synthetic GPU as applicable on selected platform.
+- **Procedure / input:** Exercise balanced sparse attention with synthetic inputs. Use generated query/KV/index tensors for all sparse tails and formats; compare split vs direct, eager/graph, verify workspace sizing; time synthetic kernels only.
+- **PASS:** Exact chunk cover and C-NUM kernel parity, no OOB/sanitizer error; record candidate build and microbench results, not inference speed.
+- **FAIL:** Wrong attention, workspace overrun, unsupported shape or real model load.
+- **Evidence:** compile/link logs, executed assertions and synthetic inputs, manifest and revision; PASS / FAIL / BLOCKED / N/A with approved scope reason.
+
 ### E04-V01
 
+- **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** host.
 - **Procedure / input:** For selected-key lengths 0/1/31/32/33/2047/2048/2049/2050/2051, widths 1..16, verify chunk cover, no OOB, bounded workspace and no empty splits when split<=chunks.
 - **PASS:** Each valid chunk assigned exactly once, balanced nonempty ranges differ <=1 chunk, required bytes <= planned; zero-key handled explicitly.
@@ -34,6 +46,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E04-V02
 
+- **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
 - **Procedure / input:** Sparse lists with tails and short contexts, BF16/K8V8/K8V4, eager/graph, split vs direct reference; record useful blocks and merge cost.
 - **PASS:** C-NUM, no sanitizer failure; C-PERF whole-step on targeted profile, unchanged control workloads.
@@ -44,6 +57,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E05-V01
 
+- **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** GPU.
 - **Procedure / input:** Run fold at candidate sizes on same recurrent state, T=1..8, graph/eager, repeated rollback/acceptance.
 - **PASS:** C-NUM state/output, no skipped/duplicated state update or race.
@@ -52,6 +66,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E05-V02
 
+- **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
 - **Procedure / input:** Profile concurrent fold and foreground, actual residency, stalls and whole-step latency.
 - **PASS:** C-PERF whole-step; no foreground starvation, graph regression or lower accepted tok/s.
@@ -62,6 +77,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E06A-V01
 
+- **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** GPU.
 - **Procedure / input:** Test T=1..8, repeated/distinct routes, all E2M1 codes/scales, reference BF16 accumulations and SwiGLU, eager/graph.
 - **PASS:** C-NUM and codec finite-domain exactness; no illegal memory access, no weight expansion.
@@ -70,6 +86,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E06A-V02
 
+- **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
 - **Procedure / input:** Compare registers, spills, issued instructions, occupancy, bandwidth, up and whole-step latency.
 - **PASS:** C-PERF and C-MEM; record all variant results; reject if only isolated win.
@@ -80,6 +97,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E06B-V01
 
+- **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** GPU.
 - **Procedure / input:** T=1..8 with same/distinct routes, injected and shared residual present/absent, compare direct and original kernels.
 - **PASS:** C-NUM and exact route indices; zero duplicate/missing experts and sanitizer errors.
@@ -88,6 +106,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E06B-V02
 
+- **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
 - **Procedure / input:** Capture register/spill/shared-memory occupancy and whole-step metrics for selected variant.
 - **PASS:** C-PERF on actual accepted tokens/s, C-MEM and control p95 guard.
@@ -98,6 +117,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E07-V01
 
+- **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** GPU.
 - **Procedure / input:** Compare direct/chunked states and outputs for T=1,35,2047/2048/2049,4095/4096/4097 and tails to 8192.
 - **PASS:** C-NUM final recurrent/conv state and outputs; exact layout bounds; no workspace corruption.
@@ -106,6 +126,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E07-V02
 
+- **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
 - **Procedure / input:** Sweep caps under fixed outer chunk and same context, record scratch and resident expert count.
 - **PASS:** C-PERF prompt latency/TTFT, C-MEM, same resident count; otherwise reject.
@@ -116,6 +137,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E08-V01
 
+- **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** GPU.
 - **Procedure / input:** Compare direct/chunked T=35,96/97,127/128/129,511/512/513,2047/2048/2049,4095/4096/4097 and tails; distinct/repeated routes and Cache/Hybrid/full-resident.
 - **PASS:** Exact routing, C-NUM output, no wrong layer or workspace OOB; F01 remains passing.
@@ -124,6 +146,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E08-V02
 
+- **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
 - **Procedure / input:** Measure prefill/TTFT and peak memory for caps, fixed outer chunk and context.
 - **PASS:** C-PERF prompt metric and C-MEM, same expert residency; reject net regression.
@@ -134,6 +157,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E09-V01
 
+- **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** GPU.
 - **Procedure / input:** For chosen shape test T=1..16 and relevant prefill thresholds/tails, epilogue incl router/LM head as applicable against reference.
 - **PASS:** C-NUM and exact shape/epilogue mapping; no unsupported size or spills causing failure.
@@ -142,6 +166,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E09-V02
 
+- **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
 - **Procedure / input:** Measure shape timing, occupancy/registers, and model profile with only that shape changed.
 - **PASS:** C-PERF relevant workload; no control regression; per-shape evidence recorded.
@@ -152,6 +177,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E10A-V01
 
+- **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** host/build.
 - **Procedure / input:** Enumerate registry shapes and forced-path behavior including 32K/49K draft heads; verify supported K set and explicit A16 fallback/error contract.
 - **PASS:** Every advertised A8 geometry has quantizer support; A16-only paths documented; Auto selects A16; unsupported requests rejected before execution.
@@ -160,6 +186,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E10A-V02
 
+- **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** GPU.
 - **Procedure / input:** Run all registered A8-capable shapes with representative widths; test K=8192 GR path, draft-head fallback and Auto reference.
 - **PASS:** All advertised paths execute without unsupported-K, finite valid outputs; A16 Auto unchanged; compare A8 to quantized reference using C-NUM.
@@ -168,8 +195,18 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ## E10B — Selective A8 prefill evaluation
 
+### E10B-V00
+
+- **Phase:** PRE-LIVE. Model-free synthetic or mocked inputs only.
+- **Environment:** host/build or synthetic GPU as applicable on selected platform.
+- **Procedure / input:** Verify selectable A8 candidate without model. For chosen shape(s), use synthetic matrices and quantizer reference, threshold boundaries and A16 controls; compile/link registry and candidate; preserve opt-in only.
+- **PASS:** C-NUM vs quantized reference, dispatch correct, no Auto default change; real quality/performance deferred.
+- **FAIL:** Wrong output/threshold, default changed or checkpoint load.
+- **Evidence:** compile/link logs, executed assertions and synthetic inputs, manifest and revision; PASS / FAIL / BLOCKED / N/A with approved scope reason.
+
 ### E10B-V01
 
+- **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
 - **Procedure / input:** Compare A8 vs A16 logits and golden/held-out prompts; cover threshold boundaries, code/multilingual/tool calls.
 - **PASS:** C-QUALITY incl no new invalid tool calls; exact dispatch thresholds, no unsupported geometry.
@@ -178,6 +215,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E10B-V02
 
+- **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
 - **Procedure / input:** Compare prefill/TTFT and decode with one shape changed, measure quantizer overhead.
 - **PASS:** C-PERF prefill net, C-MEM, p95 guard; otherwise reject.
@@ -188,6 +226,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E14-V01
 
+- **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** GPU.
 - **Procedure / input:** Run same-stream and aux-stream control with timing perturbation, T=1..8 and graph replay; check combined output.
 - **PASS:** C-NUM and no race/missing join; SM89 PDL remains disabled.
@@ -196,6 +235,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E14-V02
 
+- **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
 - **Procedure / input:** Measure launch gaps and overlap in Nsight Systems, whole-step wall time, memory and accepted tok/s.
 - **PASS:** C-PERF with observed critical-path reduction and no new resource regression.

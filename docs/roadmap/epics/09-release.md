@@ -4,20 +4,21 @@
 
 **Goal:** Publish only measured profiles; optional architectural work remains separate from single-session release.
 
-**Suggested owner role:** Release / architecture (unassigned). All stories initially NOT STARTED; dependencies are completion/decision gates, not calendar commitments. For optional experiments a rejected candidate may satisfy a decision dependency only with the baseline retained and evidence recorded. See execution.md for status rules.
+**Suggested owner role:** Release / architecture (unassigned). All stories initially NOT STARTED. **Implementation dependencies are BUILD VERIFIED gates, not live qualification decisions.** All model loading, actual inference, full-model benchmarks and model-backed tests are FINAL-LIVE only, after [QA04](01-foundation.md#qa04). PRE-LIVE work uses source review, host/build checks and synthetic/model-free GPU kernels. Any profiling used to choose candidate implementations before freeze must be synthetic or pre-existing evidence. See [execution rules](../execution.md) and [live qualification](../live-qualification.md).
 
-**Epic acceptance:** required stories pass their applicable tests and shared gates; optional/experimental stories have an explicit evidence-backed disposition or remain deferred; never infer hardware qualification from host tests.
+**Epic acceptance:** first complete all in-scope implementation and PRE-LIVE tests; mark BUILD VERIFIED, not DONE/ACCEPTED. Only after QA04 opens FINAL-LIVE may the associated model-backed tests determine DONE/ACCEPTED/REJECTED. No new substantive implementation may occur inside the live window; failure requiring code changes closes the window and returns to build verification. Synthetic GPU results do not establish model qualification.
 
 ### E12
 
 **Publish qualified 4090 profiles and defaults** · P0 · Required release gate · NOT STARTED
 
-- **Dependencies:** [QA03](01-foundation.md#qa03).
+- **Dependencies:** [QA04](01-foundation.md#qa04), [QA03](01-foundation.md#qa03), [W06](08-windows.md#w06). W06 required for the intended native Windows release; any Linux-only release requires an explicitly approved scope exclusion. Also requires final disposition of every selected test/candidate in the QA04 scope manifest.
 - **Code/area:** README.md; runtime-manifest.json; scripts/qwengine; scripts/install.sh; benchmark evidence.
-- **Implementation:** Choose defaults based on corrected baseline plus accepted experiments only. Report 32K low-latency, 128K general, 256K long (within checkpoint limit), loop separate; actual placement/reserves/feature flags, cold/warm, quality and exact environment. Windows claim requires W06; multimedia/audio requires applicable MM tasks. No promised tok/s, no unsupported defaults. E tasks not mandatory to ship; record ACCEPTED/REJECTED/DEFERRED decisions.
-- **Acceptance:** Every advertised profile has a real evidence record and exact reproducible flags; rejected/blocked features not silently enabled.
-- **Test IDs:** [E12-V01](../tests/09-release.md#e12-v01), [E12-V02](../tests/09-release.md#e12-v02).
-- **Fail/stop:** Any applicable test FAIL or shared mandatory gate failure blocks completion. Missing required environment/fixture is BLOCKED. For experiments, absent significant benefit => REJECTED, retain control; no default change. See individual tests for specific fail conditions.
+- **Implementation:** FINAL-LIVE closeout only, after all selected live cases have a recorded disposition. Choose defaults/configuration among frozen build-verified options based on corrected baseline plus accepted experiments only. No substantive code changes; a new implementation requires closing and re-opening the freeze gate. Report 32K low-latency, 128K general, 256K long (within checkpoint limit), loop separate; actual placement/reserves/feature flags, cold/warm, quality and exact environment. Windows claim requires W06; multimedia/audio requires applicable MM tasks. No promised tok/s, no unsupported defaults. E tasks not mandatory to ship; record ACCEPTED/REJECTED/DEFERRED decisions.
+- **Final acceptance:** Every advertised profile has a real evidence record and exact reproducible flags; rejected/blocked features not silently enabled.
+- **PRE-LIVE test IDs:** None (final qualification only). 
+- **FINAL-LIVE test IDs:** [E12-V01](../tests/09-release.md#e12-v01), [E12-V02](../tests/09-release.md#e12-v02).
+- **Fail/stop:** QA04 must PASS before this story runs; applicable live FAIL blocks qualification, missing eligible hardware/fixture is BLOCKED. If a failure needs substantive changes, stop live testing, reopen implementation and build gates, then freeze again.
 - **Evidence/rollback:** Link task commit/PR, raw test logs, baseline/candidate manifests, measured outputs and decision; revert isolated change or leave candidate disabled if it fails. No unrelated changes.
 
 ### A01
@@ -27,44 +28,52 @@
 - **Dependencies:** [T08](03-memory.md#t08).
 - **Code/area:** src/model/expert_offload.cu; src/core/host_memory.cpp.
 - **Implementation:** If platform requires it, implement limited pinned DMA staging from pageable experts/embeddings with explicit lifetime/order, instead of rejecting; preserve F01 ownership.
-- **Acceptance:** Only supported combinations exposed; bounded staging and no wrong-layer data.
-- **Test IDs:** [A01-V01](../tests/09-release.md#a01-v01), [A01-V02](../tests/09-release.md#a01-v02).
-- **Fail/stop:** Any applicable test FAIL or shared mandatory gate failure blocks completion. Missing required environment/fixture is BLOCKED. For experiments, absent significant benefit => REJECTED, retain control; no default change. See individual tests for specific fail conditions.
+- **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
+- **Final acceptance:** Only supported combinations exposed; bounded staging and no wrong-layer data.
+- **PRE-LIVE test IDs:** [A01-V01](../tests/09-release.md#a01-v01). 
+- **FINAL-LIVE test IDs:** [A01-V02](../tests/09-release.md#a01-v02).
+- **Fail/stop:** Any applicable PRE-LIVE failure blocks BUILD VERIFIED. FINAL-LIVE tests remain DEFERRED-LIVE until QA04 and do not block build readiness. At final qualification, FAIL blocks DONE/ACCEPTED; absent significant benefit => REJECTED, retain control; missing eligible hardware/fixture => BLOCKED. No default change or live qualification during implementation.
 - **Evidence/rollback:** Link task commit/PR, raw test logs, baseline/candidate manifests, measured outputs and decision; revert isolated change or leave candidate disabled if it fails. No unrelated changes.
 
 ### A02
 
 **Looped hybrid CUDA graph support** · P3 · Deferred · NOT STARTED
 
-- **Dependencies:** [T01](02-correctness.md#t01), [T06](03-memory.md#t06), [QA03](01-foundation.md#qa03).
+- **Dependencies:** [T01](02-correctness.md#t01), [T06](03-memory.md#t06), [QA02](01-foundation.md#qa02), [T03](02-correctness.md#t03).
 - **Code/area:** src/model/step_graph.cpp; src/model/forward.cpp; src/model/expert_offload.cu.
-- **Implementation:** Design graph segments keyed by actual loop successor/pass/state and legal offload events; current eager loop fallback remains. Gate by measured bottleneck.
-- **Acceptance:** No graph reuse across incompatible pass/range; C-PERF vs looped eager.
-- **Test IDs:** [A02-V01](../tests/09-release.md#a02-v01), [A02-V02](../tests/09-release.md#a02-v02).
-- **Fail/stop:** Any applicable test FAIL or shared mandatory gate failure blocks completion. Missing required environment/fixture is BLOCKED. For experiments, absent significant benefit => REJECTED, retain control; no default change. See individual tests for specific fail conditions.
+- **Implementation:** Design graph segments keyed by actual loop successor/pass/state and legal offload events; current eager loop fallback remains. Use synthetic state/graph measurements or existing evidence to select a candidate before freeze if this deferred track is in scope.
+- **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
+- **Final acceptance:** No graph reuse across incompatible pass/range; C-PERF vs looped eager.
+- **PRE-LIVE test IDs:** [A02-V00](../tests/09-release.md#a02-v00). 
+- **FINAL-LIVE test IDs:** [A02-V01](../tests/09-release.md#a02-v01), [A02-V02](../tests/09-release.md#a02-v02).
+- **Fail/stop:** Any applicable PRE-LIVE failure blocks BUILD VERIFIED. FINAL-LIVE tests remain DEFERRED-LIVE until QA04 and do not block build readiness. At final qualification, FAIL blocks DONE/ACCEPTED; absent significant benefit => REJECTED, retain control; missing eligible hardware/fixture => BLOCKED. No default change or live qualification during implementation.
 - **Evidence/rollback:** Link task commit/PR, raw test logs, baseline/candidate manifests, measured outputs and decision; revert isolated change or leave candidate disabled if it fails. No unrelated changes.
 
 ### A03
 
 **Frequency/cost-aware non-prefix expert placement** · P3 · Deferred · NOT STARTED
 
-- **Dependencies:** [T01](02-correctness.md#t01), [T02](02-correctness.md#t02), [T06](03-memory.md#t06), [QA03](01-foundation.md#qa03).
+- **Dependencies:** [T01](02-correctness.md#t01), [T02](02-correctness.md#t02), [T06](03-memory.md#t06), [QA02](01-foundation.md#qa02), [T03](02-correctness.md#t03).
 - **Code/area:** src/model/weights.cpp; src/model/expert_offload.cu; src/model/step_graph.cpp.
-- **Implementation:** Design per-layer identity and arbitrary graph segments; measure routing/hit/miss costs and compare contiguous prefix placement under same VRAM. Do not break prefix assumption without graph changes.
-- **Acceptance:** Only promote if validated across prompts and real placement budget.
-- **Test IDs:** [A03-V01](../tests/09-release.md#a03-v01), [A03-V02](../tests/09-release.md#a03-v02).
-- **Fail/stop:** Any applicable test FAIL or shared mandatory gate failure blocks completion. Missing required environment/fixture is BLOCKED. For experiments, absent significant benefit => REJECTED, retain control; no default change. See individual tests for specific fail conditions.
+- **Implementation:** Design per-layer identity and arbitrary graph segments; use synthetic routing/hit/miss traces to stage selectable placement variants under the same budget; perform actual-model comparison only in FINAL-LIVE. Do not break prefix assumption without graph changes.
+- **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
+- **Final acceptance:** Only promote if validated across prompts and real placement budget.
+- **PRE-LIVE test IDs:** [A03-V01](../tests/09-release.md#a03-v01). 
+- **FINAL-LIVE test IDs:** [A03-V02](../tests/09-release.md#a03-v02).
+- **Fail/stop:** Any applicable PRE-LIVE failure blocks BUILD VERIFIED. FINAL-LIVE tests remain DEFERRED-LIVE until QA04 and do not block build readiness. At final qualification, FAIL blocks DONE/ACCEPTED; absent significant benefit => REJECTED, retain control; missing eligible hardware/fixture => BLOCKED. No default change or live qualification during implementation.
 - **Evidence/rollback:** Link task commit/PR, raw test logs, baseline/candidate manifests, measured outputs and decision; revert isolated change or leave candidate disabled if it fails. No unrelated changes.
 
 ### A04
 
 **Continuous multi-sequence batching discovery** · P3 · Deferred · NOT STARTED
 
-- **Dependencies:** [QA03](01-foundation.md#qa03).
+- **Dependencies:** [QA02](01-foundation.md#qa02), [T03](02-correctness.md#t03), [T06](03-memory.md#t06).
 - **Code/area:** src/engine/engine.cpp; src/engine/session.cpp; src/model/state.cpp; src/model/step_graph.cpp.
-- **Implementation:** Design RFC first: independent recurrent/KV/PLE state, per-request RNG, cancellation, admission, batching/routing and verify semantics, fairness; one active request today. Implementation must be split into child stories for state isolation, scheduler, batched kernels, cancellation, throughput; no speculative width confused with concurrency.
-- **Acceptance:** RFC reviewed with memory model and explicit tests; no concurrency claim until child implementation qualifies.
-- **Test IDs:** [A04-V01](../tests/09-release.md#a04-v01), [A04-V02](../tests/09-release.md#a04-v02).
-- **Fail/stop:** Any applicable test FAIL or shared mandatory gate failure blocks completion. Missing required environment/fixture is BLOCKED. For experiments, absent significant benefit => REJECTED, retain control; no default change. See individual tests for specific fail conditions.
+- **Implementation:** Design RFC first: independent recurrent/KV/PLE state, per-request RNG, cancellation, admission, batching/routing and verify semantics, fairness; one active request today. If implementation is selected for this release, all child stories must be split and BUILD VERIFIED before QA04; implementation must be split into child stories for state isolation, scheduler, batched kernels, cancellation, throughput; no speculative width confused with concurrency.
+- **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
+- **Final acceptance:** RFC reviewed with memory model and explicit tests; no concurrency claim until child implementation qualifies.
+- **PRE-LIVE test IDs:** [A04-V01](../tests/09-release.md#a04-v01). 
+- **FINAL-LIVE test IDs:** [A04-V02](../tests/09-release.md#a04-v02).
+- **Fail/stop:** Any applicable PRE-LIVE failure blocks BUILD VERIFIED. FINAL-LIVE tests remain DEFERRED-LIVE until QA04 and do not block build readiness. At final qualification, FAIL blocks DONE/ACCEPTED; absent significant benefit => REJECTED, retain control; missing eligible hardware/fixture => BLOCKED. No default change or live qualification during implementation.
 - **Evidence/rollback:** Link task commit/PR, raw test logs, baseline/candidate manifests, measured outputs and decision; revert isolated change or leave candidate disabled if it fails. No unrelated changes.
 

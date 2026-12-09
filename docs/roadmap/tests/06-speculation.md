@@ -2,12 +2,22 @@
 
 [Roadmap](../README.md) | [Domain tasks](../epics/06-speculation.md) | [Shared validation protocol](../validation.md)
 
-These are planned tests, not results. All start NOT RUN. Each test requires the pinned source and input fixtures, exact command/config/seed, actual observed values and exit status in its evidence record. Host/build tests may use mocks; physical GPU tests must actually execute on the named environment. C-NUM, C-DIST, C-QUALITY, C-MEM and C-PERF are defined in [validation.md](../validation.md). Fail conditions are disjunctive; all pass conditions must hold. Missing evidence/fixtures/hardware => BLOCKED, never PASS.
+These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are model-free and run during implementation/build verification. **FINAL-LIVE** cases are intentionally deferred until QA04 freezes the entire selected implementation scope; do not execute a model-dependent test earlier. See [live qualification](../live-qualification.md). Each test requires the pinned source and input fixtures, exact command/config/seed, actual observed values and exit status in its evidence record. Host/build tests may use mocks; physical GPU tests must actually execute on the named environment. C-NUM, C-DIST, C-QUALITY, C-MEM and C-PERF are defined in [validation.md](../validation.md). Fail conditions are disjunctive; all pass conditions must hold. Missing evidence/fixtures/hardware in an eligible phase => BLOCKED, never PASS. Before QA04, FINAL-LIVE remains DEFERRED-LIVE, not a failure or prerequisite for build readiness.
 
 ## E02A — Allow narrower Auto DFlash widths (F08)
 
+### E02A-V00
+
+- **Phase:** PRE-LIVE. Model-free synthetic or mocked inputs only.
+- **Environment:** host/build or synthetic GPU as applicable on selected platform.
+- **Procedure / input:** Verify speculative width logic with synthetic logits. Drive synthetic target/draft probability arrays and acceptance events across widths 1..8, including forced and lookup modes; run synthetic C-DIST invariants.
+- **PASS:** Correct selection/counts, synthetic distribution gates, no model path; candidate remains opt-in.
+- **FAIL:** Invalid counts, bias or model load.
+- **Evidence:** compile/link logs, executed assertions and synthetic inputs, manifest and revision; PASS / FAIL / BLOCKED / N/A with approved scope reason.
+
 ### E02A-V01
 
+- **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** host.
 - **Procedure / input:** Feed 100 observations with two of seven drafts accepted; compare expected_value for widths and choices, adjacent probes, forced modes and lookup.
 - **PASS:** Auto chooses 2 in deterministic repro or documented best admissible/probe choice; forced DFlash retains existing full-width semantics; no out-of-range width.
@@ -16,6 +26,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E02A-V02
 
+- **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
 - **Procedure / input:** Opt-in candidate across widths 1..8 in eager execution, greedy and sampled references.
 - **PASS:** C-NUM/stable greedy, C-DIST, valid accepted counts and no out-of-range graph request; no default change yet.
@@ -24,8 +35,18 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ## E02B — Warm graph widths and calibrate speculation
 
+### E02B-V00
+
+- **Phase:** PRE-LIVE. Model-free synthetic or mocked inputs only.
+- **Environment:** host/build or synthetic GPU as applicable on selected platform.
+- **Procedure / input:** Verify graph width coverage and budget with synthetic graph. Capture/replay synthetic graphs at widths 1..8, mocked graph allocation and cache-key invalidation for device/config/seed/revision; build runner and controller.
+- **PASS:** All width graphs dispatch and fit mocked/synthetic ledger; no stale graph use; forced modes preserved.
+- **FAIL:** Invalid graph, unplanned allocation, or actual model load.
+- **Evidence:** compile/link logs, executed assertions and synthetic inputs, manifest and revision; PASS / FAIL / BLOCKED / N/A with approved scope reason.
+
 ### E02B-V01
 
+- **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
 - **Procedure / input:** Exercise all supported widths graph and eager, cold/warm capture, forced DFlash/lookup/MTP/none; check graph admission ledger.
 - **PASS:** C-NUM/C-DIST, correct width dispatch, first-capture memory within C-MEM, forced mode unchanged.
@@ -34,6 +55,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E02B-V02
 
+- **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
 - **Procedure / input:** Paired code/prose/tool/multilingual benchmark incl low acceptance and hybrid; compare fixed-full and adaptive widths; report TTFT, p95 and accepted tok/s.
 - **PASS:** C-PERF accepted output, no control regression; calibration invalidates on config change.
@@ -44,6 +66,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E11A-V01
 
+- **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** host/GPU.
 - **Procedure / input:** Validate map cardinality, uniqueness/range, special IDs, 512 supplement interaction, 16K/24K/32K/49K registry/allocator; compare target verification logits.
 - **PASS:** All intended special tokens present, no OOV/duplicate/out-of-range ID, exact layout, target head unchanged and C-NUM/C-DIST.
@@ -52,6 +75,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E11A-V02
 
+- **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
 - **Procedure / input:** Multilingual/code/prose/tool prompts, low acceptance; collect head time, L2 behavior, accepted tok/s and C-QUALITY.
 - **PASS:** C-PERF end-to-end and quality/coverage gate, no reduced-head default on nominal fit alone.
@@ -62,6 +86,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E11B-V01
 
+- **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** GPU.
 - **Procedure / input:** Run default and no-hint/selected hint variants at equal weights/context and compare outputs.
 - **PASS:** C-NUM and C-DIST where applicable; compile and run valid SM89 hints, no correctness dependency on cache residency.
@@ -70,6 +95,7 @@ These are planned tests, not results. All start NOT RUN. Each test requires the 
 
 ### E11B-V02
 
+- **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
 - **Procedure / input:** Capture L2 hit rate, DRAM traffic, interference from full head, experts and state across code/prose.
 - **PASS:** C-PERF with supporting counters; no regression across draft/target control paths.
