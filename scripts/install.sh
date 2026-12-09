@@ -56,7 +56,8 @@ BUILD="$ROOT/build-install"
 SERVER="$BUILD/apps/qwengine-serve"
 PROFILE="$BUILD/profile.env"
 MIN_DRIVER=580
-MIN_GPU_MIB=31744
+MIN_GPU_MIB=15360
+CUDA_ARCH=89
 CONFIG="$HOME/.config/qwengine/env"
 
 confirm() {
@@ -98,9 +99,14 @@ if [[ "$MODE" != download ]]; then
   driver_major="${driver%%.*}"
   [[ "$driver_major" =~ ^[0-9]+$ ]] || fail "Cannot read the NVIDIA driver version from nvidia-smi ($driver)."
   (( driver_major >= MIN_DRIVER )) || fail "NVIDIA driver $driver is too old: qwengine is built with CUDA 13, which needs driver $MIN_DRIVER or newer. Update the driver, then rerun."
-  if ! awk -F', ' -v min="$MIN_GPU_MIB" '$3 == "12.0" && $4 + 0 >= min {found = 1} END {exit !found}' <<< "$gpus"; then
-    confirm 'qwengine targets an NVIDIA Blackwell GPU (compute capability 12.0, sm_120a, >= 32 GB VRAM such as RTX 5090 or RTX PRO 6000); its kernels do not run on other GPUs, and the served 262,144-token context needs about 24 GiB of GPU memory.'
+  if awk -F', ' '$3 == "12.0" && $4 + 0 >= 31744 {found = 1} END {exit !found}' <<< "$gpus"; then
+    CUDA_ARCH=120a
+  elif awk -F', ' -v min="$MIN_GPU_MIB" '$3 == "8.9" && $4 + 0 >= min {found = 1} END {exit !found}' <<< "$gpus"; then
+    CUDA_ARCH=89
+  else
+    confirm 'qwengine-ada targets an NVIDIA Ada Lovelace GPU (compute capability 8.9, sm_89, >= 16 GB VRAM such as RTX 4070 Ti Super / 4080 / 4090) or Blackwell GPU (compute capability 12.0, sm_120a, >= 32 GB VRAM).'
   fi
+  printf 'Selected CUDA target architecture: sm_%s\n' "$CUDA_ARCH"
 fi
 
 # QWENGINE_MODEL_DIR: environment, then ~/.config/qwengine/env, then models/<directory>.
@@ -493,7 +499,7 @@ else
   NVCC_HOST=""
   for candidate in "${candidates[@]}"; do
     path="$(command -v "$candidate")" || continue
-    if "$CUDA_HOME/bin/nvcc" -ccbin "$path" -std=c++20 -gencode=arch=compute_120a,code=sm_120a \
+    if "$CUDA_HOME/bin/nvcc" -ccbin "$path" -std=c++20 -gencode="arch=compute_${CUDA_ARCH},code=sm_${CUDA_ARCH}" \
       -c "$probe/probe.cu" -o "$probe/probe.o" >/dev/null 2>&1; then
       NVCC_HOST="$path"
       break
@@ -516,6 +522,7 @@ else
   [[ ! -L "$BUILD" ]] || fail "Refusing to modify a symlinked build directory: $BUILD."
   printf '\nBuilding qwengine (%d parallel jobs) into build-install/; the first build takes a few minutes...\n' "$jobs"
   if ! (cd "$ROOT" && "$TOOLS/bin/cmake" --preset install --log-level=WARNING \
+    -DCMAKE_CUDA_ARCHITECTURES="$CUDA_ARCH" \
     -DCMAKE_MAKE_PROGRAM="$TOOLS/bin/ninja" -DCMAKE_C_COMPILER="$CC_PATH" -DCMAKE_CXX_COMPILER="$CXX_PATH" \
     -DCMAKE_CUDA_HOST_COMPILER="$NVCC_HOST" >/dev/null); then
     fail 'Configuring the C++ build failed; see the error above. If build-install was configured in another folder or with other compilers, move it aside and rerun; it was not deleted.'

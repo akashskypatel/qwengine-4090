@@ -11,11 +11,15 @@
 #include "kernels/qsa/qsa.h"
 #include "model/config.h"
 #include "model/dflash_weights.h"
+#include "model/expert_offload.h"
 #include "model/forward.h"
 #include "model/loop_weights.h"
 #include "model/state.h"
+#include "model/vision_runner.h"
+#include "model/vision_weights.h"
 #include "model/weights.h"
 #include "model/workspace.h"
+#include "qwengine/types.h"
 
 #include <cuda_runtime.h>
 
@@ -47,6 +51,13 @@ struct RuntimeOptions {
     std::optional<bool> loop_cd_ref_first;
     int32_t logit_rows               = 16;
     int read_threads                 = 8;
+    // Hybrid VRAM/RAM MoE offload controls (-1 = auto from VRAM budget).
+    int32_t gpu_moe_layers           = -1;
+    int32_t expert_cache_mb          = -1;
+    MoeOffloadMode moe_offload       = MoeOffloadMode::Auto;
+    int32_t cpu_threads              = 0;
+    // Set by diagnostic ablation tools to keep X_mtp scratch even when MTP is disabled.
+    bool reserve_ablation_ws         = false;
 };
 
 struct PrefillHooks {
@@ -61,6 +72,19 @@ struct PrefillHooks {
     // Optional early stop layer (inclusive, e.g. 11 to capture post-Prelude loop anchors without
     // running layers 12..39, logits, MTP, or DFlash2). -1 disables early stop.
     int32_t stop_after_layer = -1;
+};
+
+// Optional multimodal prefill side-channel (3D MRoPE coordinates + pre-encoded BF16 visual embeddings).
+struct PrefillMultimodal {
+    // Full-prompt 3D MRoPE coordinates indexed by absolute prompt position [0, prompt_len).
+    // Leave empty for standard 1D text prefill (which uses position + runtime.rope_delta()).
+    std::span<const int32_t> mrope_t;
+    std::span<const int32_t> mrope_h;
+    std::span<const int32_t> mrope_w;
+    // Pre-encoded visual embeddings (host BF16 [vision_token_positions.size() * 2048]) and their
+    // strictly increasing absolute prompt token positions.
+    std::span<const uint16_t> vision_embeds_bf16;
+    std::span<const int32_t> vision_token_positions;
 };
 
 class ModelRuntime {
@@ -78,6 +102,10 @@ public:
     [[nodiscard]] bool has_dflash() const noexcept { return dflash_weights_.loaded(); }
     [[nodiscard]] const LoopWeights& loop_weights() const noexcept { return loop_weights_; }
     [[nodiscard]] bool has_loop() const noexcept { return loop_weights_.loaded(); }
+    [[nodiscard]] bool has_vision() const noexcept { return vision_weights_.loaded(); }
+    [[nodiscard]] std::size_t vision_host_bytes() const noexcept { return vision_weights_.host_bytes(); }
+    [[nodiscard]] std::vector<uint16_t> encode_vision(const uint16_t* patches_bf16,
+                                                      std::span<const VisionGridThw> grids);
     [[nodiscard]] ModelState& state() noexcept { return *state_; }
     [[nodiscard]] const ModelState& state() const noexcept { return *state_; }
     [[nodiscard]] Workspace& ws() noexcept { return workspace_->get(); }
@@ -88,6 +116,12 @@ public:
     [[nodiscard]] const io::PleStore& ple_store() const noexcept { return *ple_store_; }
     [[nodiscard]] bool ple_in_vram() const noexcept { return ple_vram_.p != nullptr; }
     [[nodiscard]] std::size_t ple_vram_bytes() const noexcept { return ple_vram_.bytes; }
+    [[nodiscard]] const ExpertOffloadManager* expert_offload() const noexcept {
+        return expert_offload_.get();
+    }
+    [[nodiscard]] std::size_t expert_cache_vram_bytes() const noexcept {
+        return expert_offload_ ? static_cast<std::size_t>(expert_offload_->vram_bytes()) : 0;
+    }
     [[nodiscard]] uint8_t* ple_staging_host() const noexcept {
         return static_cast<uint8_t*>(ple_buf_.data());
     }
@@ -101,12 +135,14 @@ public:
     // New sequence: zero all state, position 0, n-gram history at sequence start.
     void reset_sequence();
     [[nodiscard]] int32_t position() const noexcept { return position_; }
+    [[nodiscard]] int32_t rope_delta() const noexcept { return rope_delta_; }
     [[nodiscard]] const io::NgramHistory& ngram_history() const noexcept { return history_; }
 
     // Eager prefill of `tokens` at the current position (chunks of prefill_chunk). When MTP is
     // enabled, the MTP layer runs over every prompt position whose next token is known.
     void prefill(std::span<const int32_t> tokens, const PrefillHooks* hooks = nullptr,
-                 std::optional<int32_t> next_token = std::nullopt);
+                 std::optional<int32_t> next_token = std::nullopt,
+                 const PrefillMultimodal* mm       = nullptr);
     [[nodiscard]] int32_t last_rows() const noexcept { return last_rows_; }
 
     // Next nonzero step sequence number (used by draft RNG).
@@ -123,13 +159,14 @@ public:
     // Session snapshots (GDN recurrent + conv, PLE conv, indexer raw-key rings).
     [[nodiscard]] std::size_t snapshot_bytes() const;
     void snapshot_to(void* host) const;
-    void restore_from(const void* host, int32_t position, const io::NgramHistory& history);
+    void restore_from(const void* host, int32_t position, const io::NgramHistory& history,
+                      int32_t rope_delta = 0);
 
     [[nodiscard]] std::string summary() const;
 
 private:
     void prefill_chunk(const int32_t* tokens, int32_t T, bool has_next, int32_t next,
-                       const PrefillHooks* hooks);
+                       const PrefillHooks* hooks, const PrefillMultimodal* mm);
 
     RuntimeOptions options_;
     ModelConfig config_;
@@ -137,6 +174,7 @@ private:
     cudaStream_t bg_stream_  = nullptr;  // lowest priority; verify GDN/PLE folds
     cudaStream_t aux_stream_ = nullptr;  // short parallel branches inside a layer
     ModelWeights weights_;
+    VisionWeights vision_weights_;
     DFlashWeights dflash_weights_;
     LoopWeights loop_weights_;
     std::unique_ptr<io::PleStore> ple_store_;
@@ -145,13 +183,17 @@ private:
     std::unique_ptr<ModelState> state_;
     std::unique_ptr<WorkspaceBuffer> workspace_;
     std::unique_ptr<kernels::CublasLtContext> cublas_;
+    std::unique_ptr<VisionRunner> vision_runner_;
+    std::unique_ptr<ExpertOffloadManager> expert_offload_;
     MappedHostBuffer ple_buf_;
     std::unique_ptr<PinnedHostBuffer> input_staging_;
     std::unique_ptr<Forward> forward_;
     io::NgramHistory history_{};
-    int32_t position_  = 0;
-    int32_t last_rows_ = 0;
-    uint32_t seq_      = 0;
+    int32_t position_      = 0;
+    int32_t rope_delta_    = 0;
+    int32_t max_mrope_pos_ = -1;
+    int32_t last_rows_     = 0;
+    uint32_t seq_          = 0;
 
     // Host tracking for DFlash2 per-sequence supplement (only active when draft_head is built).
     std::vector<uint8_t> dflash_in_draft_vocab_;

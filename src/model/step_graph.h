@@ -64,6 +64,10 @@ class StepRunner {
 
  private:
   void enqueue_step(int32_t T, cudaStream_t s, bool draft);
+  void enqueue_prefix(int32_t T, cudaStream_t s);
+  void ensure_offload_layer_graphs(int32_t T, cudaStream_t s);
+  void enqueue_offload_middle(int32_t T, cudaStream_t s);
+  void enqueue_suffix(int32_t T, cudaStream_t s, bool draft);
   void enqueue_mtp(int32_t T, const float* x_src, cudaStream_t s, bool transition_done);
   void draft_tokens(int32_t rows, const int32_t* positions, int32_t overlay_len,
                     kernels::DraftDistribution* dist, cudaStream_t s);
@@ -73,6 +77,8 @@ class StepRunner {
 
   ModelRuntime& rt_;
   bool use_graphs_;
+  bool hybrid_graphs_ = false;
+  int32_t hybrid_split_layer_ = 0;
   bool mtp_;
   bool dflash_;
   bool logit_diagnostics_;
@@ -96,6 +102,15 @@ class StepRunner {
   // Separate graph banks for [0]=sampled/penalized and [1]=raw-greedy so switching modes never
   // forces graph invalidation or re-capture.
   std::array<std::array<std::unique_ptr<DecodeGraphExecutable>, kStepMaxTokens + 1>, 2> graphs_{};
+  // Multi-segment CUDA graphs for hybrid VRAM/RAM MoE offload:
+  //   prefix_graphs_[T]: step_copy + embed + GPU-resident layers [0 .. hybrid_split_layer_)
+  //   offload_pre_graphs_[l][T]: static pre-MoE graph for each offloaded layer l (attn + GR + router + shared + xchg pack)
+  //   suffix_graphs_[greedy][T]: final_mixer + lm_head + sample/accept + folds + DFlash2/MTP
+  std::array<std::unique_ptr<DecodeGraphExecutable>, kStepMaxTokens + 1> prefix_graphs_{};
+  std::array<std::array<std::unique_ptr<DecodeGraphExecutable>, kStepMaxTokens + 1>, dims::kLayers>
+      offload_pre_graphs_{};
+  std::array<std::array<std::unique_ptr<DecodeGraphExecutable>, kStepMaxTokens + 1>, 2>
+      suffix_graphs_{};
 };
 
 }  // namespace qwengine::model

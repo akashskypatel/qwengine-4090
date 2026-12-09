@@ -121,7 +121,8 @@ void profile_step_breakdown(ModelRuntime& rt, int32_t T, int iters) {
                     dense_fp8(ws.E, pw.key, k::linear_store_bf16(ws.K));
                     dense_fp8(ws.E, pw.value, k::linear_store_bf16(ws.V));
                     const k::PleMixWeights mw{pw.norm_key.data, pw.norm_query.data, pw.norm_conv.data, pw.conv.data};
-                    k::ple_mix(ws.X, ws.K, ws.V, mw, st.ple_conv_state(), ws.c_record, T,
+                    __nv_bfloat16* c_rec = (io.pass == Pass::Prefill) ? ws.c_record_prefill : ws.c_record;
+                    k::ple_mix(ws.X, ws.K, ws.V, mw, st.ple_conv_state(), c_rec, T,
                                io.pass != Pass::Verify, ws.ple_ws, ws.ple_ws_bytes, s);
                 });
             }
@@ -204,13 +205,24 @@ void profile_step_breakdown(ModelRuntime& rt, int32_t T, int iters) {
                 dense_fp8(ws.shared_h, L.moe.shared_down,
                           k::linear_shared_scale(ws.y_shared, ws.router + dims::kExperts, dims::kRouterRows));
             });
-            us["13_moe_up_x40"] += timer.measure_us(s, [&] {
-                k::moe_up_decode(ws.mix, T, ws.moe_decode.idx, L.experts, ws.moe_decode.act, false, s);
-            });
-            us["14_moe_down_x40"] += timer.measure_us(s, [&] {
-                k::moe_down_combine_decode(ws.moe_decode.act, T, ws.moe_decode.idx, ws.moe_decode.wts,
-                                           L.experts, ws.y_shared, ws.inj, ws.X, false, s);
-            });
+            if (L.experts_on_gpu) {
+                us["13_moe_up_gpu"] += timer.measure_us(s, [&] {
+                    k::moe_up_decode(ws.mix, T, ws.moe_decode.idx, L.experts, ws.moe_decode.act, false, s);
+                });
+                us["14_moe_down_gpu"] += timer.measure_us(s, [&] {
+                    k::moe_down_combine_decode(ws.moe_decode.act, T, ws.moe_decode.idx, ws.moe_decode.wts,
+                                               L.experts, ws.y_shared, ws.inj, ws.X, false, s);
+                });
+            } else if (fwd.context().offload) {
+                const auto t_off0 = std::chrono::steady_clock::now();
+                fwd.context().offload->run_decode(l, ws.mix, T, ws.moe_decode.idx, ws.moe_decode.wts,
+                                                  ws.moe_decode.act, L.host_experts, ws.y_shared,
+                                                  ws.inj, ws.X, s);
+                CUDA_CHECK(cudaStreamSynchronize(s));
+                us["13b_moe_offload"] +=
+                    std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t_off0)
+                        .count();
+            }
         }
 
         us["15_final_mixer"] += timer.measure_us(s, [&] {
@@ -372,7 +384,29 @@ int main(int argc, char** argv) {
                 opt.loop_cd_omega = std::stof(argv[++i]);
             else if (a == "--pos" && i + 1 < argc) ctx_pos = std::stoi(argv[++i]);
             else if (a == "--iters" && i + 1 < argc) iters = std::stoi(argv[++i]);
-            else if (a == "--no-mtp") opt.mtp = false;
+            else if (a == "--ctx" && i + 1 < argc) opt.max_context = std::stoi(argv[++i]);
+            else if (a == "--kv" && i + 1 < argc) {
+                const std::string_view kv = argv[++i];
+                if (kv == "k8v8") opt.kv = k::QsaKvFormat::K8V8;
+                else if (kv == "k8v4") opt.kv = k::QsaKvFormat::K8V4;
+                else if (kv == "bf16") opt.kv = k::QsaKvFormat::BF16;
+                else throw std::invalid_argument("unknown --kv: " + std::string(kv));
+            } else if (a == "--gpu-moe-layers" && i + 1 < argc) {
+                const std::string_view v = argv[++i];
+                opt.gpu_moe_layers = (v == "auto") ? -1 : std::stoi(std::string(v));
+            } else if (a == "--expert-cache-mb" && i + 1 < argc) {
+                const std::string_view v = argv[++i];
+                opt.expert_cache_mb = (v == "auto") ? -1 : std::stoi(std::string(v));
+            } else if (a == "--moe-offload" && i + 1 < argc) {
+                const std::string_view v = argv[++i];
+                if (v == "auto") opt.moe_offload = MoeOffloadMode::Auto;
+                else if (v == "cache" || v == "pcie") opt.moe_offload = MoeOffloadMode::Cache;
+                else if (v == "cpu") opt.moe_offload = MoeOffloadMode::Cpu;
+                else if (v == "hybrid") opt.moe_offload = MoeOffloadMode::Hybrid;
+                else throw std::invalid_argument("unknown --moe-offload: " + std::string(v));
+            } else if (a == "--cpu-threads" && i + 1 < argc) {
+                opt.cpu_threads = std::stoi(argv[++i]);
+            } else if (a == "--no-mtp") opt.mtp = false;
             else throw std::invalid_argument("unknown arg: " + std::string(a));
         }
 

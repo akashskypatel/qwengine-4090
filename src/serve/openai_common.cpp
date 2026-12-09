@@ -93,4 +93,12 @@ std::string new_openai_chat_tool_call_id() { return chat_identifier("call_"); }
 
 std::string new_openai_request_id() { return responses_identifier("req"); }
 
+std::string new_openai_response_id() { return responses_identifier("resp"); }
+
+std::string new_openai_response_message_id() { return responses_identifier("msg"); }
+
+std::string new_openai_response_reasoning_id() { return responses_identifier("rs"); }
+
+std::string new_openai_response_function_call_id() { return responses_identifier("fc"); }
+
 } // namespace qwengine::serve

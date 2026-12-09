@@ -58,6 +58,19 @@ __device__ __forceinline__ void qsa_rope_sincos(std::int32_t position, int frequ
     sincosf(angle, sine, cosine);
 }
 
+// Qwen4 3D interleaved MRoPE (mrope_section = [11, 11, 10], rotary pairs f in 0..31):
+//   f % 3 == 0 (11 freqs: 0,3,6,...,30) -> T (axis 0)
+//   f % 3 == 1 (11 freqs: 1,4,7,...,31) -> H (axis 1)
+//   f % 3 == 2 (10 freqs: 2,5,8,...,29) -> W (axis 2)
+// When pos_t == pos_h == pos_w (text tokens), this is bit-identical to 1D qsa_rope_sincos.
+__device__ __forceinline__ void qsa_mrope_sincos(std::int32_t pos_t, std::int32_t pos_h,
+                                                 std::int32_t pos_w, int frequency, float* sine,
+                                                 float* cosine) {
+    const int axis = frequency % 3;
+    const std::int32_t pos = (axis == 0) ? pos_t : ((axis == 1) ? pos_h : pos_w);
+    qsa_rope_sincos(pos, frequency, sine, cosine);
+}
+
 // The rotation is pinned to one contraction so every kernel that rotates a pair agrees bit for bit:
 // products with the first-half value are fused, products with the second-half value rounded.
 __device__ __forceinline__ float2 rope_rotate_pair(float first, float second, float cosine,

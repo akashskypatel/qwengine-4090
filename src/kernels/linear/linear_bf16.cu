@@ -198,13 +198,14 @@ bool aligned(const void* p, std::uintptr_t a) {
 const cublasLtMatmulAlgo_t& choose_algo(CublasLtContext::Impl& ctx, cublasLtMatmulDesc_t op,
                                         cublasLtMatrixLayout_t a, cublasLtMatrixLayout_t b,
                                         cublasLtMatrixLayout_t d, int n, int k, int tokens,
-                                        int out_type) {
+                                        int out_type,
+                                        std::size_t max_ws = kCublasWorkspaceBytes) {
     const auto key = std::make_tuple(n, k, tokens, out_type);
     auto it        = ctx.algos.find(key);
-    if (it != ctx.algos.end()) return it->second;
+    if (it != ctx.algos.end() && max_ws >= kCublasWorkspaceBytes) return it->second;
     cublasLtMatmulPreference_t preference = nullptr;
     cublas_check(cublasLtMatmulPreferenceCreate(&preference), "preference create");
-    const std::uint64_t workspace = kCublasWorkspaceBytes;
+    const std::uint64_t workspace = max_ws;
     cublas_check(cublasLtMatmulPreferenceSetAttribute(preference,
                                                       CUBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES,
                                                       &workspace, sizeof(workspace)),
@@ -223,13 +224,18 @@ const cublasLtMatmulAlgo_t& choose_algo(CublasLtContext::Impl& ctx, cublasLtMatm
     cublasLtMatmulPreferenceDestroy(preference);
     cublas_check(st, "heuristic");
     if (found == 0) throw std::runtime_error("cuBLASLt: no algorithm for BF16 linear");
-    return ctx.algos.emplace(key, result.algo).first->second;
+    if (max_ws >= kCublasWorkspaceBytes) {
+        return ctx.algos.emplace(key, result.algo).first->second;
+    }
+    static thread_local cublasLtMatmulAlgo_t fallback_algo;
+    fallback_algo = result.algo;
+    return fallback_algo;
 }
 
 // D[T][n] (row-major, i.e. column-major n x T) = x[T][k] . W[n][k]^T.
 void cublas_gemm(CublasLtContext::Impl& ctx, const __nv_bfloat16* x, std::int32_t tokens,
                  const Bf16Weight& w, void* d, cudaDataType_t d_type, void* scratch,
-                 cudaStream_t stream) {
+                 cudaStream_t stream, std::size_t scratch_bytes = kCublasWorkspaceBytes) {
     cublasLtMatmulDesc_t op = nullptr;
     cublas_check(cublasLtMatmulDescCreate(&op, CUBLAS_COMPUTE_32F, CUDA_R_32F), "desc create");
     const cublasOperation_t trans_a = CUBLAS_OP_T;
@@ -245,12 +251,13 @@ void cublas_gemm(CublasLtContext::Impl& ctx, const __nv_bfloat16* x, std::int32_
         cublas_check(cublasLtMatrixLayoutCreate(&a, CUDA_R_16BF, w.k, w.n, w.k), "layout a");
         cublas_check(cublasLtMatrixLayoutCreate(&b, CUDA_R_16BF, w.k, tokens, w.k), "layout b");
         cublas_check(cublasLtMatrixLayoutCreate(&dl, d_type, w.n, tokens, w.n), "layout d");
+        const std::size_t use_ws = scratch ? std::min(scratch_bytes, kCublasWorkspaceBytes) : 0;
         const auto& algo =
-            choose_algo(ctx, op, a, b, dl, w.n, w.k, tokens, static_cast<int>(d_type));
+            choose_algo(ctx, op, a, b, dl, w.n, w.k, tokens, static_cast<int>(d_type), use_ws);
         const float alpha = 1.0F;
         const float beta  = 0.0F;
         cublas_check(cublasLtMatmul(ctx.handle, op, &alpha, w.data, a, x, b, &beta, d, dl, d, dl,
-                                    &algo, scratch, kCublasWorkspaceBytes, stream),
+                                    &algo, scratch, use_ws, stream),
                      "matmul");
     } catch (...) {
         if (a) cublasLtMatrixLayoutDestroy(a);
@@ -315,6 +322,20 @@ void linear_bf16(const __nv_bfloat16* x, std::int32_t tokens, const Bf16Weight& 
     auto* acc = reinterpret_cast<float*>(scratch + kCublasWorkspaceBytes);
     cublas_gemm(*cublas->impl(), x, tokens, weight, acc, CUDA_R_32F, scratch, stream);
     e.finish(acc, tokens, weight.n, epilogue, stream);
+}
+
+void linear_bf16_general(const __nv_bfloat16* x, std::int32_t tokens, const __nv_bfloat16* weight,
+                         std::int32_t n, std::int32_t k, __nv_bfloat16* out,
+                         CublasLtContext* cublas, void* workspace, std::size_t workspace_bytes,
+                         cudaStream_t stream) {
+    if (tokens <= 0 || n <= 0 || k <= 0) {
+        throw std::invalid_argument("linear_bf16_general: dimensions must be positive");
+    }
+    if (x == nullptr || weight == nullptr || out == nullptr || cublas == nullptr) {
+        throw std::invalid_argument("linear_bf16_general: null argument");
+    }
+    const Bf16Weight w{weight, n, k};
+    cublas_gemm(*cublas->impl(), x, tokens, w, out, CUDA_R_16BF, workspace, stream, workspace_bytes);
 }
 
 } // namespace qwengine::kernels

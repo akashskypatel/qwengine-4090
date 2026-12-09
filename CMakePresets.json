@@ -4,13 +4,23 @@
   "configurePresets": [
     {
       "name": "release",
-      "displayName": "Release binaries",
+      "displayName": "Release binaries (Ada sm_89 default)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CUDA_ARCHITECTURES": "89",
         "QWENGINE_BUILD_TESTS": "OFF",
         "QWENGINE_BUILD_BENCH": "ON"
+      }
+    },
+    {
+      "name": "blackwell",
+      "displayName": "Release binaries (Blackwell sm_120a)",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build-blackwell",
+      "cacheVariables": {
+        "CMAKE_CUDA_ARCHITECTURES": "120a"
       }
     },
     {

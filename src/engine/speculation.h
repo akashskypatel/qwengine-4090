@@ -118,7 +118,7 @@ class SpeculationController {
   static constexpr double kProbeBudget = 0.004;  // share of throughput probes may cost
 
   explicit SpeculationController(SpeculationMode mode, int max_mtp = kMaxMtpDrafts,
-                                 int max_lookup = kMaxLookupDrafts);
+                                 int max_lookup = kMaxLookupDrafts, bool hybrid_offload = false);
 
   // Chooses the source and draft count for the next round. `*_available` are the drafts the
   // sources can supply now; `lookup_token_prob` is PromptLookup's per-token probability
@@ -164,6 +164,7 @@ class SpeculationController {
   SpeculationMode mode_;
   int max_mtp_;
   int max_lookup_;
+  bool hybrid_offload_ = false;
   double base_ = kBaseSeconds;
   double token_share_ = kTokenShare;
   double cpu_delay_ = kCpuDelay;

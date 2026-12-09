@@ -1,6 +1,7 @@
 // Modified for qwengine from cinference:src/serve/translate.cpp @ 383e5db. See NOTICE.
 // qwengine changes: text-only message lowering, no cache markers/media/continuation.
 #include "serve/translate.h"
+#include "serve/media_loader.h"
 #include "serve/request_json.h"
 
 #include <nlohmann/json.hpp>
@@ -181,8 +182,52 @@ qwengine::PromptInput to_prompt_input(const GenerationRequest& request,
             message.tool_calls.push_back(qwengine::ToolCall{call.id, call.name, call.arguments_json});
         }
 
-        // Text parts concatenate in order (OpenAI content arrays carry no separators).
-        for (const ContentPart& part : turn.content) message.content += part.text;
+        bool has_media = false;
+        for (const ContentPart& part : turn.content) {
+            if (part.kind != ContentPartKind::Text) {
+                has_media = true;
+                break;
+            }
+        }
+        if (!has_media) {
+            // Text parts concatenate in order (OpenAI content arrays carry no separators).
+            for (const ContentPart& part : turn.content) message.content += part.text;
+        } else {
+            message.parts.reserve(turn.content.size());
+            for (const ContentPart& part : turn.content) {
+                if (part.kind == ContentPartKind::Text) {
+                    if (!part.text.empty()) {
+                        message.parts.push_back(
+                            qwengine::ChatPart{.kind = qwengine::ChatPartKind::Text,
+                                               .text = part.text});
+                    }
+                } else if (part.kind == ContentPartKind::ImageUrl) {
+                    LoadedMedia loaded      = load_image_media(part.media_url);
+                    const std::size_t m_idx = input.media.size();
+                    input.media.push_back(std::move(loaded.item));
+                    message.parts.push_back(
+                        qwengine::ChatPart{.kind        = qwengine::ChatPartKind::Image,
+                                           .media_index = m_idx});
+                } else if (part.kind == ContentPartKind::VideoUrl ||
+                           part.kind == ContentPartKind::VideoFrames) {
+                    LoadedMedia loaded =
+                        (part.kind == ContentPartKind::VideoFrames)
+                            ? load_video_frames_media(part.frame_urls, part.video_fps.value_or(2.0))
+                            : load_video_media(part.media_url, part.video_fps);
+                    const std::size_t m_idx = input.media.size();
+                    input.media.push_back(std::move(loaded.item));
+                    message.parts.push_back(
+                        qwengine::ChatPart{.kind        = qwengine::ChatPartKind::Video,
+                                           .media_index = m_idx});
+                    if (!loaded.audio_transcript.empty()) {
+                        message.parts.push_back(qwengine::ChatPart{
+                            .kind = qwengine::ChatPartKind::Text,
+                            .text = "\n[Video Audio Transcript]\n" + loaded.audio_transcript +
+                                    "\n"});
+                    }
+                }
+            }
+        }
         input.messages.push_back(std::move(message));
     }
 
@@ -205,8 +250,25 @@ qwengine::RequestOptions to_request_options(const GenerationRequest& request,
     options.execution.requested_output_tokens = static_cast<std::uint32_t>(request.max_tokens);
     options.execution.allow_prefix_reuse      = true;
     if (semantics.enable_thinking != false) {
-        options.execution.thinking.budget =
+        std::optional<std::uint32_t> budget =
             request.thinking_budget ? request.thinking_budget : server.default_thinking_budget;
+        constexpr std::uint32_t kControlHeadroom = 64U;
+        const auto max_out                       = static_cast<std::uint32_t>(request.max_tokens);
+        if (budget) {
+            // Reserve real answer headroom below max_tokens so thinking can never swallow 100%
+            // of max_tokens and terminate inside <think> with content="" and finish_reason="length".
+            const std::uint32_t reserve =
+                max_out > 2U * kControlHeadroom
+                    ? std::clamp<std::uint32_t>(max_out / 3U, kControlHeadroom, 2048U)
+                    : kControlHeadroom;
+            if (max_out > reserve) {
+                const std::uint32_t max_thinking = max_out - reserve;
+                if (*budget > max_thinking) { budget = max_thinking; }
+            } else {
+                budget.reset();
+            }
+        }
+        options.execution.thinking.budget = budget;
     }
     options.execution.sampling             = resolve_sampling_overrides(request.sampling, server);
     options.output.raw                     = false;

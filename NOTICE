@@ -28,6 +28,14 @@ attention layers, 256 GPU-resident NVFP4 routed experts per layer, FP8-E4M3
 RAM/mmap-backed PLE n-gram table, FP8-row dense weights, and MTP + prompt-lookup
 speculative decoding) loaded directly from Hugging Face safetensors directories.
 
+Modifications by qwengine-ada (https://github.com/kursadrrr/qwengine-ada, forked from
+https://github.com/satellitedown/qwengine): ported CUDA kernels, NVFP4 E2M1/E4M3 codecs,
+FP8 MMA dispatch, PDL guards, and single-CTA GR norm-down to NVIDIA Ada Lovelace (sm_89,
+e.g. RTX 4070 Ti Super 16 GB VRAM) while preserving sm_120a Blackwell support; added
+auto-budgeted VRAM/RAM hybrid MoE offload with a unified dynamic GPU hot-expert LRU cache,
+double-buffered async PCIe 4.0 prefill DMA staging, and a multi-threaded AVX-512F+BW+BF16
+CPU NVFP4 MoE engine (optimized for AMD Zen 4 / Ryzen 9 7950X3D).
+
 Vendored dependencies retain their original copyright and license notices:
 - cpp-httplib: third_party/cpp-httplib/LICENSE
   Copyright (c) 2017 yhirose; MIT License.

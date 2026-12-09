@@ -91,15 +91,18 @@ struct PleWeights {
 
 struct LayerWeights {
     bool qsa = false;
+    bool experts_on_gpu = true;
     GrWeights attn_gr;
     GrWeights mlp_gr;
     GdnWeights gdn;
     QsaWeights attn;
     MoeWeights moe;
-    kernels::Nvfp4Experts experts;
+    kernels::Nvfp4Experts experts;       // Device pointers (or UVA mapped host pointers when offloaded)
+    kernels::Nvfp4Experts host_experts;  // Host RAM pointers when !experts_on_gpu
 };
 
 struct MtpWeights {
+    bool experts_on_gpu = true;
     Fp8Weight fc_embedding;          // [2048, 2048]
     Fp8Weight fc_hidden;             // [2048, 2048]
     F32Weight pre_fc_norm_embedding; // [2048]
@@ -110,6 +113,7 @@ struct MtpWeights {
     MoeWeights moe;
     MixerWeights mixer;
     kernels::Nvfp4Experts experts;
+    kernels::Nvfp4Experts host_experts;
 };
 
 struct EmbeddingTable {
@@ -119,9 +123,16 @@ struct EmbeddingTable {
 };
 
 struct WeightsOptions {
-    bool dense_bf16       = false;
-    bool load_mtp_experts = true;
-    int read_threads      = 8;
+    bool dense_bf16                  = false;
+    bool load_mtp_experts            = true;
+    int read_threads                 = 8;
+    // Hybrid VRAM/RAM expert placement (for <= 16 GiB GPUs such as RTX 4070 Ti Super):
+    //   gpu_moe_layers     : -1 = auto-fit available VRAM after reserve_vram_bytes, 0..40 = explicit
+    //   reserve_vram_bytes : VRAM to leave free for KV state, workspace, expert cache, and headroom
+    //   offload_mtp_experts: place MTP experts in host RAM when VRAM is extremely tight
+    int gpu_moe_layers               = -1;
+    std::uint64_t reserve_vram_bytes = 0;
+    bool offload_mtp_experts         = false;
 };
 
 struct WeightsLoadStats {
@@ -130,7 +141,10 @@ struct WeightsLoadStats {
     std::uint64_t h2d_bytes      = 0;
     std::uint64_t dense_vram     = 0;
     std::uint64_t experts_vram   = 0;
+    std::uint64_t experts_host   = 0;
     std::uint64_t mtp_vram       = 0;
+    int gpu_moe_layers           = 0;
+    int host_moe_layers          = 0;
 };
 
 class ModelWeights {
@@ -149,7 +163,15 @@ public:
     [[nodiscard]] const MtpWeights& mtp() const noexcept { return mtp_; }
     [[nodiscard]] const EmbeddingTable& embedding() const noexcept { return embedding_; }
     [[nodiscard]] bool has_bf16() const noexcept { return bf16_.bytes != 0; }
-    [[nodiscard]] bool has_mtp() const noexcept { return mtp_.experts.w13 != nullptr; }
+    [[nodiscard]] bool has_mtp() const noexcept {
+        return mtp_.experts.w13 != nullptr || mtp_.host_experts.w13 != nullptr;
+    }
+    [[nodiscard]] bool mtp_experts_on_gpu() const noexcept { return mtp_.experts_on_gpu; }
+    [[nodiscard]] int gpu_moe_layers() const noexcept { return stats_.gpu_moe_layers; }
+    [[nodiscard]] int host_moe_layers() const noexcept { return stats_.host_moe_layers; }
+    [[nodiscard]] bool has_offloaded_experts() const noexcept {
+        return stats_.host_moe_layers > 0 || (has_mtp() && !mtp_.experts_on_gpu);
+    }
 
     void build_draft_head(const std::vector<std::int32_t>& vocab, cudaStream_t stream);
     void update_fp8_weight(const Fp8Weight& target, const __nv_bfloat16* d_bf16, cudaStream_t stream);
@@ -161,16 +183,20 @@ public:
         return dense_.bytes + bf16_.bytes + draft_.bytes;
     }
     [[nodiscard]] std::uint64_t experts_vram_bytes() const noexcept { return experts_.bytes; }
+    [[nodiscard]] std::uint64_t experts_host_bytes() const noexcept { return experts_host_.size(); }
     [[nodiscard]] std::uint64_t vram_bytes() const noexcept {
         return dense_.bytes + bf16_.bytes + experts_.bytes + draft_.bytes + embed_dev_.bytes;
     }
-    [[nodiscard]] std::uint64_t host_bytes() const noexcept { return embed_.size(); }
+    [[nodiscard]] std::uint64_t host_bytes() const noexcept {
+        return embed_.size() + experts_host_.size();
+    }
     [[nodiscard]] const WeightsLoadStats& stats() const noexcept { return stats_; }
 
 private:
     DeviceBuffer dense_;
     DeviceBuffer bf16_;
-    DeviceBuffer experts_;  // 40 main layers (+ optional MTP layer) NVFP4 experts
+    DeviceBuffer experts_;      // GPU-resident main layers (+ optional GPU MTP layer) NVFP4 experts
+    HostRegion experts_host_;   // Pinned 2 MiB hugepage host RAM overflow NVFP4 experts
     DeviceBuffer embed_dev_;
     HostRegion embed_;
     std::array<LayerWeights, dims::kLayers> layers_{};

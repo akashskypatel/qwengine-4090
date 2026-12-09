@@ -43,9 +43,20 @@ struct RequestLimits {
     int default_max_tokens = 8192;
 };
 
+enum class ContentPartKind : std::uint8_t {
+    Text,
+    ImageUrl,
+    VideoUrl,
+    VideoFrames,
+};
+
 struct ContentPart {
+    ContentPartKind kind = ContentPartKind::Text;
     std::string text;
-    std::string type_raw; // original wire "type" string for diagnostics
+    std::string media_url;               // data: URI, file://, /path, or http(s)://
+    std::vector<std::string> frame_urls; // for ContentPartKind::VideoFrames
+    std::optional<double> video_fps;     // optional fps override for video parts
+    std::string type_raw;                // original wire "type" string for diagnostics
 };
 
 struct ToolDefinition {

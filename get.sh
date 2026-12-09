@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # One-line install:
-#   curl -fsSL https://raw.githubusercontent.com/satellitedown/qwengine/main/get.sh | bash
-# Clones qwengine to ~/qwengine (or $QWENGINE_DIR) and opens its interactive menu:
+#   curl -fsSL https://raw.githubusercontent.com/kursadrrr/qwengine-ada/main/get.sh | bash
+# Clones qwengine-ada to ~/qwengine-ada (or $QWENGINE_DIR) and opens its interactive menu:
 # choose 1 to install, then 3 to start the server (or 5 to install ~/.local/bin/qwengine).
 # Everything happens inside main, which runs only once this whole file has been downloaded.
 set -euo pipefail
 
 main() {
-  local repo=https://github.com/satellitedown/qwengine.git
-  local dir="${QWENGINE_DIR:-$HOME/qwengine}"
+  local repo=https://github.com/kursadrrr/qwengine-ada.git
+  local dir="${QWENGINE_DIR:-$HOME/qwengine-ada}"
 
   if [[ "$(uname -s)" != Linux || "$(uname -m)" != x86_64 ]]; then
-    echo "This installer needs Linux x86_64 with an NVIDIA RTX 5090 (sm_120a)." >&2
+    echo "This installer needs Linux x86_64 with an NVIDIA Ada Lovelace (sm_89, >= 16 GB) or Blackwell (sm_120a, >= 32 GB) GPU." >&2
     exit 1
   fi
   if ! command -v git >/dev/null; then
@@ -20,13 +20,13 @@ main() {
   fi
 
   if [[ -e "$dir" ]]; then
-    if [[ "$(git -C "$dir" remote get-url origin 2>/dev/null)" != *satellitedown/qwengine* ]]; then
-      echo "$dir exists and is not qwengine. Choose another folder: curl ... | QWENGINE_DIR=/path/to/folder bash" >&2
+    if [[ "$(git -C "$dir" remote get-url origin 2>/dev/null)" != *qwengine* ]]; then
+      echo "$dir exists and is not qwengine-ada. Choose another folder: curl ... | QWENGINE_DIR=/path/to/folder bash" >&2
       exit 1
     fi
     echo "Using the checkout already in $dir (menu option 4 updates it)."
   else
-    echo "Cloning qwengine to $dir ..."
+    echo "Cloning qwengine-ada to $dir ..."
     git clone --quiet "$repo" "$dir"
   fi
 

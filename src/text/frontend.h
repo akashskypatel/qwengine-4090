@@ -32,6 +32,13 @@ struct FrontendOptions {
 
 // Fully prepared prompt text (engine-independent).
 struct PreparedText {
+    struct MediaTokenSpan {
+        std::int32_t start_token   = 0;
+        std::int32_t end_token     = 0;
+        std::size_t media_index    = 0;
+        std::uint64_t content_hash = 0;
+    };
+
     std::string rendered; // empty for prepare_tokens()
     std::vector<TokenId> token_ids;
     bool starts_in_reasoning = false;
@@ -39,6 +46,17 @@ struct PreparedText {
     std::shared_ptr<const ToolCallOutputContract> tool_call_output;
     bool allow_prefix_reuse = true;
     PromptPreparationStats stats;
+
+    // Multimodal side-channel (empty for text-only prompts):
+    std::vector<MediaItem> media;
+    std::vector<MediaTokenSpan> media_spans;
+    // Sorted absolute token positions of every <|image_pad|> / <|video_pad|> token.
+    std::vector<std::int32_t> vision_token_positions;
+    // Full-prompt 3D interleaved MRoPE coordinates (length == token_ids.size() when media non-empty).
+    std::vector<std::int32_t> mrope_t;
+    std::vector<std::int32_t> mrope_h;
+    std::vector<std::int32_t> mrope_w;
+    std::int32_t rope_delta = 0;
 };
 
 class Frontend {

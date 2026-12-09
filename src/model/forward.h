@@ -9,6 +9,7 @@
 #include "kernels/moe/moe.h"
 #include "kernels/ple/ple.h"
 #include "model/dflash_weights.h"
+#include "model/expert_offload.h"
 #include "model/loop_weights.h"
 #include "model/state.h"
 #include "model/weights.h"
@@ -43,7 +44,7 @@ enum class Pass : uint8_t { Prefill, Decode, Verify };
 struct StepIo {
     int32_t T                      = 0;
     const int32_t* tokens          = nullptr;  // device [T]
-    const int32_t* positions       = nullptr;  // device [T], consecutive
+    const int32_t* positions       = nullptr;  // device [T], consecutive physical KV slots
     Pass pass                      = Pass::Prefill;
     // Prefill only: host copy of positions[T-1] (sizes the indexer score grid).
     int32_t last_position          = 0;
@@ -51,6 +52,16 @@ struct StepIo {
     const int32_t* ple_history_dev = nullptr;
     int32_t ple_prev1              = dims::kEosToken;
     int32_t ple_prev2              = dims::kEosToken;
+    // Optional 3D interleaved MRoPE & multimodal visual embedding injection:
+    //   mrope_positions : device [3][T] (T, H, W rows) during multimodal prefill (null => 1D + rope_delta)
+    //   rope_delta_dev  : device [1] scalar added to 1D RoPE position during post-vision decode/prefill
+    //   vision_embeds   : device BF16 [vision_count][2048] injected into ws.X during embed()
+    //   vision_indices  : device I32  [vision_count] in-chunk token indices [0, T)
+    const int32_t* mrope_positions     = nullptr;
+    const int32_t* rope_delta_dev      = nullptr;
+    const __nv_bfloat16* vision_embeds = nullptr;
+    const int32_t* vision_indices      = nullptr;
+    int32_t vision_count               = 0;
 };
 
 struct ForwardContext {
@@ -71,6 +82,7 @@ struct ForwardContext {
     const RuntimeAblation* ablation      = nullptr;
     const DFlashWeights* dflash          = nullptr;
     const LoopWeights* loop              = nullptr;
+    ExpertOffloadManager* offload        = nullptr;
 };
 
 class Forward {
@@ -97,6 +109,11 @@ public:
     void embed(const StepIo& io, cudaStream_t s);
     void layer(int32_t l, const StepIo& io, cudaStream_t s, int32_t loop_pass = 0,
                bool capture_dflash = true);
+    // Split offloaded decode/verify layer into a 100% static graph-capturable pre-MoE prefix
+    // (attn + mlp_gr + router + shared_expert + moe_route_decode + zero-copy xchg pack) and the
+    // host-coordinated hybrid GPU/CPU MoE post-step.
+    void layer_offload_pre(int32_t l, const StepIo& io, cudaStream_t s, bool capture_dflash = true);
+    void layer_offload_post(int32_t l, const StepIo& io, cudaStream_t s);
     // Runs all 40 decoder layers, looping [core_start, core_end) with cross-pass bridges when
     // ctx_.loop is loaded (and executing the exact linear 0..39 loop with zero overhead when off).
     void all_layers(const StepIo& io, cudaStream_t s,

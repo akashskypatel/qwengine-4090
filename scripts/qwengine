@@ -44,7 +44,11 @@ Settings: environment variables, or shell assignments in $CONFIG (the environmen
   QWENGINE_LOOP_CD_OMEGA  optional LoopCD-Hidden extrapolation weight (e.g. 0.15)
   HOST, PORT              bind address (default 127.0.0.1, 8004)
   QWENGINE_CTX            context length in tokens (default 262144)
-  QWENGINE_PREFILL_CHUNK  prefill chunk tokens (default 4096)
+  QWENGINE_PREFILL_CHUNK  prefill chunk tokens (default 4096; 2048 recommended on 16 GiB GPUs)
+  QWENGINE_GPU_MOE_LAYERS GPU-resident MoE layers [0..40] or auto (default auto VRAM budget)
+  QWENGINE_EXPERT_CACHE_MB VRAM expert cache / prefill staging MiB or auto (default auto)
+  QWENGINE_MOE_OFFLOAD    offload backend for RAM MoE layers: auto|hybrid|cpu|cache
+  QWENGINE_CPU_THREADS    CPU AVX-512 MoE worker threads (0 = auto physical cores)
   QWENGINE_EXTRA_ARGS     extra server flags, split on whitespace (e.g. "--kv k8v4")
   QWENGINE_START_TIMEOUT  seconds start waits for /health (default 180)
 Relative paths are relative to \$ROOT ($ROOT).
@@ -78,7 +82,7 @@ case "${1:-help}" in
 esac
 
 # ---- settings: config file, then the environment on top ----------------------------------------------
-VARS=(QWENGINE_MODEL_DIR QWENGINE_DFLASH_DIR QWENGINE_LOOP_DIR QWENGINE_LOOP_DEPTH QWENGINE_LOOP_CD_OMEGA HOST PORT QWENGINE_CTX QWENGINE_PREFILL_CHUNK QWENGINE_EXTRA_ARGS QWENGINE_START_TIMEOUT)
+VARS=(QWENGINE_MODEL_DIR QWENGINE_DFLASH_DIR QWENGINE_LOOP_DIR QWENGINE_LOOP_DEPTH QWENGINE_LOOP_CD_OMEGA QWENGINE_GPU_MOE_LAYERS QWENGINE_EXPERT_CACHE_MB QWENGINE_MOE_OFFLOAD QWENGINE_CPU_THREADS HOST PORT QWENGINE_CTX QWENGINE_PREFILL_CHUNK QWENGINE_EXTRA_ARGS QWENGINE_START_TIMEOUT)
 declare -A explicit=()
 for name in "${VARS[@]}"; do
   if [[ -v $name ]]; then explicit[$name]="${!name}"; fi

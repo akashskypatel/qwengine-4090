@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -47,6 +48,33 @@ enum class SpeculativeBackend : std::uint8_t {
     Lookup,
     Auto,
 };
+
+// Execution strategy for host-offloaded MoE layers on GPUs with < 24 GiB VRAM (e.g. 16 GiB
+// RTX 4070 Ti Super). Ignored when all 40 MoE layers fit in VRAM.
+//   Auto   : Hybrid on AVX-512 BF16 hosts (e.g. Ryzen 9 7950X3D), Cache otherwise
+//   Cache  : Dynamic GPU LRU expert cache + async PCIe 4.0 DMA staging (bit-exact GPU math)
+//   Cpu    : AVX-512 BF16 multi-threaded CPU GEMV directly from pinned DDR5 RAM (zero PCIe weight traffic)
+//   Hybrid : Dynamic GPU hot-expert LRU cache (2-hit admission) + parallel CPU AVX-512 GEMV for cold misses
+enum class MoeOffloadMode : std::uint8_t {
+    Auto,
+    Cache,
+    Cpu,
+    Hybrid,
+};
+
+[[nodiscard]] constexpr std::string_view moe_offload_mode_name(MoeOffloadMode mode) noexcept {
+    switch (mode) {
+    case MoeOffloadMode::Auto:
+        return "auto";
+    case MoeOffloadMode::Cache:
+        return "cache";
+    case MoeOffloadMode::Cpu:
+        return "cpu";
+    case MoeOffloadMode::Hybrid:
+        return "hybrid";
+    }
+    return {};
+}
 
 [[nodiscard]] constexpr std::string_view speculative_backend_name(SpeculativeBackend b) noexcept {
     switch (b) {
@@ -93,6 +121,15 @@ struct EngineOptions {
     SpeculativeOptions speculative;
     bool use_cuda_graph      = true;
     int read_threads         = 8;  // parallel safetensors loader threads
+    // Hybrid VRAM/RAM MoE offload controls (for 16 GiB GPUs such as RTX 4070 Ti Super):
+    //   gpu_moe_layers  : -1 = auto-fit available VRAM, 0..40 = explicit GPU-resident layers
+    //   expert_cache_mb : -1 = auto (~900 MiB in cache/hybrid, ~436 MiB in cpu), 0 = disable cache
+    //   moe_offload     : auto|cache|cpu|hybrid
+    //   cpu_threads     : 0 = auto physical cores (e.g. 16 on 7950X3D)
+    std::int32_t gpu_moe_layers  = -1;
+    std::int32_t expert_cache_mb = -1;
+    MoeOffloadMode moe_offload   = MoeOffloadMode::Auto;
+    std::int32_t cpu_threads     = 0;
     // Validation mode: BF16 copies of every FP8-row dense matrix.
     bool dense_bf16          = false;
     std::uint32_t snapshots  = 6;
@@ -262,9 +299,42 @@ enum class ChatRole : std::uint8_t {
     Tool,
 };
 
+enum class MediaKind : std::uint8_t {
+    Image,
+    Video,
+};
+
+struct MediaItem {
+    MediaKind kind = MediaKind::Image;
+    // Preprocessed patch tensor in Qwen4 merge-block layout:
+    // BF16 raw uint16 bits of shape [grid_t * grid_h * grid_w, 1536].
+    std::shared_ptr<const std::vector<std::uint16_t>> patches_bf16;
+    std::int32_t grid_t = 0;
+    std::int32_t grid_h = 0;
+    std::int32_t grid_w = 0;
+    // Midpoint timestamps (seconds) for each temporal slice (size == grid_t for Video).
+    std::vector<float> frame_timestamps;
+    // Content fingerprint used to keep KV prefix reuse strictly sound across multimodal turns.
+    std::uint64_t content_hash = 0;
+};
+
+enum class ChatPartKind : std::uint8_t {
+    Text,
+    Image,
+    Video,
+};
+
+struct ChatPart {
+    ChatPartKind kind       = ChatPartKind::Text;
+    std::string text;
+    std::size_t media_index = 0;
+};
+
 struct ChatMessage {
     ChatRole role = ChatRole::User;
     std::string content;
+    // Optional ordered multimodal parts; when non-empty, supersedes `content` during rendering.
+    std::vector<ChatPart> parts;
     std::string reasoning_content;
     std::vector<ToolCall> tool_calls;
     std::string tool_call_id;
@@ -328,6 +398,7 @@ struct PromptOptions {
 struct PromptInput {
     std::vector<ChatMessage> messages;
     PromptOptions options;
+    std::vector<MediaItem> media;
 };
 
 enum class RequestErrorKind : std::uint8_t {

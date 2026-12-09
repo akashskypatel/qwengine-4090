@@ -49,13 +49,104 @@ ModelRuntime::ModelRuntime(const RuntimeOptions& options) : options_(options) {
     const bool has_dflash = !options_.dflash_dir.empty();
     if (has_dflash) options_.mtp = false;
 
+    // Optional environment overrides for hybrid VRAM/RAM MoE offload.
+    if (options_.gpu_moe_layers < 0) {
+        if (const char* env = std::getenv("QWENGINE_GPU_MOE_LAYERS")) {
+            if (std::strcmp(env, "auto") != 0 && *env != '\0') {
+                options_.gpu_moe_layers = std::atoi(env);
+            }
+        }
+    }
+    if (options_.expert_cache_mb < 0) {
+        if (const char* env = std::getenv("QWENGINE_EXPERT_CACHE_MB")) {
+            if (std::strcmp(env, "auto") != 0 && *env != '\0') {
+                options_.expert_cache_mb = std::atoi(env);
+            }
+        }
+    }
+    if (options_.moe_offload == MoeOffloadMode::Auto) {
+        if (const char* env = std::getenv("QWENGINE_MOE_OFFLOAD")) {
+            if (std::strcmp(env, "cache") == 0) options_.moe_offload = MoeOffloadMode::Cache;
+            else if (std::strcmp(env, "cpu") == 0) options_.moe_offload = MoeOffloadMode::Cpu;
+            else if (std::strcmp(env, "hybrid") == 0) options_.moe_offload = MoeOffloadMode::Hybrid;
+        }
+    }
+    if (options_.cpu_threads <= 0) {
+        if (const char* env = std::getenv("QWENGINE_CPU_THREADS")) {
+            const int n = std::atoi(env);
+            if (n > 0) options_.cpu_threads = n;
+        }
+    }
+
+    // Pre-calculate exact VRAM requirements of state + workspace + draft head + expert offload pool
+    // so ModelWeights::load can auto-fit the maximum number of GPU-resident MoE layers cleanly.
+    StateOptions pre_sopt;
+    pre_sopt.max_context = options_.max_context;
+    pre_sopt.kv_format   = options_.kv;
+    pre_sopt.has_mtp     = options_.mtp;
+    pre_sopt.has_dflash  = has_dflash;
+    pre_sopt.loop_passes = (!options_.loop_dir.empty() && options_.loop_depth > 1)
+                               ? options_.loop_depth
+                               : 1;
+    const std::size_t pre_state_bytes = ModelState::device_bytes(pre_sopt);
+    const int32_t pre_cap =
+        ((options_.max_context + kernels::kQsaKvPageTokens - 1) / kernels::kQsaKvPageTokens) *
+        kernels::kQsaKvPageTokens;
+    WorkspaceOptions pre_wsopt;
+    pre_wsopt.max_tokens = options_.prefill_chunk;
+    pre_wsopt.logit_rows = options_.logit_rows;
+    pre_wsopt.max_blocks = (pre_cap + 3) / 4;
+    pre_wsopt.dense_bf16 = options_.dense_bf16;
+    pre_wsopt.has_mtp    = options_.mtp || options_.reserve_ablation_ws;
+    pre_wsopt.has_dflash = has_dflash;
+    pre_wsopt.has_loop   = !options_.loop_dir.empty() && options_.loop_depth != 1;
+    const std::size_t pre_ws_bytes = WorkspaceBuffer::device_bytes(pre_wsopt);
+
+    const std::uint64_t draft_est  = (options_.mtp || (has_dflash && options_.dflash_use_draft_head))
+                                         ? (68ull << 20)
+                                         : 0ull;
+    const std::uint64_t dflash_est = has_dflash ? (512ull << 20) : 0ull;
+    // Account for cuBLASLt handle, StepRunner, segmented CUDA graphs, and driver headroom
+    // (matches kAutoHeadroom=448 MiB + ~32 MiB cuBLASLt so we pack the maximum integer GPU MoE
+    // layers while still guaranteeing >= 900 MiB double-buffered offload pool).
+    const std::uint64_t safety_est = 480ull << 20;
+    const std::uint64_t dense_est  = options_.dense_bf16 ? (6900ull << 20) : (2400ull << 20);
+    const std::uint64_t full_exp   = (std::uint64_t(dims::kLayers) + (options_.mtp ? 1u : 0u)) *
+                                     ExpertLayerLayout::kTotal;
+
+    std::size_t free_vram_start = 0, total_vram_start = 0;
+    CUDA_CHECK(cudaMemGetInfo(&free_vram_start, &total_vram_start));
+    const std::uint64_t full_gpu_needed =
+        dense_est + full_exp + pre_state_bytes + pre_ws_bytes + draft_est + dflash_est + safety_est;
+    const bool expect_offload =
+        (options_.gpu_moe_layers >= 0 && options_.gpu_moe_layers < dims::kLayers) ||
+        (options_.gpu_moe_layers < 0 && std::uint64_t(free_vram_start) < full_gpu_needed);
+
+    const MoeOffloadMode resolved_offload = ExpertOffloadManager::resolve_mode(options_.moe_offload);
+    std::uint64_t desired_pool_bytes = 0;
+    if (expect_offload) {
+        if (options_.expert_cache_mb >= 0) {
+            desired_pool_bytes = std::uint64_t(options_.expert_cache_mb) << 20;
+        } else if (resolved_offload == MoeOffloadMode::Cpu) {
+            // Single-buffered 432 MiB prefill staging so Cpu mode keeps +1 extra GPU MoE layer.
+            desired_pool_bytes = 440ull << 20;
+        } else {
+            // 900 MiB = ~532 hot expert cache slots AND 2x432 MiB double-buffered prefill DMA!
+            desired_pool_bytes = 900ull << 20;
+        }
+    }
+
     try {
         SafetensorsModel sf(options_.model_dir);
         WeightsOptions wopt;
-        wopt.dense_bf16       = options_.dense_bf16;
-        wopt.load_mtp_experts = options_.mtp;
-        wopt.read_threads     = options_.read_threads;
-        weights_              = ModelWeights::load(sf, stream_, wopt);
+        wopt.dense_bf16         = options_.dense_bf16;
+        wopt.load_mtp_experts   = options_.mtp;
+        wopt.read_threads       = options_.read_threads;
+        wopt.gpu_moe_layers     = options_.gpu_moe_layers;
+        wopt.reserve_vram_bytes =
+            pre_state_bytes + pre_ws_bytes + draft_est + dflash_est + desired_pool_bytes + safety_est;
+        weights_                = ModelWeights::load(sf, stream_, wopt);
+        vision_weights_         = VisionWeights::load(sf, options_.read_threads);
 
         if (has_dflash) {
             dflash_weights_ =
@@ -137,6 +228,7 @@ ModelRuntime::ModelRuntime(const RuntimeOptions& options) : options_(options) {
         wsopt.logit_rows = options_.logit_rows;
         wsopt.max_blocks = (state_->capacity() + 3) / 4;
         wsopt.dense_bf16 = options_.dense_bf16;
+        wsopt.has_mtp    = options_.mtp || options_.reserve_ablation_ws;
         wsopt.has_dflash = has_dflash;
         wsopt.has_loop   = loop_weights_.loaded();
         wsopt.loop_rank  = std::max(loop_weights_.config().entry_rank,
@@ -144,6 +236,38 @@ ModelRuntime::ModelRuntime(const RuntimeOptions& options) : options_(options) {
         workspace_       = std::make_unique<WorkspaceBuffer>(wsopt);
 
         cublas_ = std::make_unique<kernels::CublasLtContext>();
+        if (vision_weights_.loaded()) {
+            vision_runner_ =
+                std::make_unique<VisionRunner>(vision_weights_, *cublas_, stream_, aux_stream_);
+        }
+
+        if (weights_.has_offloaded_experts()) {
+            std::size_t free_after_ws = 0, total_after_ws = 0;
+            CUDA_CHECK(cudaMemGetInfo(&free_after_ws, &total_after_ws));
+            const std::uint64_t kMinHeadroom  = 256ull << 20;
+            const std::uint64_t kAutoHeadroom = 448ull << 20;
+            std::uint64_t pool_bytes          = desired_pool_bytes;
+            if (pool_bytes == 0 && options_.expert_cache_mb < 0) {
+                pool_bytes = (resolved_offload == MoeOffloadMode::Cpu) ? (440ull << 20)
+                                                                       : (900ull << 20);
+            }
+            if (options_.expert_cache_mb < 0 && resolved_offload != MoeOffloadMode::Cpu &&
+                free_after_ws > kAutoHeadroom) {
+                // Auto-expand the GPU hot-expert LRU cache into all remaining free VRAM (after
+                // packing the maximum integer number of full 432 MiB GPU MoE layers).
+                pool_bytes = std::max<std::uint64_t>(pool_bytes, free_after_ws - kAutoHeadroom);
+            }
+            if (free_after_ws > kMinHeadroom) {
+                pool_bytes = std::min<std::uint64_t>(pool_bytes, free_after_ws - kMinHeadroom);
+            } else {
+                pool_bytes = 0;
+            }
+            ExpertOffloadOptions eopt;
+            eopt.mode        = options_.moe_offload;
+            eopt.pool_bytes  = pool_bytes;
+            eopt.cpu_threads = options_.cpu_threads;
+            expert_offload_  = std::make_unique<ExpertOffloadManager>(eopt);
+        }
 
         // Keep the 19.07 GiB PLE table directly in VRAM on 48-96+ GB GPUs (zero page faults,
         // zero host gather, zero PCIe traffic). On 32 GB GPUs, stay on mmap + parallel gather +
@@ -207,8 +331,9 @@ ModelRuntime::ModelRuntime(const RuntimeOptions& options) : options_(options) {
             ple_buf_ = MappedHostBuffer(ple_bytes);
             ple_store_->start_background_prewarm();
         }
+        // tokens(T+1) + positions(T) + mrope(3*T) + vis_indices(T) + rope_delta(1) + padding
         input_staging_ = std::make_unique<PinnedHostBuffer>(
-            sizeof(int32_t) * (2 * std::size_t(options_.prefill_chunk) + 64));
+            sizeof(int32_t) * (6 * std::size_t(options_.prefill_chunk) + 128));
     } catch (const std::exception& e) {
         const std::string what = e.what();
         if (what.find("out of memory") != std::string::npos ||
@@ -233,6 +358,7 @@ ModelRuntime::ModelRuntime(const RuntimeOptions& options) : options_(options) {
     ctx.aux_stream       = aux_stream_;
     ctx.dflash           = has_dflash ? &dflash_weights_ : nullptr;
     ctx.loop             = loop_weights_.loaded() ? &loop_weights_ : nullptr;
+    ctx.offload          = expert_offload_.get();
     forward_             = std::make_unique<Forward>(ctx);
 
     reset_sequence();
@@ -262,10 +388,23 @@ void ModelRuntime::reset_sequence() {
     state_->reset(stream_);
     const int32_t eos =
         config_.eos_token_ids.empty() ? dims::kEosToken : config_.eos_token_ids.front();
-    history_   = io::NgramHistory::start(eos);
-    position_  = 0;
-    last_rows_ = 0;
+    history_       = io::NgramHistory::start(eos);
+    position_      = 0;
+    rope_delta_    = 0;
+    max_mrope_pos_ = -1;
+    last_rows_     = 0;
     reset_dflash_supplement();
+}
+
+std::vector<uint16_t> ModelRuntime::encode_vision(const uint16_t* patches_bf16,
+                                                  std::span<const VisionGridThw> grids) {
+    if (!vision_runner_) {
+        throw std::logic_error("encode_vision: model checkpoint has no visual encoder weights");
+    }
+    CUDA_CHECK(cudaStreamSynchronize(stream_));
+    Workspace& w = ws();
+    return vision_runner_->encode(patches_bf16, grids, w.stage_scratch, w.stage_scratch_bytes,
+                                  w.linear_ws, w.linear_ws_bytes);
 }
 
 void ModelRuntime::reset_dflash_supplement(std::span<const int32_t> seed_tokens) {
@@ -331,7 +470,7 @@ void ModelRuntime::commit(std::span<const int32_t> tokens) {
 }
 
 void ModelRuntime::prefill(std::span<const int32_t> tokens, const PrefillHooks* hooks,
-                           std::optional<int32_t> next_token) {
+                           std::optional<int32_t> next_token, const PrefillMultimodal* mm) {
     if (tokens.empty()) return;
     if (position_ + int64_t(tokens.size()) > options_.max_context) {
         throw std::length_error("prompt exceeds the context capacity");
@@ -341,18 +480,23 @@ void ModelRuntime::prefill(std::span<const int32_t> tokens, const PrefillHooks* 
     while (done < tokens.size()) {
         int32_t T =
             int32_t(std::min<std::size_t>(std::size_t(options_.prefill_chunk), tokens.size() - done));
-        // Snapshot hooks see exact 4096-token boundaries even with nondivisor chunk sizes.
-        if (hooks && hooks->after_chunk) T = std::min(T, 4096 - position_ % 4096);
+        // Snapshot hooks align to exact 4096-token (or larger prefill_chunk multiple) boundaries.
+        if (hooks && hooks->after_chunk) {
+            const int32_t snap_step =
+                options_.prefill_chunk > 4096 ? ((options_.prefill_chunk + 4095) / 4096) * 4096
+                                              : 4096;
+            T = std::min(T, snap_step - position_ % snap_step);
+        }
         const bool last     = done + std::size_t(T) == tokens.size();
         const bool has_next = !last || next_token.has_value();
         const int32_t next  = last ? next_token.value_or(0) : tokens[done + std::size_t(T)];
-        prefill_chunk(tokens.data() + done, T, has_next, next, hooks);
+        prefill_chunk(tokens.data() + done, T, has_next, next, hooks, mm);
         done += std::size_t(T);
     }
 }
 
 void ModelRuntime::prefill_chunk(const int32_t* tokens, int32_t T, bool has_next, int32_t next,
-                                 const PrefillHooks* hooks) {
+                                 const PrefillHooks* hooks, const PrefillMultimodal* mm) {
     Workspace& w     = ws();
     const int32_t p0 = position_;
 
@@ -366,6 +510,31 @@ void ModelRuntime::prefill_chunk(const int32_t* tokens, int32_t T, bool has_next
                                cudaMemcpyHostToDevice, stream_));
     CUDA_CHECK(cudaMemcpyAsync(w.positions, pos, sizeof(int32_t) * std::size_t(T),
                                cudaMemcpyHostToDevice, stream_));
+
+    int32_t* cursor = pos + T;
+    const bool has_mrope =
+        mm != nullptr && static_cast<std::size_t>(p0 + T) <= mm->mrope_t.size() &&
+        mm->mrope_t.size() == mm->mrope_h.size() && mm->mrope_t.size() == mm->mrope_w.size();
+    int32_t chunk_max_mrope = max_mrope_pos_;
+    if (has_mrope) {
+        int32_t* m_stage = cursor;
+        cursor += 3 * T;
+        std::memcpy(m_stage, mm->mrope_t.data() + p0, sizeof(int32_t) * std::size_t(T));
+        std::memcpy(m_stage + T, mm->mrope_h.data() + p0, sizeof(int32_t) * std::size_t(T));
+        std::memcpy(m_stage + 2 * T, mm->mrope_w.data() + p0, sizeof(int32_t) * std::size_t(T));
+        for (int32_t i = 0; i < 3 * T; ++i) {
+            if (m_stage[i] > chunk_max_mrope) chunk_max_mrope = m_stage[i];
+        }
+        CUDA_CHECK(cudaMemcpyAsync(w.mrope_positions, m_stage,
+                                   sizeof(int32_t) * std::size_t(3 * T), cudaMemcpyHostToDevice,
+                                   stream_));
+    } else if (rope_delta_ != 0) {
+        int32_t* d_stage = cursor;
+        cursor += 4;
+        d_stage[0] = rope_delta_;
+        CUDA_CHECK(cudaMemcpyAsync(w.rope_delta, d_stage, sizeof(int32_t), cudaMemcpyHostToDevice,
+                                   stream_));
+    }
 
     // Gather FP8 PLE rows from host RAM/mmap into host-mapped pinned staging before layer 1
     // (skipped completely when the PLE table is VRAM-resident).
@@ -383,6 +552,44 @@ void ModelRuntime::prefill_chunk(const int32_t* tokens, int32_t T, bool has_next
     io.last_position = p0 + T - 1;
     io.ple_prev1     = history_.prev1;
     io.ple_prev2     = history_.prev2;
+    if (has_mrope) {
+        io.mrope_positions = w.mrope_positions;
+    } else if (rope_delta_ != 0) {
+        io.rope_delta_dev = w.rope_delta;
+    }
+
+    // Stage any visual embeddings falling inside [p0, p0 + T) into w.stage_scratch (completely
+    // free before layer 0 runs, so 0 extra VRAM!).
+    if (mm != nullptr && !mm->vision_token_positions.empty()) {
+        const auto beg = mm->vision_token_positions.begin();
+        const auto end = mm->vision_token_positions.end();
+        const auto lo  = std::lower_bound(beg, end, p0);
+        const auto hi  = std::lower_bound(lo, end, p0 + T);
+        const auto cnt = static_cast<int32_t>(hi - lo);
+        if (cnt > 0) {
+            const std::size_t vis_offset = static_cast<std::size_t>(lo - beg);
+            const std::size_t emb_bytes =
+                static_cast<std::size_t>(cnt) * dims::kHidden * sizeof(__nv_bfloat16);
+            const std::size_t emb_aligned = (emb_bytes + 255u) & ~std::size_t{255u};
+            const std::size_t idx_bytes   = static_cast<std::size_t>(cnt) * sizeof(int32_t);
+            if (emb_aligned + idx_bytes > w.stage_scratch_bytes) {
+                throw std::runtime_error("prefill_chunk: visual embeddings exceed stage scratch");
+            }
+            int32_t* rel_idx = cursor;
+            for (int32_t i = 0; i < cnt; ++i) rel_idx[i] = lo[i] - p0;
+            auto* d_vis_emb = static_cast<__nv_bfloat16*>(w.stage_scratch);
+            auto* d_vis_idx = reinterpret_cast<int32_t*>(
+                static_cast<std::uint8_t*>(w.stage_scratch) + emb_aligned);
+            CUDA_CHECK(cudaMemcpyAsync(d_vis_emb,
+                                       mm->vision_embeds_bf16.data() + vis_offset * dims::kHidden,
+                                       emb_bytes, cudaMemcpyHostToDevice, stream_));
+            CUDA_CHECK(cudaMemcpyAsync(d_vis_idx, rel_idx, idx_bytes, cudaMemcpyHostToDevice,
+                                       stream_));
+            io.vision_embeds  = d_vis_emb;
+            io.vision_indices = d_vis_idx;
+            io.vision_count   = cnt;
+        }
+    }
 
     forward_->embed(io, stream_);
     if (hooks && hooks->after_layer) {
@@ -434,6 +641,12 @@ void ModelRuntime::prefill_chunk(const int32_t* tokens, int32_t T, bool has_next
         config_.eos_token_ids.empty() ? dims::kEosToken : config_.eos_token_ids.front();
     history_   = history_.advanced(tokens, T, eos);
     position_ += T;
+    if (has_mrope) {
+        max_mrope_pos_ = chunk_max_mrope;
+        rope_delta_    = (max_mrope_pos_ + 1) - position_;
+    } else {
+        max_mrope_pos_ = position_ + rope_delta_ - 1;
+    }
     last_rows_ = T;
     if (hooks && hooks->after_chunk) hooks->after_chunk(position_);
 }
@@ -455,7 +668,7 @@ void ModelRuntime::snapshot_to(void* host) const {
 }
 
 void ModelRuntime::restore_from(const void* host, int32_t position,
-                                const io::NgramHistory& history) {
+                                const io::NgramHistory& history, int32_t rope_delta) {
     if (position < 0 || position > options_.max_context) {
         throw std::out_of_range("snapshot position");
     }
@@ -469,9 +682,11 @@ void ModelRuntime::restore_from(const void* host, int32_t position,
     CUDA_CHECK(cudaMemcpyAsync(state_->gdn_control(), &control, sizeof(control),
                                cudaMemcpyHostToDevice, stream_));
     CUDA_CHECK(cudaStreamSynchronize(stream_));
-    position_  = position;
-    history_   = history;
-    last_rows_ = 0;
+    position_      = position;
+    history_       = history;
+    rope_delta_    = rope_delta;
+    max_mrope_pos_ = position + rope_delta - 1;
+    last_rows_     = 0;
 }
 
 std::string ModelRuntime::summary() const {
@@ -479,7 +694,22 @@ std::string ModelRuntime::summary() const {
     std::ostringstream o;
     o << std::fixed << std::setprecision(2)
       << "dense " << double(weights_.dense_vram_bytes()) / kGiB << " GiB, "
-      << "NVFP4 experts " << double(weights_.experts_vram_bytes()) / kGiB << " GiB, "
+      << "NVFP4 experts " << double(weights_.experts_vram_bytes()) / kGiB << " GiB VRAM ("
+      << weights_.gpu_moe_layers() << "/" << dims::kLayers << ")";
+    if (weights_.has_offloaded_experts()) {
+        o << " + " << double(weights_.experts_host_bytes()) / kGiB << " GiB RAM ("
+          << weights_.host_moe_layers() << "/" << dims::kLayers << ")";
+        if (expert_offload_) {
+            o << " [offload=" << moe_offload_mode_name(expert_offload_->mode())
+              << ", pool=" << (expert_offload_->vram_bytes() >> 20) << " MiB/"
+              << expert_offload_->cache_slots() << " slots";
+            if (expert_offload_->cpu_threads() > 0) {
+                o << ", cpu=" << expert_offload_->cpu_threads() << "T";
+            }
+            o << "]";
+        }
+    }
+    o << ", "
       << "state " << double(state_->bytes()) / kGiB << " GiB, "
       << "workspace " << double(workspace_->bytes()) / kGiB << " GiB, "
       << "PLE " << (ple_in_vram() ? "vram " : "mmap ")
@@ -496,6 +726,10 @@ std::string ModelRuntime::summary() const {
     if (loop_weights_.loaded()) {
         o << ", loop T=" << loop_weights_.num_passes() << " ("
           << double(loop_weights_.vram_bytes()) / double(1 << 20) << " MiB)";
+    }
+    if (vision_weights_.loaded()) {
+        o << ", vision " << double(vision_weights_.host_bytes()) / double(1 << 20)
+          << " MiB host (0 VRAM)";
     }
     return o.str();
 }

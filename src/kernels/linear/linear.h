@@ -171,6 +171,13 @@ void linear_bf16(const __nv_bfloat16* x, std::int32_t tokens, const Bf16Weight& 
                  const LinearEpilogueParams& epilogue, CublasLtContext* cublas, void* workspace,
                  std::size_t workspace_bytes, cudaStream_t stream);
 
+// General BF16 GEMM (any shape M x K @ N x K^T -> BF16 [M][N], FP32 accumulate via cuBLASLt).
+// Used by the Vision Encoder (which runs arbitrary patch counts and ViT dimensions).
+void linear_bf16_general(const __nv_bfloat16* x, std::int32_t tokens, const __nv_bfloat16* weight,
+                         std::int32_t n, std::int32_t k, __nv_bfloat16* out,
+                         CublasLtContext* cublas, void* workspace, std::size_t workspace_bytes,
+                         cudaStream_t stream);
+
 // On-GPU startup quantization helpers.
 void quantize_bf16_to_fp8_row(const __nv_bfloat16* src, std::int32_t n, std::int32_t k,
                               std::uint8_t* codes, __nv_bfloat16* scales, cudaStream_t stream);

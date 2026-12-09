@@ -102,6 +102,10 @@ void Forward::dense(const __nv_bfloat16* x, int32_t T, const Bf16Weight& w,
 void Forward::embed(const StepIo& io, cudaStream_t s) {
     Workspace& ws = *ctx_.ws;
     k::embed_gather(ctx_.weights->embedding().device, io.tokens, io.T, ws.X, nullptr, s);
+    if (io.vision_count > 0 && io.vision_embeds != nullptr && io.vision_indices != nullptr) {
+        k::embed_inject_vision(io.vision_embeds, io.vision_indices, io.vision_count, ws.X, nullptr,
+                               s);
+    }
 }
 
 void Forward::gr_front(const float* X, int32_t T, const float* hc_norm,
@@ -160,7 +164,8 @@ void Forward::ple(const StepIo& io, cudaStream_t s) {
         dense(ws.E, io.T, w.value, k::linear_store_bf16(ws.V), s);
     }
     const k::PleMixWeights mw{w.norm_key.data, w.norm_query.data, w.norm_conv.data, w.conv.data};
-    k::ple_mix(ws.X, ws.K, ws.V, mw, ctx_.state->ple_conv_state(), ws.c_record, io.T,
+    __nv_bfloat16* c_rec = (io.pass == Pass::Prefill) ? ws.c_record_prefill : ws.c_record;
+    k::ple_mix(ws.X, ws.K, ws.V, mw, ctx_.state->ple_conv_state(), c_rec, io.T,
                /*commit_state=*/io.pass != Pass::Verify, ws.ple_ws, ws.ple_ws_bytes, s);
 }
 
@@ -237,19 +242,21 @@ void Forward::qsa(const QsaWeights& w, int32_t cache, int32_t layer_idx, float* 
     if (aux) {
         dense(ws.mix, T, w.idx_qk, k::linear_store_bf16(ws.idx), aux);
         k::indexer_prepare(ws.idx, io.positions, T, w.idx_q_norm.data, w.idx_k_norm.data, st.ring,
-                           st.block_keys, ws.q_idx, aux);
+                           st.block_keys, ws.q_idx, aux, io.mrope_positions, io.rope_delta_dev,
+                           st.ring_mrope);
         k::indexer_score_topk(ws.q_idx, st.block_keys, io.positions, T, max_blocks, ws.score_ws,
                               ws.score_ws_bytes, ws.selected, ws.counts, aux);
     }
     dense(ws.mix, T, w.qkv, k::linear_store_bf16(ws.qkv), s);
     if (!aux) dense(ws.mix, T, w.idx_qk, k::linear_store_bf16(ws.idx), s);
     k::qsa_qk_norm_rope_kv_append(st.kv, ws.qkv, w.q_norm.data, w.k_norm.data, io.positions, T, ws.q,
-                                  ws.k, s);
+                                  ws.k, s, io.mrope_positions, io.rope_delta_dev);
     if (aux) {
         join_aux(s);
     } else {
         k::indexer_prepare(ws.idx, io.positions, T, w.idx_q_norm.data, w.idx_k_norm.data, st.ring,
-                           st.block_keys, ws.q_idx, s);
+                           st.block_keys, ws.q_idx, s, io.mrope_positions, io.rope_delta_dev,
+                           st.ring_mrope);
         k::indexer_score_topk(ws.q_idx, st.block_keys, io.positions, T, max_blocks, ws.score_ws,
                               ws.score_ws_bytes, ws.selected, ws.counts, s);
     }
@@ -281,7 +288,11 @@ void Forward::moe(const MoeWeights& w, int32_t l, float* X, const StepIo& io, cu
     Workspace& ws = *ctx_.ws;
     const int32_t T = io.T;
     const bool mtp = l < 0;
+    const bool on_gpu =
+        mtp ? ctx_.weights->mtp_experts_on_gpu() : ctx_.weights->layer(l).experts_on_gpu;
     const k::Nvfp4Experts& exp = mtp ? ctx_.weights->mtp().experts : ctx_.weights->layer(l).experts;
+    const k::Nvfp4Experts& host_exp =
+        mtp ? ctx_.weights->mtp().host_experts : ctx_.weights->layer(l).host_experts;
     const bool ablate_mlp =
         !mtp && ctx_.ablation && ctx_.ablation->dir_mlp && ctx_.ablation->w_mlp &&
         (io.pass != Pass::Prefill || ((ctx_.ablation->mlp_mask >> l) & 1ull));
@@ -301,8 +312,24 @@ void Forward::moe(const MoeWeights& w, int32_t l, float* X, const StepIo& io, cu
         }
         dense(ws.shared_h, T, w.shared_down,
               k::linear_shared_scale(ws.y_shared, ws.router + dims::kExperts, dims::kRouterRows), s);
-        k::moe_prefill(ws.mix, ws.router, dims::kRouterRows, T, exp, ws.y_shared, ws.inj, target_X,
-                       ws.moe_prefill, s);
+        if (on_gpu) {
+            k::moe_prefill(ws.mix, ws.router, dims::kRouterRows, T, exp, ws.y_shared, ws.inj,
+                           target_X, ws.moe_prefill, s);
+        } else {
+            if (!ctx_.offload) {
+                throw std::logic_error("Forward::moe: offloaded layer without ExpertOffloadManager");
+            }
+            const int32_t layer_slot = mtp ? dims::kLayers : l;
+            int32_t next_slot        = -1;
+            const std::uint8_t* next_base = nullptr;
+            if (!mtp && l + 1 < dims::kLayers && !ctx_.weights->layer(l + 1).experts_on_gpu) {
+                next_slot = l + 1;
+                next_base = ctx_.weights->layer(l + 1).host_experts.w13;
+            }
+            ctx_.offload->run_prefill(layer_slot, ws.mix, ws.router, dims::kRouterRows, T,
+                                      host_exp, exp, ws.y_shared, ws.inj, target_X, ws.moe_prefill,
+                                      ws.moe_decode, next_slot, next_base, s);
+        }
     } else {
         const cudaStream_t aux    = fork_aux(io, s);
         const cudaStream_t shared = aux ? aux : s;
@@ -312,10 +339,22 @@ void Forward::moe(const MoeWeights& w, int32_t l, float* X, const StepIo& io, cu
               shared);
         k::moe_route_decode(ws.router, dims::kRouterRows, T, ws.moe_decode.idx, ws.moe_decode.wts,
                             s);
-        k::moe_up_decode(ws.mix, T, ws.moe_decode.idx, exp, ws.moe_decode.act, /*pdl=*/true, s);
-        if (aux) join_aux(s);
-        k::moe_down_combine_decode(ws.moe_decode.act, T, ws.moe_decode.idx, ws.moe_decode.wts, exp,
-                                   ws.y_shared, ws.inj, target_X, /*pdl=*/!ablate_mlp, s);
+        if (on_gpu) {
+            k::moe_up_decode(ws.mix, T, ws.moe_decode.idx, exp, ws.moe_decode.act, /*pdl=*/true, s);
+            if (aux) join_aux(s);
+            k::moe_down_combine_decode(ws.moe_decode.act, T, ws.moe_decode.idx, ws.moe_decode.wts,
+                                       exp, ws.y_shared, ws.inj, target_X, /*pdl=*/!ablate_mlp, s);
+        } else {
+            if (!ctx_.offload) {
+                throw std::logic_error("Forward::moe: offloaded layer without ExpertOffloadManager");
+            }
+            const int32_t layer_slot = mtp ? dims::kLayers : l;
+            ctx_.offload->run_decode(layer_slot, ws.mix, T, ws.moe_decode.idx, ws.moe_decode.wts,
+                                     ws.moe_decode.act, host_exp, ws.y_shared, ws.inj, target_X, s,
+                                     [&] {
+                                         if (aux) join_aux(s);
+                                     });
+        }
     }
     if (ablate_mlp) {
         step_ablate_delta_add(
@@ -354,6 +393,45 @@ void Forward::layer(int32_t l, const StepIo& io, cudaStream_t s, int32_t loop_pa
         gr_read_hook_(l, 1, io.T);
     }
     moe(L.moe, l, ws.X, io, s);
+}
+
+void Forward::layer_offload_pre(int32_t l, const StepIo& io, cudaStream_t s, bool capture_dflash) {
+    Workspace& ws         = *ctx_.ws;
+    const LayerWeights& L = ctx_.weights->layer(l);
+    const int32_t T       = io.T;
+    if (l == dims::kPleLayer) ple(io, s);
+    gr_read(L.attn_gr, ws.X, T, s);
+    if (capture_dflash && ctx_.dflash && ctx_.dflash->loaded()) {
+        const int32_t tap_slot = ctx_.dflash->tap_slot_for_layer(l);
+        if (tap_slot >= 0) {
+            const int32_t row_off = std::max<int32_t>(0, T - ws.dflash_max_ctx_rows);
+            k::dflash_capture_tap(ws.mix, T, row_off, tap_slot, ws.dflash_feat, s);
+        }
+    }
+    if (L.qsa) {
+        qsa(L.attn, ctx_.state->qsa_cache_index(l, 0), l, ws.X, io, s);
+    } else {
+        gdn(l, io, s, 0);
+    }
+    gr_read(L.mlp_gr, ws.X, T, s);
+    dense(ws.mix, T, L.moe.router, k::linear_store_f32(ws.router), s);
+    const cudaStream_t aux    = fork_aux(io, s);
+    const cudaStream_t shared = aux ? aux : s;
+    dense(ws.mix, T, L.moe.shared_gate_up, k::linear_swiglu(ws.shared_h), shared);
+    dense(ws.shared_h, T, L.moe.shared_down,
+          k::linear_shared_scale(ws.y_shared, ws.router + dims::kExperts, dims::kRouterRows),
+          shared);
+    k::moe_route_decode(ws.router, dims::kRouterRows, T, ws.moe_decode.idx, ws.moe_decode.wts, s);
+    ctx_.offload->enqueue_pack_decode_inputs(ws.mix, T, ws.moe_decode.idx, ws.moe_decode.wts, s);
+    if (aux) join_aux(s);
+}
+
+void Forward::layer_offload_post(int32_t l, const StepIo& io, cudaStream_t s) {
+    Workspace& ws         = *ctx_.ws;
+    const LayerWeights& L = ctx_.weights->layer(l);
+    ctx_.offload->run_decode(l, ws.mix, io.T, ws.moe_decode.idx, ws.moe_decode.wts,
+                             ws.moe_decode.act, L.host_experts, ws.y_shared, ws.inj, ws.X, s, {},
+                             /*inputs_prepacked=*/true);
 }
 
 void Forward::apply_loop_workspace_entry(int32_t pass_idx, int32_t T, cudaStream_t s) {
@@ -455,7 +533,7 @@ void Forward::mtp_layer_kv_prep(const float* x_src, const StepIo& io, cudaStream
     Workspace& ws           = *ctx_.ws;
     const MtpWeights& m     = ctx_.weights->mtp();
     const QsaLayerState& st = ctx_.state->qsa(kMtpCache);
-    if (!m.experts.w13) throw std::logic_error("MTP experts are not loaded");
+    if (!ctx_.weights->has_mtp()) throw std::logic_error("MTP experts are not loaded");
     if (x_src == ws.X_mtp) throw std::invalid_argument("mtp_layer: x_src may not alias ws.X_mtp");
     const int32_t T        = io.T;
     const cudaStream_t aux = fork_aux(io, s);
@@ -480,17 +558,19 @@ void Forward::mtp_layer_kv_prep(const float* x_src, const StepIo& io, cudaStream
     if (aux2) {
         dense(ws.mix, T, w.idx_qk, k::linear_store_bf16(ws.idx), aux2);
         k::indexer_prepare(ws.idx, io.positions, T, w.idx_q_norm.data, w.idx_k_norm.data, st.ring,
-                           st.block_keys, ws.q_idx, aux2);
+                           st.block_keys, ws.q_idx, aux2, io.mrope_positions, io.rope_delta_dev,
+                           st.ring_mrope);
     }
     dense(ws.mix, T, w.qkv, k::linear_store_bf16(ws.qkv), s);
     if (!aux2) dense(ws.mix, T, w.idx_qk, k::linear_store_bf16(ws.idx), s);
     k::qsa_qk_norm_rope_kv_append(st.kv, ws.qkv, w.q_norm.data, w.k_norm.data, io.positions, T, ws.q,
-                                  ws.k, s);
+                                  ws.k, s, io.mrope_positions, io.rope_delta_dev);
     if (aux2) {
         join_aux(s);
     } else {
         k::indexer_prepare(ws.idx, io.positions, T, w.idx_q_norm.data, w.idx_k_norm.data, st.ring,
-                           st.block_keys, ws.q_idx, s);
+                           st.block_keys, ws.q_idx, s, io.mrope_positions, io.rope_delta_dev,
+                           st.ring_mrope);
     }
 }
 
@@ -512,7 +592,7 @@ void Forward::mtp_layer_finish_single(float* x_inout, const StepIo& io, cudaStre
 void Forward::mtp_layer(const float* x_src, const StepIo& io, cudaStream_t s) {
     Workspace& ws       = *ctx_.ws;
     const MtpWeights& m = ctx_.weights->mtp();
-    if (!m.experts.w13) throw std::logic_error("MTP experts are not loaded");
+    if (!ctx_.weights->has_mtp()) throw std::logic_error("MTP experts are not loaded");
     if (x_src == ws.X_mtp) throw std::invalid_argument("mtp_layer: x_src may not alias ws.X_mtp");
     const int32_t T        = io.T;
     const cudaStream_t aux = fork_aux(io, s);
@@ -541,7 +621,7 @@ void Forward::mtp_layer_prefill(const float* x_src, const StepIo& io, cudaStream
     Workspace& ws           = *ctx_.ws;
     const MtpWeights& m     = ctx_.weights->mtp();
     const QsaLayerState& st = ctx_.state->qsa(kMtpCache);
-    if (!m.experts.w13) throw std::logic_error("MTP experts are not loaded");
+    if (!ctx_.weights->has_mtp()) throw std::logic_error("MTP experts are not loaded");
     if (x_src == ws.X_mtp) throw std::invalid_argument("mtp_layer: x_src may not alias ws.X_mtp");
     const int32_t T = io.T;
     k::rmsnorm_bf16(x_src, T, dims::kStreamHidden, m.pre_fc_norm_hidden.data, ws.hid_n, s);
@@ -556,9 +636,10 @@ void Forward::mtp_layer_prefill(const float* x_src, const StepIo& io, cudaStream
     dense(ws.mix, T, w.qkv, k::linear_store_bf16(ws.qkv), s);
     dense(ws.mix, T, w.idx_qk, k::linear_store_bf16(ws.idx), s);
     k::qsa_qk_norm_rope_kv_append(st.kv, ws.qkv, w.q_norm.data, w.k_norm.data, io.positions, T, ws.q,
-                                  ws.k, s);
+                                  ws.k, s, io.mrope_positions, io.rope_delta_dev);
     k::indexer_prepare(ws.idx, io.positions, T, w.idx_q_norm.data, w.idx_k_norm.data, st.ring,
-                       st.block_keys, ws.q_idx, s);
+                       st.block_keys, ws.q_idx, s, io.mrope_positions, io.rope_delta_dev,
+                       st.ring_mrope);
 }
 
 void Forward::dflash_context_materialize(int32_t T, const int32_t* pos0_dev,

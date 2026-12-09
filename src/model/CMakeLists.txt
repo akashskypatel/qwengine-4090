@@ -3,12 +3,15 @@
 set(QWENGINE_MODEL_SOURCES
   config.cpp
   dflash_weights.cpp
+  expert_offload.cu
   forward.cpp
   loop_weights.cpp
   runtime.cpp
   state.cpp
   step_graph.cpp
   step_kernels.cu
+  vision_runner.cpp
+  vision_weights.cpp
   weights.cpp
   workspace.cpp
 )

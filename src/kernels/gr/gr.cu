@@ -124,7 +124,9 @@ __global__ __launch_bounds__(kThreads) void gr_norm_kernel(const float* __restri
 }
 
 // ------------------------------------------------------------------ fused norm + GR down
+#if defined(QWENGINE_TARGET_SM_120A)
 namespace cg = cooperative_groups;
+#endif
 
 constexpr int kDownRows      = dims::kGrLowRank;        // 256
 constexpr int kRLd           = dims::kGrLowRankPadded;  // 256
@@ -162,6 +164,7 @@ __device__ __forceinline__ void load_f32x8(const float* p, float (&v)[kFuseValue
     v[4] = b.x, v[5] = b.y, v[6] = b.z, v[7] = b.w;
 }
 
+#if defined(QWENGINE_TARGET_SM_120A)
 // Lane dot of eight weights with eight BF16-rounded FP32 activations.
 __device__ __forceinline__ float dot8_f32(const float (&w)[kFuseValues],
                                           const float (&x)[kFuseValues]) {
@@ -170,6 +173,7 @@ __device__ __forceinline__ float dot8_f32(const float (&w)[kFuseValues],
     for (int i = 0; i < kFuseValues; ++i) a = fmaf(w[i], x[i], a);
     return a;
 }
+#endif
 
 // Lane dot of eight weights with eight packed BF16 activations.
 __device__ __forceinline__ float dot8(const float (&w)[kFuseValues], const uint4& xb) {
@@ -184,6 +188,185 @@ __device__ __forceinline__ float dot8(const float (&w)[kFuseValues], const uint4
     return a;
 }
 
+#if !defined(QWENGINE_TARGET_SM_120A)
+// Ada (sm_89) single-CTA fused norm + GR down projection (no sm_90+ thread block clusters).
+// Each CTA handles FuseRows rows of `down` (64 CTAs for FuseRows=4 -> 97% SM fill on 66-SM
+// RTX 4070 Ti Super) and iterates over the 4 residual streams s=0..3 inside the CTA, preserving
+// the exact lane -> warp -> stream FP32 summation order of the Hopper/Blackwell cluster kernel.
+template <bool Inject, int Chunk, int FuseRows = kFuseRows, bool Exact = (Chunk < kFuseChunk)>
+__global__ void __launch_bounds__(kFuseThreads)
+gr_norm_down_kernel(const float* __restrict__ x, int tokens, const float* __restrict__ hc_norm,
+                    const __nv_bfloat16* __restrict__ inject, const std::uint8_t* __restrict__ codes,
+                    const __nv_bfloat16* __restrict__ scales, __nv_bfloat16* __restrict__ xn,
+                    float* __restrict__ inj, __nv_bfloat16* __restrict__ r) {
+    if constexpr (Exact) tokens = Chunk;
+    const int group  = static_cast<int>(blockIdx.x);
+    const int warp   = static_cast<int>(threadIdx.x) >> 5;
+    const int lane   = static_cast<int>(threadIdx.x) & 31;
+    const int d0     = warp * kFuseSlice + lane * kFuseValues;
+    const bool owner = group == 0;
+    constexpr int kRowsAll       = FuseRows + 4;
+    constexpr int kScratchTokens = Exact ? Chunk : kFuseMaxTokens;
+
+    __shared__ float s_ss[kFuseWarps][kScratchTokens];
+    __shared__ float s_part[kFuseWarps][kRowsAll][Chunk];
+    __shared__ float s_cta[kStreams][kRowsAll][kScratchTokens];
+
+    static_assert(FuseRows * kFuseMaxTokens <= kFuseThreads, "one epilogue item per thread");
+    const float row_scale = __bfloat162float(
+        scales[group * FuseRows + min(static_cast<int>(threadIdx.x) / tokens, FuseRows - 1)]);
+
+    auto lane_ss = [&](const float (&v)[kFuseValues]) {
+        float ss = 0.f;
+#pragma unroll
+        for (int i = 0; i < kFuseValues; ++i) ss = fmaf(v[i], v[i], ss);
+        return ss;
+    };
+    auto sum_squares = [&](int t, const float (&v)[kFuseValues]) {
+        const float ss = warp_sum(lane_ss(v));
+        if (lane == 0) s_ss[warp][t] = ss;
+    };
+
+    const int rows_here = (Inject && owner) ? kRowsAll : FuseRows;
+
+    for (int s = 0; s < kStreams; ++s) {
+        const int k0 = s * kHidden + d0;
+        uint2 wq[FuseRows];
+#pragma unroll
+        for (int j = 0; j < FuseRows; ++j) {
+            wq[j] = load_codes_cg(
+                codes + static_cast<std::int64_t>(group * FuseRows + j) * kWidth + k0);
+        }
+        float h[kFuseValues];
+        load_f32x8(hc_norm + k0, h);
+        uint4 iw[4] = {};
+        if (Inject && owner) {
+#pragma unroll
+            for (int q = 0; q < 4; ++q) {
+                iw[q] = load_vec<uint4>(inject + static_cast<std::int64_t>(q) * kWidth + k0);
+            }
+        }
+
+        auto x_at = [&](int t) {
+            return x + (static_cast<std::int64_t>(t) * kStreams + s) * kHidden + d0;
+        };
+
+        constexpr int kXvSlots = Exact ? (Chunk >= 6 ? 4 : Chunk) : Chunk;
+        float xv[kXvSlots][kFuseValues];
+#pragma unroll
+        for (int u = 0; u < kXvSlots; ++u) {
+            if (Exact || u < tokens) load_f32x8(x_at(u), xv[u]);
+        }
+#pragma unroll
+        for (int u = 0; u < kXvSlots; ++u) {
+            if (Exact || u < tokens) sum_squares(u, xv[u]);
+        }
+        if constexpr (Exact && Chunk >= 6) {
+#pragma unroll
+            for (int u = 4; u < Chunk; ++u) {
+                float v[kFuseValues];
+                load_f32x8(x_at(u), v);
+                sum_squares(u, v);
+            }
+        } else if constexpr (!Exact) {
+            for (int t = Chunk; t < tokens; ++t) {
+                float v[kFuseValues];
+                load_f32x8(x_at(t), v);
+                sum_squares(t, v);
+            }
+        }
+        __syncthreads();
+
+        for (int t0 = 0; t0 < tokens; t0 += Chunk) {
+            const int nt = Exact ? Chunk : min(Chunk, tokens - t0);
+            uint4 xb[Chunk];
+#pragma unroll
+            for (int u = 0; u < Chunk; ++u) {
+                xb[u] = make_uint4(0, 0, 0, 0);
+                if (!Exact && u >= nt) continue;
+                const int t = t0 + u;
+                float sum = 0.f;
+#pragma unroll
+                for (int w = 0; w < kFuseWarps; ++w) sum += s_ss[w][t];
+                const float rs = rsqrtf(sum / kHidden + dims::kRmsEps);
+                float v[kFuseValues];
+                if (t0 == 0 && u < kXvSlots) {
+#pragma unroll
+                    for (int i = 0; i < kFuseValues; ++i) v[i] = xv[u][i];
+                } else {
+                    load_f32x8(x_at(t), v);
+                }
+                std::uint32_t packed[kFuseValues / 2];
+#pragma unroll
+                for (int i = 0; i < kFuseValues; i += 2) {
+                    packed[i / 2] = pack_bf16x2(v[i] * rs * h[i], v[i + 1] * rs * h[i + 1]);
+                }
+                xb[u] = make_uint4(packed[0], packed[1], packed[2], packed[3]);
+                if (owner) store_vec(xn + static_cast<std::int64_t>(t) * kWidth + k0, xb[u]);
+            }
+#pragma unroll
+            for (int j = 0; j < FuseRows; ++j) {
+                float w[kFuseValues];
+                decode_e4m3x8(wq[j], w);
+#pragma unroll
+                for (int u = 0; u < Chunk; ++u) {
+                    const float a = warp_sum(dot8(w, xb[u]));
+                    if (lane == 0) s_part[warp][j][u] = a;
+                }
+            }
+            if (Inject && owner) {
+#pragma unroll
+                for (int q = 0; q < 4; ++q) {
+                    const uint4 iwq              = iw[q];
+                    const std::uint32_t words[4] = {iwq.x, iwq.y, iwq.z, iwq.w};
+                    float w[kFuseValues];
+#pragma unroll
+                    for (int i = 0; i < 4; ++i) {
+                        const float2 f = bf16x2_bits_to_float2(words[i]);
+                        w[2 * i] = f.x, w[2 * i + 1] = f.y;
+                    }
+#pragma unroll
+                    for (int u = 0; u < Chunk; ++u) {
+                        const float a = warp_sum(dot8(w, xb[u]));
+                        if (lane == 0) s_part[warp][FuseRows + q][u] = a;
+                    }
+                }
+            }
+            __syncthreads();
+            if (static_cast<int>(threadIdx.x) < rows_here * Chunk) {
+                const int j = static_cast<int>(threadIdx.x) / Chunk;
+                const int u = static_cast<int>(threadIdx.x) % Chunk;
+                if (Exact || u < nt) {
+                    float v = 0.f;
+#pragma unroll
+                    for (int w = 0; w < kFuseWarps; ++w) v += s_part[w][j][u];
+                    s_cta[s][j][t0 + u] = v;
+                }
+            }
+            __syncthreads();
+        }
+    }
+
+    for (int i = static_cast<int>(threadIdx.x); i < FuseRows * tokens; i += kFuseThreads) {
+        const int j = i / tokens, t = i % tokens;
+        float v = 0.f;
+#pragma unroll
+        for (int q = 0; q < kStreams; ++q) v += s_cta[q][j][t];
+        const int row = group * FuseRows + j;
+        v *= row_scale;
+        r[static_cast<std::int64_t>(t) * kRLd + row] = __float2bfloat16_rn(silu(v * 0.25f));
+    }
+    if (Inject && owner) {
+        for (int i = static_cast<int>(threadIdx.x); i < kStreams * tokens; i += kFuseThreads) {
+            const int q = i / tokens, t = i % tokens;
+            float v = 0.f;
+#pragma unroll
+            for (int c = 0; c < kStreams; ++c) v += s_cta[c][FuseRows + q][t];
+            inj[static_cast<std::int64_t>(t) * kStreams + q] = 2.f * sigmoid(v * 0.25f);
+        }
+    }
+}
+#else
 // Cluster rank s = stream s. Warp w / lane l own the eight values at s*2560 + w*256 + l*8 of every
 // row; every lane keeps the FuseRows rows' code packs in registers for all tokens.
 template <bool Inject, int Chunk, int FuseRows = kFuseRows, bool Exact = (Chunk < kFuseChunk)>
@@ -572,6 +755,7 @@ gr_norm_down_kernel(const float* __restrict__ x, int tokens, const float* __rest
         }
     }
 }
+#endif
 
 bool aligned16(const void* p) { return (reinterpret_cast<std::uintptr_t>(p) & 15) == 0; }
 
@@ -602,7 +786,12 @@ void launch_norm_down(const float* X, std::int32_t tokens, const float* hc_norm,
                       const __nv_bfloat16* scales, __nv_bfloat16* Xn, float* inj, __nv_bfloat16* r,
                       cudaStream_t stream) {
     constexpr int kClusters = kDownRows / FuseRows;
-    CUDA_CHECK(pdl_launch(gr_norm_down_kernel<Inject, Chunk, FuseRows, Exact>, dim3(kClusters * 4),
+#if defined(QWENGINE_TARGET_SM_120A)
+    const dim3 grid(kClusters * 4);
+#else
+    const dim3 grid(kClusters);
+#endif
+    CUDA_CHECK(pdl_launch(gr_norm_down_kernel<Inject, Chunk, FuseRows, Exact>, grid,
                           dim3(kFuseThreads), 0, stream, X, int(tokens), hc_norm, inject, codes,
                           scales, Xn, inj, r));
 }
@@ -612,6 +801,11 @@ void dispatch_norm_down(const float* X, std::int32_t tokens, const float* hc_nor
                         const __nv_bfloat16* inject, const std::uint8_t* codes,
                         const __nv_bfloat16* scales, __nv_bfloat16* Xn, float* inj,
                         __nv_bfloat16* r, cudaStream_t stream) {
+#if !defined(QWENGINE_TARGET_SM_120A)
+    constexpr int kWideRows = 4;  // 64 CTAs on 66-SM Ada (RTX 4070 Ti Super)
+#else
+    constexpr int kWideRows = 8;
+#endif
     if (tokens == 1) {
         launch_norm_down<Inject, 1, 4, true>(X, tokens, hc_norm, inject, codes, scales, Xn, inj, r,
                                              stream);
@@ -619,26 +813,26 @@ void dispatch_norm_down(const float* X, std::int32_t tokens, const float* hc_nor
         launch_norm_down<Inject, 2, 4, true>(X, tokens, hc_norm, inject, codes, scales, Xn, inj, r,
                                              stream);
     } else if (tokens == 3) {
-        launch_norm_down<Inject, 3, 8, true>(X, tokens, hc_norm, inject, codes, scales, Xn, inj, r,
-                                             stream);
+        launch_norm_down<Inject, 3, kWideRows, true>(X, tokens, hc_norm, inject, codes, scales, Xn,
+                                                     inj, r, stream);
     } else if (tokens == 4) {
-        launch_norm_down<Inject, 4, 8, true>(X, tokens, hc_norm, inject, codes, scales, Xn, inj, r,
-                                             stream);
+        launch_norm_down<Inject, 4, kWideRows, true>(X, tokens, hc_norm, inject, codes, scales, Xn,
+                                                     inj, r, stream);
     } else if (tokens == 5) {
-        launch_norm_down<Inject, 5, 8, true>(X, tokens, hc_norm, inject, codes, scales, Xn, inj, r,
-                                             stream);
+        launch_norm_down<Inject, 5, kWideRows, true>(X, tokens, hc_norm, inject, codes, scales, Xn,
+                                                     inj, r, stream);
     } else if (tokens == 6) {
-        launch_norm_down<Inject, 6, 8, true>(X, tokens, hc_norm, inject, codes, scales, Xn, inj, r,
-                                             stream);
+        launch_norm_down<Inject, 6, kWideRows, true>(X, tokens, hc_norm, inject, codes, scales, Xn,
+                                                     inj, r, stream);
     } else if (tokens == 7) {
-        launch_norm_down<Inject, 7, 8, true>(X, tokens, hc_norm, inject, codes, scales, Xn, inj, r,
-                                             stream);
+        launch_norm_down<Inject, 7, kWideRows, true>(X, tokens, hc_norm, inject, codes, scales, Xn,
+                                                     inj, r, stream);
     } else if (tokens == 8) {
-        launch_norm_down<Inject, 8, 8, true>(X, tokens, hc_norm, inject, codes, scales, Xn, inj, r,
-                                             stream);
+        launch_norm_down<Inject, 8, kWideRows, true>(X, tokens, hc_norm, inject, codes, scales, Xn,
+                                                     inj, r, stream);
     } else {
-        launch_norm_down<Inject, kFuseChunk, 8, false>(X, tokens, hc_norm, inject, codes, scales,
-                                                       Xn, inj, r, stream);
+        launch_norm_down<Inject, kFuseChunk, kWideRows, false>(X, tokens, hc_norm, inject, codes,
+                                                               scales, Xn, inj, r, stream);
     }
 }
 } // namespace

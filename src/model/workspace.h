@@ -20,6 +20,7 @@ struct WorkspaceOptions {
   int32_t logit_rows = 16;     // rows of the FP32 logits buffer (>= 16)
   int32_t max_blocks = 32768;  // indexer blocks (KV capacity / 4)
   bool dense_bf16 = false;     // size the BF16 linear workspaces too
+  bool has_mtp = true;         // allocate MTP residual/scratch (false when DFlash2 replaces MTP)
   bool has_dflash = false;     // allocate DFlash2 tap + block scratch
   bool has_loop = false;       // allocate recurrent-depth loop buffers
   int32_t loop_rank = 128;     // max(entry_rank, mixer_rank)
@@ -29,9 +30,16 @@ struct Workspace {
   WorkspaceOptions options;
 
   // Inputs (device).
-  int32_t* tokens = nullptr;     // [max_tokens + 1], next prompt token for MTP
-  int32_t* positions = nullptr;  // [max_tokens]
-  uint32_t* seq = nullptr;       // [1]
+  int32_t* tokens = nullptr;           // [max_tokens + 1], next prompt token for MTP
+  int32_t* positions = nullptr;        // [max_tokens]
+  int32_t* mrope_positions = nullptr;  // [3 * max_tokens] (T, H, W) during multimodal prefill
+  int32_t* rope_delta = nullptr;       // [4] scalar MRoPE delta for post-vision text prefill
+  uint32_t* seq = nullptr;             // [1]
+
+  // Shared phase-aliased stage scratch region (400+ MiB at T=4096), completely free before layer 0
+  // runs; reused by VisionRunner and prefill embed_inject_vision for 0 MiB permanent VRAM overhead.
+  void* stage_scratch = nullptr;
+  std::size_t stage_scratch_bytes = 0;
 
   // Residual streams and GR.
   float* X = nullptr;            // [T][4][2560]
@@ -67,11 +75,12 @@ struct Workspace {
   kernels::MoeDecodeWorkspace moe_decode{};
   kernels::MoePrefillWorkspace moe_prefill{};
 
-  // PLE.
-  __nv_bfloat16* E = nullptr;         // [T][2560]
-  __nv_bfloat16* K = nullptr;         // [T][10240]
-  __nv_bfloat16* V = nullptr;         // [T][2560]
-  __nv_bfloat16* c_record = nullptr;  // [T][10240]
+  // PLE (E/K/V/c_record_prefill alias the shared stage scratch; c_record holds decode/verify rows).
+  __nv_bfloat16* E = nullptr;                 // [T][2048]
+  __nv_bfloat16* K = nullptr;                 // [T][8192]
+  __nv_bfloat16* V = nullptr;                 // [T][2048]
+  __nv_bfloat16* c_record = nullptr;          // [kMaxStepTokens][8192] (persistent until ple_fold)
+  __nv_bfloat16* c_record_prefill = nullptr;  // [T][8192] (folded inline during prefill)
 
   // MTP.
   float* X_mtp = nullptr;           // [T][4][2560]

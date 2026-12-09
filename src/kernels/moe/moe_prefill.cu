@@ -8,6 +8,7 @@
 
 #include "core/device.h"
 #include "kernels/common/math.h"
+#include "kernels/common/nvfp4_codec.cuh"
 
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
@@ -211,15 +212,7 @@ enum class Mode { Up, Down };
 constexpr int TN = 128, BK = 64, AS = 3, NT = 256, KCH = BK / 8;
 
 __device__ __forceinline__ std::uint32_t bf16x2_from_e2m1x2(std::uint32_t byte_val) {
-    std::uint32_t r;
-    asm("{\n"
-        ".reg .b8 b0;\n"
-        "cvt.u8.u32 b0, %1;\n"
-        "cvt.rn.bf16x2.e2m1x2 %0, b0;\n"
-        "}"
-        : "=r"(r)
-        : "r"(byte_val));
-    return r;
+    return nvfp4_e2m1x2_to_bf16x2(byte_val);
 }
 
 template <int K, int TM>
@@ -507,8 +500,11 @@ prefill_combine_gr_kernel(const uint2* __restrict__ down, const float* __restric
 
 }  // namespace
 
+constexpr std::int32_t kMaxMoePrefillSlice = 2048;
+
 std::size_t moe_prefill_workspace_bytes(std::int32_t max_tokens) {
     if (max_tokens <= 0) return 0;
+    max_tokens = std::min(max_tokens, kMaxMoePrefillSlice);
     const std::size_t pairs = static_cast<std::size_t>(max_tokens) * kTopK;
     const std::size_t tiles = static_cast<std::size_t>(moe_tiles_capacity(max_tokens));
     std::size_t off = 0;
@@ -525,6 +521,7 @@ std::size_t moe_prefill_workspace_bytes(std::int32_t max_tokens) {
 }
 
 MoePrefillWorkspace make_moe_prefill_workspace(void* base, std::int32_t max_tokens) {
+    max_tokens = std::min(max_tokens, kMaxMoePrefillSlice);
     auto* p = static_cast<std::uint8_t*>(base);
     const std::size_t pairs = static_cast<std::size_t>(max_tokens) * kTopK;
     const std::size_t tiles = static_cast<std::size_t>(moe_tiles_capacity(max_tokens));
@@ -554,6 +551,17 @@ void moe_prefill(const __nv_bfloat16* x, const float* router_logits, std::int32_
                  std::int32_t T, const Nvfp4Experts& experts, const float* y_shared,
                  const float* inj, float* X, const MoePrefillWorkspace& ws, cudaStream_t stream) {
     if (T <= 0) return;
+    if (T > kMaxMoePrefillSlice) {
+        for (std::int32_t off = 0; off < T; off += kMaxMoePrefillSlice) {
+            const std::int32_t n = std::min(kMaxMoePrefillSlice, T - off);
+            moe_prefill(x + std::size_t(off) * kHidden,
+                        router_logits + std::size_t(off) * std::size_t(router_ld), router_ld, n,
+                        experts, y_shared ? (y_shared + std::size_t(off) * kHidden) : nullptr,
+                        inj + std::size_t(off) * dims::kStreams,
+                        X + std::size_t(off) * dims::kStreamHidden, ws, stream);
+        }
+        return;
+    }
     CUDA_CHECK(cudaMemsetAsync(ws.counts, 0, sizeof(std::int32_t) * kExperts, stream));
     prefill_topk_kernel<<<(T + 7) / 8, 256, 0, stream>>>(router_logits, router_ld, T, ws.idx,
                                                          ws.wts, ws.counts);

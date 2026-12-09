@@ -4,6 +4,7 @@
 #include "core/model_dims.h"
 #include "kernels/common/math.h"
 #include "kernels/linear/linear.h"
+#include "model/expert_offload.h"
 #include "model/step_kernels.h"
 
 #include <spdlog/spdlog.h>
@@ -32,40 +33,9 @@ float bf16_to_f32(std::uint16_t bits) {
     return f;
 }
 
-// Per-layer NVFP4 expert byte sizes (256 experts, H=2048, I=512).
-struct ExpertLayerBytes {
-    static constexpr std::uint64_t kW13Codes =
-        std::uint64_t(kExperts) * (2 * kExpertInter) * (kHidden / 2);     // 256*1024*1024 = 256 MiB
-    static constexpr std::uint64_t kW13Scales =
-        std::uint64_t(kExperts) * (2 * kExpertInter) * (kHidden / 16);    // 256*1024*128  = 32 MiB
-    static constexpr std::uint64_t kW2Codes =
-        std::uint64_t(kExperts) * kHidden * (kExpertInter / 2);           // 256*2048*256  = 128 MiB
-    static constexpr std::uint64_t kW2Scales =
-        std::uint64_t(kExperts) * kHidden * (kExpertInter / 16);          // 256*2048*32   = 16 MiB
-    static constexpr std::uint64_t kFactors =
-        align_up_u64(std::uint64_t(kExperts) * sizeof(float));            // 1024 B
+using ExpertLayerBytes = ExpertLayerLayout;
 
-    static constexpr std::uint64_t kOffW13Codes  = 0;
-    static constexpr std::uint64_t kOffW13Scales = align_up_u64(kOffW13Codes + kW13Codes);
-    static constexpr std::uint64_t kOffW13GateF  = align_up_u64(kOffW13Scales + kW13Scales);
-    static constexpr std::uint64_t kOffW13UpF    = align_up_u64(kOffW13GateF + kFactors);
-    static constexpr std::uint64_t kOffW2Codes   = align_up_u64(kOffW13UpF + kFactors);
-    static constexpr std::uint64_t kOffW2Scales  = align_up_u64(kOffW2Codes + kW2Codes);
-    static constexpr std::uint64_t kOffW2F       = align_up_u64(kOffW2Scales + kW2Scales);
-    static constexpr std::uint64_t kTotal        = align_up_u64(kOffW2F + kFactors);
-};
-
-kernels::Nvfp4Experts bind_experts(std::uint8_t* base) {
-    kernels::Nvfp4Experts e{};
-    e.w13             = base + ExpertLayerBytes::kOffW13Codes;
-    e.w13_scale       = base + ExpertLayerBytes::kOffW13Scales;
-    e.w13_gate_factor = reinterpret_cast<const float*>(base + ExpertLayerBytes::kOffW13GateF);
-    e.w13_up_factor   = reinterpret_cast<const float*>(base + ExpertLayerBytes::kOffW13UpF);
-    e.w2              = base + ExpertLayerBytes::kOffW2Codes;
-    e.w2_scale        = base + ExpertLayerBytes::kOffW2Scales;
-    e.w2_factor       = reinterpret_cast<const float*>(base + ExpertLayerBytes::kOffW2F);
-    return e;
-}
+kernels::Nvfp4Experts bind_experts(std::uint8_t* base) { return ExpertLayerLayout::bind(base); }
 
 // Tracks two linear arenas during layout (pass 1: size, pass 2: bind & upload).
 struct DenseBuilder {
@@ -272,13 +242,11 @@ ModelWeights ModelWeights::load(const SafetensorsModel& model, cudaStream_t stre
         add_mixer(w.mtp_.mixer, "mtp.hyper_connection_mixer");
     }
 
-    // Allocate device buffers for dense weights and routed experts.
+    // Allocate device buffers for dense weights first so free VRAM reflects exact dense usage.
     w.dense_ = DeviceBuffer(align_up_u64(b.dense_cur));
     if (options.dense_bf16 && b.bf16_cur > 0) {
         w.bf16_ = DeviceBuffer(align_up_u64(b.bf16_cur));
     }
-    const std::uint64_t total_expert_layers = std::uint64_t(kLayers) + (has_mtp ? 1u : 0u);
-    w.experts_ = DeviceBuffer(total_expert_layers * ExpertLayerBytes::kTotal);
 
     auto* d_base   = static_cast<std::uint8_t*>(w.dense_.p);
     auto* d16_base = static_cast<std::uint8_t*>(w.bf16_.p);
@@ -379,6 +347,56 @@ ModelWeights ModelWeights::load(const SafetensorsModel& model, cudaStream_t stre
     tmp_f32.clear();
     tmp_f32.shrink_to_fit();
 
+    // Decide VRAM vs pinned host RAM split for the 40 main + optional MTP NVFP4 expert layers.
+    int gpu_layers  = kLayers;
+    bool mtp_on_gpu = has_mtp && !options.offload_mtp_experts;
+    {
+        std::size_t free_vram = 0, total_vram = 0;
+        CUDA_CHECK(cudaMemGetInfo(&free_vram, &total_vram));
+        // d_stage (128 MiB) is temporary and released at the end of load().
+        const std::uint64_t effective_free = std::uint64_t(free_vram) + d_stage.bytes;
+        std::uint64_t avail = effective_free > options.reserve_vram_bytes
+                                  ? (effective_free - options.reserve_vram_bytes)
+                                  : 0;
+
+        if (has_mtp) {
+            if (options.offload_mtp_experts || options.gpu_moe_layers == 0) {
+                mtp_on_gpu = false;
+            } else if (options.gpu_moe_layers > 0) {
+                mtp_on_gpu = true;
+            } else {
+                // Keep MTP experts in VRAM whenever >= 1 layer fits (MTP runs 3x per step).
+                mtp_on_gpu = avail >= ExpertLayerBytes::kTotal;
+            }
+            if (mtp_on_gpu && avail >= ExpertLayerBytes::kTotal) {
+                avail -= ExpertLayerBytes::kTotal;
+            }
+        }
+
+        if (options.gpu_moe_layers >= 0) {
+            gpu_layers = std::clamp(options.gpu_moe_layers, 0, kLayers);
+        } else {
+            gpu_layers = std::min<int>(kLayers, static_cast<int>(avail / ExpertLayerBytes::kTotal));
+        }
+
+        const int host_layers       = kLayers - gpu_layers;
+        const int gpu_total_layers  = gpu_layers + (has_mtp && mtp_on_gpu ? 1 : 0);
+        const int host_total_layers = host_layers + (has_mtp && !mtp_on_gpu ? 1 : 0);
+        if (gpu_total_layers > 0) {
+            w.experts_ = DeviceBuffer(std::uint64_t(gpu_total_layers) * ExpertLayerBytes::kTotal);
+        }
+        if (host_total_layers > 0) {
+            w.experts_host_ = HostRegion(std::uint64_t(host_total_layers) * ExpertLayerBytes::kTotal);
+        }
+        spdlog::info(
+            "expert placement: {}/{} main layers in VRAM ({:.2f} GiB), {} in host RAM ({:.2f} GiB), MTP={}",
+            gpu_layers, kLayers,
+            double(std::uint64_t(gpu_layers) * ExpertLayerBytes::kTotal) / double(1ull << 30),
+            host_layers,
+            double(std::uint64_t(host_layers) * ExpertLayerBytes::kTotal) / double(1ull << 30),
+            has_mtp ? (mtp_on_gpu ? "vram" : "host") : "off");
+    }
+
     // 2. Token embedding: place in VRAM when >= 4 GiB headroom remains after dense + experts
     // (eliminates 4x/step PCIe gather latency on 32 GiB GPUs), else host-mapped pinned memory.
     {
@@ -388,7 +406,10 @@ ModelWeights ModelWeights::load(const SafetensorsModel& model, cudaStream_t stre
             throw std::runtime_error("weights: embed_tokens.weight shape/dtype mismatch");
         }
         std::size_t free_vram = 0, total_vram = 0;
+        // Keep embed_tokens in host-mapped RAM whenever MoE offload is active so VRAM is reserved
+        // for GPU-resident MoE layers, KV state, and the dynamic expert cache.
         const bool can_vram =
+            (gpu_layers == kLayers) &&
             (cudaMemGetInfo(&free_vram, &total_vram) == cudaSuccess) &&
             (free_vram >= expect_bytes + (4ull << 30));
         if (can_vram) {
@@ -420,11 +441,17 @@ ModelWeights ModelWeights::load(const SafetensorsModel& model, cudaStream_t stre
     }
 
     // 3. Load 40 main layers' NVFP4 routed experts (interleaving gate/up rows into w13).
+    // Layers [0, gpu_layers) upload to VRAM; layers [gpu_layers, 40) load directly into
+    // 2 MiB hugepage host RAM (registered with CUDA below for fast PCIe DMA / UVA).
     {
-        PinnedHostBuffer layer_host(ExpertLayerBytes::kTotal);
-        auto* h_layer = static_cast<std::uint8_t*>(layer_host.data());
-        auto* d_exps  = static_cast<std::uint8_t*>(w.experts_.p);
-        const int nthreads = std::clamp(options.read_threads, 1, 16);
+        std::unique_ptr<PinnedHostBuffer> layer_host;
+        if (gpu_layers > 0) {
+            layer_host = std::make_unique<PinnedHostBuffer>(ExpertLayerBytes::kTotal);
+        }
+        auto* h_stage_layer = layer_host ? static_cast<std::uint8_t*>(layer_host->data()) : nullptr;
+        auto* d_exps        = static_cast<std::uint8_t*>(w.experts_.p);
+        auto* h_exps        = reinterpret_cast<std::uint8_t*>(w.experts_host_.data());
+        const int nthreads  = std::clamp(options.read_threads, 1, 16);
 
         constexpr std::uint64_t kGateCodeRow  = kHidden / 2;   // 1024 B
         constexpr std::uint64_t kGateScaleRow = kHidden / 16;  // 128 B
@@ -436,6 +463,11 @@ ModelWeights ModelWeights::load(const SafetensorsModel& model, cudaStream_t stre
         constexpr std::uint64_t kW2ScaleExp   = std::uint64_t(kHidden) * (kExpertInter / 16);
 
         for (int l = 0; l < kLayers; ++l) {
+            const bool on_gpu = l < gpu_layers;
+            std::uint8_t* h_layer =
+                on_gpu ? h_stage_layer
+                       : (h_exps + std::uint64_t(l - gpu_layers) * ExpertLayerBytes::kTotal);
+
             std::atomic<int> next_e{0};
             std::atomic<std::uint64_t> layer_read{0};
             std::exception_ptr err;
@@ -498,21 +530,34 @@ ModelWeights ModelWeights::load(const SafetensorsModel& model, cudaStream_t stre
             for (auto& th : pool) th.join();
             if (err) std::rethrow_exception(err);
 
-            std::uint8_t* d_layer = d_exps + std::uint64_t(l) * ExpertLayerBytes::kTotal;
-            CUDA_CHECK(cudaMemcpyAsync(d_layer, h_layer, ExpertLayerBytes::kTotal,
-                                       cudaMemcpyHostToDevice, stream));
-            CUDA_CHECK(cudaStreamSynchronize(stream));
-            w.layers_[std::size_t(l)].experts = bind_experts(d_layer);
+            LayerWeights& L  = w.layers_[std::size_t(l)];
+            L.experts_on_gpu = on_gpu;
+            if (on_gpu) {
+                std::uint8_t* d_layer = d_exps + std::uint64_t(l) * ExpertLayerBytes::kTotal;
+                CUDA_CHECK(cudaMemcpyAsync(d_layer, h_layer, ExpertLayerBytes::kTotal,
+                                           cudaMemcpyHostToDevice, stream));
+                CUDA_CHECK(cudaStreamSynchronize(stream));
+                L.experts = bind_experts(d_layer);
+                h2d_bytes += ExpertLayerBytes::kTotal;
+            } else {
+                L.host_experts = bind_experts(h_layer);
+            }
             bytes_read += layer_read.load();
-            h2d_bytes += ExpertLayerBytes::kTotal;
         }
     }
 
     // 4. Quantize MTP's 256 experts to NVFP4 on GPU (supports both fused BF16 gate_up_proj/down_proj
     // and per-expert FP8-E4M3 block-128 weight + weight_scale_inv checkpoints).
     if (has_mtp) {
-        auto* d_mtp = static_cast<std::uint8_t*>(w.experts_.p) +
-                      std::uint64_t(kLayers) * ExpertLayerBytes::kTotal;
+        DeviceBuffer d_mtp_tmp;
+        std::uint8_t* d_mtp = nullptr;
+        if (mtp_on_gpu) {
+            d_mtp = static_cast<std::uint8_t*>(w.experts_.p) +
+                    std::uint64_t(gpu_layers) * ExpertLayerBytes::kTotal;
+        } else {
+            d_mtp_tmp = DeviceBuffer(ExpertLayerBytes::kTotal);
+            d_mtp     = static_cast<std::uint8_t*>(d_mtp_tmp.p);
+        }
         if (model.contains("mtp.layers.0.mlp.experts.gate_up_proj")) {
             constexpr int kBatch = 32;
             {
@@ -665,25 +710,65 @@ ModelWeights ModelWeights::load(const SafetensorsModel& model, cudaStream_t stre
             throw std::runtime_error(
                 "weights: unsupported MTP expert layout (expected fused BF16 or per-expert FP8)");
         }
-        w.mtp_.experts = bind_experts(d_mtp);
+        w.mtp_.experts_on_gpu = mtp_on_gpu;
+        if (mtp_on_gpu) {
+            w.mtp_.experts = bind_experts(d_mtp);
+        } else {
+            auto* h_mtp = reinterpret_cast<std::uint8_t*>(w.experts_host_.data()) +
+                          std::uint64_t(kLayers - gpu_layers) * ExpertLayerBytes::kTotal;
+            CUDA_CHECK(cudaMemcpyAsync(h_mtp, d_mtp, ExpertLayerBytes::kTotal,
+                                       cudaMemcpyDeviceToHost, stream));
+            CUDA_CHECK(cudaStreamSynchronize(stream));
+            w.mtp_.host_experts = bind_experts(h_mtp);
+        }
+    }
+
+    // Pin host overflow expert region with CUDA for full PCIe 4.0 x16 DMA bandwidth + UVA fallback.
+    if (w.experts_host_.size() > 0) {
+        const bool ok = w.experts_host_.register_with_cuda();
+        auto* uva_base =
+            ok ? static_cast<std::uint8_t*>(w.experts_host_.device_ptr()) : nullptr;
+        if (uva_base != nullptr) {
+            for (int l = gpu_layers; l < kLayers; ++l) {
+                w.layers_[std::size_t(l)].experts =
+                    bind_experts(uva_base + std::uint64_t(l - gpu_layers) * ExpertLayerBytes::kTotal);
+            }
+            if (has_mtp && !mtp_on_gpu) {
+                w.mtp_.experts =
+                    bind_experts(uva_base + std::uint64_t(kLayers - gpu_layers) * ExpertLayerBytes::kTotal);
+            }
+            spdlog::info("pinned {:.2f} GiB host overflow experts with CUDA in {:.2f}s",
+                         double(w.experts_host_.size()) / double(1ull << 30),
+                         w.experts_host_.register_seconds());
+        } else {
+            spdlog::warn("cudaHostRegister failed for host overflow experts; PCIe DMA will use pageable staging");
+        }
     }
 
     CUDA_CHECK(cudaStreamSynchronize(stream));
-    w.stats_.load_seconds =
+    w.stats_.load_seconds    =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    w.stats_.bytes_read   = bytes_read;
-    w.stats_.h2d_bytes    = h2d_bytes;
-    w.stats_.dense_vram   = w.dense_.bytes + w.bf16_.bytes;
-    w.stats_.experts_vram = std::uint64_t(kLayers) * ExpertLayerBytes::kTotal;
-    w.stats_.mtp_vram     = has_mtp ? ExpertLayerBytes::kTotal : 0;
+    w.stats_.bytes_read      = bytes_read;
+    w.stats_.h2d_bytes       = h2d_bytes;
+    w.stats_.dense_vram      = w.dense_.bytes + w.bf16_.bytes;
+    w.stats_.experts_vram    = std::uint64_t(gpu_layers) * ExpertLayerBytes::kTotal;
+    w.stats_.experts_host    = w.experts_host_.size();
+    w.stats_.mtp_vram        = (has_mtp && mtp_on_gpu) ? ExpertLayerBytes::kTotal : 0;
+    w.stats_.gpu_moe_layers  = gpu_layers;
+    w.stats_.host_moe_layers = kLayers - gpu_layers;
 
-    spdlog::info("loaded Qwen4-35B-A3B in {:.2f}s: dense {:.2f} GiB, experts {:.2f} GiB, mtp {:.2f} GiB, embed {:.2f} GiB ({})",
-                 w.stats_.load_seconds,
-                 double(w.stats_.dense_vram) / double(1ull << 30),
-                 double(w.stats_.experts_vram) / double(1ull << 30),
-                 double(w.stats_.mtp_vram) / double(1ull << 30),
-                 double(w.embed_dev_.bytes ? w.embed_dev_.bytes : w.embed_.size()) / double(1ull << 30),
-                 w.embed_dev_.bytes ? "vram" : "host");
+    spdlog::info(
+        "loaded Qwen4-35B-A3B in {:.2f}s: dense {:.2f} GiB, experts {:.2f} GiB VRAM ({}/40) + {:.2f} GiB RAM ({}/40), mtp {:.2f} GiB ({}), embed {:.2f} GiB ({})",
+        w.stats_.load_seconds,
+        double(w.stats_.dense_vram) / double(1ull << 30),
+        double(w.stats_.experts_vram) / double(1ull << 30),
+        gpu_layers,
+        double(w.stats_.experts_host) / double(1ull << 30),
+        kLayers - gpu_layers,
+        double(w.stats_.mtp_vram) / double(1ull << 30),
+        has_mtp ? (mtp_on_gpu ? "vram" : "host") : "off",
+        double(w.embed_dev_.bytes ? w.embed_dev_.bytes : w.embed_.size()) / double(1ull << 30),
+        w.embed_dev_.bytes ? "vram" : "host");
     return w;
 }
 

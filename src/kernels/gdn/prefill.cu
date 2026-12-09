@@ -22,6 +22,7 @@
 
 #include "core/device.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -464,11 +465,13 @@ __global__ void __launch_bounds__(kThreads)
     }
 }
 
+constexpr std::int32_t kMaxGdnPrefillSlice = 2048;
+
 } // namespace
 
 std::size_t gdn_prefill_workspace_bytes(std::int32_t tokens) {
     require(tokens >= 1, "tokens must be positive");
-    return plan_prefill(tokens).total;
+    return plan_prefill(std::min(tokens, kMaxGdnPrefillSlice)).total;
 }
 
 void gdn_prefill(const __nv_bfloat16* conv_out, const float* g, const float* beta,
@@ -479,6 +482,18 @@ void gdn_prefill(const __nv_bfloat16* conv_out, const float* g, const float* bet
     require(aligned(conv_out, 16) && aligned(g, 4) && aligned(beta, 4) && aligned(state_in, 16) &&
                 aligned(state_out, 16) && aligned(core, 16),
             "invalid tensor pointer");
+    if (tokens > kMaxGdnPrefillSlice) {
+        for (std::int32_t off = 0; off < tokens; off += kMaxGdnPrefillSlice) {
+            const std::int32_t n = std::min(kMaxGdnPrefillSlice, tokens - off);
+            gdn_prefill(conv_out + static_cast<std::int64_t>(off) * kConvChannels,
+                        g + static_cast<std::int64_t>(off) * kValueHeads,
+                        beta + static_cast<std::int64_t>(off) * kValueHeads,
+                        off == 0 ? state_in : state_out, state_out,
+                        core + static_cast<std::int64_t>(off) * kValueDim, n, workspace,
+                        workspace_bytes, stream);
+        }
+        return;
+    }
     const PrefillLayout layout = plan_prefill(tokens);
     const std::int32_t full    = tokens / kChunk * kChunk;
     const std::int32_t tail    = tokens - full;

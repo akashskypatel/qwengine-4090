@@ -8,6 +8,9 @@ add_library(qwengine_serve_protocol STATIC
   openai_common.cpp
   openai_chat_request.cpp
   openai_chat_response.cpp
+  openai_responses_request.cpp
+  openai_responses_response.cpp
+  media_loader.cpp
   translate.cpp
   generation_outcome.cpp
   http_transport.cpp
@@ -25,6 +28,7 @@ if(TARGET qwengine_engine)
     generation_service.cpp
     http_server.cpp
     openai_chat_http.cpp
+    openai_responses_http.cpp
   )
   qwengine_internal_includes(qwengine_serve)
   target_link_libraries(qwengine_serve PUBLIC qwengine_serve_protocol qwengine_engine)

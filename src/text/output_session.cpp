@@ -6,6 +6,7 @@
 #include "text/unicode.h"
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -14,18 +15,21 @@
 
 namespace qwengine::text {
 namespace {
-constexpr std::string_view kThinkClose      = "</think>";
-constexpr std::string_view kToolCallOpen    = "<tool_call>";
-constexpr std::string_view kToolCallClose   = "</tool_call>";
-constexpr std::string_view kUtf8Replacement = "\xef\xbf\xbd";
+constexpr std::string_view kThinkClose           = "</think>";
+constexpr std::string_view kToolCallOpen         = "<tool_call>";
+constexpr std::string_view kToolCallClose        = "</tool_call>";
+constexpr std::string_view kImplicitToolCallNl   = "<tool_call>\n<function=";
+constexpr std::string_view kImplicitToolCallFlat = "<tool_call><function=";
+constexpr std::string_view kUtf8Replacement      = "\xef\xbf\xbd";
 
 // In Qwen4, </think>, <tool_call>, and </tool_call> are marked special=true in
 // tokenizer_config.json. Keep them visible to the reasoning/tool-call state machines even when
-// ordinary special tokens are suppressed.
+// ordinary special tokens are suppressed — including <tool_call> inside reasoning so a forgotten
+// </think> before a real tool call still transitions cleanly into Content/tool parsing.
 bool preserve_structural_special(std::string_view bytes, bool in_reasoning,
                                  bool parse_tools) noexcept {
     if (in_reasoning && bytes == kThinkClose) return true;
-    if (!in_reasoning && parse_tools && (bytes == kToolCallOpen || bytes == kToolCallClose)) {
+    if (parse_tools && (bytes == kToolCallOpen || bytes == kToolCallClose)) {
         return true;
     }
     return false;
@@ -130,23 +134,131 @@ struct DecoderState {
 struct SemanticThinkingState {
     std::optional<std::uint32_t> budget;
     std::string close_pending;
-    std::uint32_t model_thinking_tokens = 0;
-    std::uint32_t injected_tokens       = 0;
-    bool in_reasoning                   = false;
-    bool control_pending                = false;
-    bool applied                        = false;
+    std::string recent_text;
+    std::vector<TokenId> recent_tokens;
+    std::uint32_t model_thinking_tokens  = 0;
+    std::uint32_t last_loop_check_tokens = 0;
+    std::uint32_t injected_tokens        = 0;
+    bool in_reasoning                    = false;
+    bool control_pending                 = false;
+    bool applied                         = false;
 };
 
-void feed_semantic_thinking(SemanticThinkingState& state, std::string_view bytes) {
+bool detect_hesitation_spiral(std::string_view tail_text) noexcept {
+    if (tail_text.size() < 256U) { return false; }
+    std::string lower;
+    lower.reserve(tail_text.size());
+    for (unsigned char c : tail_text) {
+        lower.push_back(static_cast<char>(std::tolower(c)));
+    }
+    static constexpr std::array<std::string_view, 10> kStallPhrases = {
+        "let me write",
+        "writing the response",
+        "final response",
+        "no more tool calls",
+        "ok. writing",
+        "ready to write",
+        "ready to respond",
+        "now let me write",
+        "i'll write the",
+        "let's write the",
+    };
+    std::size_t hits = 0;
+    for (std::string_view phrase : kStallPhrases) {
+        std::size_t pos = 0;
+        while ((pos = lower.find(phrase, pos)) != std::string::npos) {
+            ++hits;
+            pos += phrase.size();
+            if (hits >= 5U) { return true; }
+        }
+    }
+    return false;
+}
+
+bool detect_thinking_loop(const SemanticThinkingState& state) noexcept {
+    if (state.model_thinking_tokens >= 1024U && detect_hesitation_spiral(state.recent_text)) {
+        return true;
+    }
+    const std::vector<TokenId>& recent = state.recent_tokens;
+    constexpr std::size_t kWin = 384;
+    if (recent.size() < kWin) { return false; }
+    const TokenId* w = recent.data() + (recent.size() - kWin);
+
+    // 1. Exact periodic cycle at tail: same p-token block repeated >=5x covering >=48 tokens.
+    for (std::size_t p = 1; p <= 76; ++p) {
+        const std::size_t span = std::max<std::size_t>(5U * p, 48U);
+        if (span > kWin) { continue; }
+        bool match = true;
+        for (std::size_t i = kWin - span; i + p < kWin; ++i) {
+            if (w[i] != w[i + p]) {
+                match = false;
+                break;
+            }
+        }
+        if (match) { return true; }
+    }
+
+    // 2. Degenerate low-vocabulary / jittered emit-loop detection over the 384-token tail.
+    std::array<TokenId, kWin> sorted_ids{};
+    std::copy_n(w, kWin, sorted_ids.begin());
+    std::sort(sorted_ids.begin(), sorted_ids.end());
+    std::size_t unique_cnt = 1;
+    for (std::size_t i = 1; i < kWin; ++i) {
+        if (sorted_ids[i] != sorted_ids[i - 1]) { ++unique_cnt; }
+    }
+    if (unique_cnt <= 40U) { return true; }
+
+    constexpr std::size_t kNgrams = kWin - 3U;
+    std::array<std::uint64_t, kNgrams> hashes{};
+    auto mix64 = [](std::uint64_t x) noexcept -> std::uint64_t {
+        x += 0x9E3779B97F4A7C15ULL;
+        x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
+        x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
+        return x ^ (x >> 31);
+    };
+    for (std::size_t i = 0; i < kNgrams; ++i) {
+        std::uint64_t h = mix64(static_cast<std::uint32_t>(w[i]));
+        h               = mix64(h ^ static_cast<std::uint32_t>(w[i + 1]));
+        h               = mix64(h ^ static_cast<std::uint32_t>(w[i + 2]));
+        h               = mix64(h ^ static_cast<std::uint32_t>(w[i + 3]));
+        hashes[i]       = h;
+    }
+    std::sort(hashes.begin(), hashes.end());
+    std::size_t dup_4grams = 0;
+    for (std::size_t i = 1; i < kNgrams; ++i) {
+        if (hashes[i] == hashes[i - 1]) { ++dup_4grams; }
+    }
+    return dup_4grams >= 200U; // >= 52% duplicate 4-grams in last 384 thinking tokens
+}
+
+void feed_semantic_thinking(SemanticThinkingState& state, std::string_view bytes,
+                            bool close_on_tool_call = false,
+                            bool token_is_special_tool_call = false) {
     if (!state.in_reasoning || bytes.empty()) { return; }
+    state.recent_text.append(bytes);
+    if (state.recent_text.size() > 2048U) {
+        state.recent_text.erase(0, state.recent_text.size() - 2048U);
+    }
     state.close_pending.append(bytes);
-    if (state.close_pending.find(kThinkClose) != std::string::npos) {
+    const bool hit_think_close = state.close_pending.find(kThinkClose) != std::string::npos;
+    const bool hit_implicit_tool =
+        close_on_tool_call &&
+        (token_is_special_tool_call ||
+         state.close_pending.find(kImplicitToolCallNl) != std::string::npos ||
+         state.close_pending.find(kImplicitToolCallFlat) != std::string::npos);
+    if (hit_think_close || hit_implicit_tool) {
         state.close_pending.clear();
+        state.recent_text.clear();
+        state.recent_tokens.clear();
         state.in_reasoning    = false;
         state.control_pending = false;
         return;
     }
-    const std::size_t hold = longest_suffix_prefix(state.close_pending, kThinkClose, true);
+    std::size_t hold = longest_suffix_prefix(state.close_pending, kThinkClose, true);
+    if (close_on_tool_call) {
+        hold = std::max(hold, longest_suffix_prefix(state.close_pending, kImplicitToolCallNl, true));
+        hold = std::max(hold, longest_suffix_prefix(state.close_pending, kImplicitToolCallFlat, true));
+    }
     state.close_pending.erase(0, state.close_pending.size() - hold);
 }
 
@@ -235,7 +347,8 @@ void feed_content(DecoderState& state, std::string text, const StopPolicy& polic
 
 void feed_decoded_text(DecoderState& state, std::string_view text, const StopPolicy& policy,
                        PublishedOutput& emitted, std::uint32_t committed_tokens,
-                       StopMatch* best_match) {
+                       StopMatch* best_match, bool parse_tools = false,
+                       bool token_is_special_tool_call = false) {
     if (!state.in_reasoning) {
         feed_content(state, std::string(text), policy, emitted, committed_tokens, best_match);
         return;
@@ -256,7 +369,40 @@ void feed_decoded_text(DecoderState& state, std::string_view text, const StopPol
         return;
     }
 
-    const std::size_t hold = longest_suffix_prefix(state.think_marker_pending, kThinkClose, true);
+    // Long-context recovery: if the model forgets </think> and directly emits a tool call
+    // (either via Qwen4's dedicated special <tool_call> token or literal <tool_call>\n<function=),
+    // implicitly close Reasoning right before <tool_call> and route it to Content/tool parsing
+    // instead of returning output=0, tool_calls=0.
+    if (parse_tools) {
+        std::size_t tc_pos = std::string::npos;
+        if (token_is_special_tool_call) {
+            tc_pos = state.think_marker_pending.find(kToolCallOpen);
+        }
+        if (tc_pos == std::string::npos) {
+            tc_pos = state.think_marker_pending.find(kImplicitToolCallNl);
+        }
+        if (tc_pos == std::string::npos) {
+            tc_pos = state.think_marker_pending.find(kImplicitToolCallFlat);
+        }
+        if (tc_pos != std::string::npos) {
+            feed_channel(state, OutputChannel::Reasoning,
+                         std::string_view(state.think_marker_pending).substr(0, tc_pos), policy,
+                         emitted, committed_tokens, best_match);
+            close_channel(state, OutputChannel::Reasoning, emitted);
+            std::string content = state.think_marker_pending.substr(tc_pos);
+            state.think_marker_pending.clear();
+            state.in_reasoning          = false;
+            state.strip_content_leading = false;
+            feed_content(state, std::move(content), policy, emitted, committed_tokens, best_match);
+            return;
+        }
+    }
+
+    std::size_t hold = longest_suffix_prefix(state.think_marker_pending, kThinkClose, true);
+    if (parse_tools) {
+        hold = std::max(hold, longest_suffix_prefix(state.think_marker_pending, kImplicitToolCallNl, true));
+        hold = std::max(hold, longest_suffix_prefix(state.think_marker_pending, kImplicitToolCallFlat, true));
+    }
     const std::size_t safe = state.think_marker_pending.size() - hold;
     feed_channel(state, OutputChannel::Reasoning,
                  std::string_view(state.think_marker_pending).substr(0, safe), policy, emitted,
@@ -266,10 +412,12 @@ void feed_decoded_text(DecoderState& state, std::string_view text, const StopPol
 
 void feed_token_bytes(DecoderState& state, std::string_view bytes, const StopPolicy& policy,
                       PublishedOutput& emitted, std::uint32_t committed_tokens,
-                      StopMatch* best_match) {
+                      StopMatch* best_match, bool parse_tools = false,
+                      bool token_is_special_tool_call = false) {
     state.utf8_pending.append(bytes);
     const std::string text = consume_generated_utf8(state.utf8_pending);
-    feed_decoded_text(state, text, policy, emitted, committed_tokens, best_match);
+    feed_decoded_text(state, text, policy, emitted, committed_tokens, best_match, parse_tools,
+                      token_is_special_tool_call);
 }
 
 void terminalize(DecoderState& state, const StopPolicy& policy, PublishedOutput& emitted,
@@ -321,10 +469,9 @@ public:
         }
         state.in_reasoning        = split_reasoning;
         semantic.budget           = thinking.budget;
-        // The presentation decoder already tracks normal reasoning output. Keep the independent
-        // semantic tracker dormant unless a cap needs it, so the default unlimited path does not
-        // decode every model token twice.
-        semantic.in_reasoning = starts_in_reasoning && thinking.budget.has_value();
+        // Always track thinking semantically when reasoning starts so loop-guard and
+        // premature-EOS recovery remain active even when no explicit thinking_budget is set.
+        semantic.in_reasoning = starts_in_reasoning;
     }
 
     std::shared_ptr<const Tokenizer> tokenizer;
@@ -417,9 +564,29 @@ OutputDecision OutputSession::preview_model(std::span<const TokenId> tokens,
     };
 
     for (std::size_t index = 0; index < tokens.size(); ++index) {
-        const std::uint32_t count          = static_cast<std::uint32_t>(index + 1);
-        const TokenId token                = tokens[index];
+        const std::uint32_t count      = static_cast<std::uint32_t>(index + 1);
+        const TokenId token            = tokens[index];
         const DecodedTokenView decoded = impl_->tokenizer->decoded_token(token);
+        const bool is_special_tool_call =
+            impl_->parse_tools && decoded.special && decoded.bytes == kToolCallOpen;
+
+        const bool stop_token =
+            std::find(impl_->policy.token_ids.begin(), impl_->policy.token_ids.end(), token) !=
+            impl_->policy.token_ids.end();
+        const bool premature_eos_in_think =
+            stop_token && impl_->preview_state.in_reasoning &&
+            impl_->preview_semantic.in_reasoning && !impl_->preview_semantic.applied &&
+            impl_->thinking_control_tokens != nullptr &&
+            (total_budget_remaining - static_cast<std::uint32_t>(index)) >=
+                impl_->thinking_control_tokens->size() + 1U;
+        if (premature_eos_in_think) {
+            // Model prematurely emitted <|im_end|> while still inside <think> with zero visible
+            // output. Intercept the bogus stop token and inject the canonical </think> close so
+            // the model immediately emits its real answer / tool call instead of a blank reply.
+            impl_->preview_semantic.control_pending = true;
+            return complete(static_cast<std::uint32_t>(index), FinishReason::None,
+                            ContinuationAction::ApplyTargetControl);
+        }
 
         if (impl_->preview_state.in_reasoning) { ++impl_->preview_state.reasoning_tokens; }
         if (impl_->preview_semantic.in_reasoning) {
@@ -428,12 +595,16 @@ OutputDecision OutputSession::preview_model(std::span<const TokenId> tokens,
                 impl_->preview_semantic.model_thinking_tokens > *impl_->preview_semantic.budget) {
                 throw std::logic_error("model output exceeded the licensed thinking budget");
             }
-            feed_semantic_thinking(impl_->preview_semantic, decoded.bytes);
+            impl_->preview_semantic.recent_tokens.push_back(token);
+            if (impl_->preview_semantic.recent_tokens.size() > 512U) {
+                impl_->preview_semantic.recent_tokens.erase(
+                    impl_->preview_semantic.recent_tokens.begin(),
+                    impl_->preview_semantic.recent_tokens.begin() + 128);
+            }
+            feed_semantic_thinking(impl_->preview_semantic, decoded.bytes, impl_->parse_tools,
+                                   is_special_tool_call);
         }
 
-        const bool stop_token =
-            std::find(impl_->policy.token_ids.begin(), impl_->policy.token_ids.end(), token) !=
-            impl_->policy.token_ids.end();
         DecoderState before_state;
         PublishedOutput before_output;
         if (stop_token && !impl_->policy.publish_stop_token) {
@@ -448,7 +619,7 @@ OutputDecision OutputSession::preview_model(std::span<const TokenId> tokens,
                                         impl_->parse_tools);
         const std::string_view bytes = keep_bytes ? decoded.bytes : std::string_view{};
         feed_token_bytes(impl_->preview_state, bytes, impl_->policy, impl_->preview_output, count,
-                         &match);
+                         &match, impl_->parse_tools, is_special_tool_call);
 
         if (match.found) {
             impl_->preview_state = terminal_state(std::move(impl_->preview_state));
@@ -472,8 +643,24 @@ OutputDecision OutputSession::preview_model(std::span<const TokenId> tokens,
         terminalize(impl_->preview_state, impl_->policy, impl_->preview_output, count);
         return complete(count, limit_reason);
     }
-    if (impl_->preview_semantic.in_reasoning && impl_->preview_semantic.budget &&
-        impl_->preview_semantic.model_thinking_tokens == *impl_->preview_semantic.budget) {
+    const std::uint32_t after_round = total_budget_remaining - count;
+    const bool can_inject_control =
+        impl_->thinking_control_tokens != nullptr &&
+        after_round >= impl_->thinking_control_tokens->size() + 1U;
+    bool loop_detected = false;
+    if (impl_->preview_semantic.in_reasoning && can_inject_control &&
+        impl_->preview_semantic.model_thinking_tokens >= 512U &&
+        impl_->preview_semantic.model_thinking_tokens -
+                impl_->preview_semantic.last_loop_check_tokens >=
+            64U) {
+        impl_->preview_semantic.last_loop_check_tokens =
+            impl_->preview_semantic.model_thinking_tokens;
+        loop_detected = detect_thinking_loop(impl_->preview_semantic);
+    }
+    if (impl_->preview_semantic.in_reasoning &&
+        ((impl_->preview_semantic.budget &&
+          impl_->preview_semantic.model_thinking_tokens == *impl_->preview_semantic.budget) ||
+         loop_detected)) {
         impl_->preview_semantic.control_pending = true;
         return complete(count, FinishReason::None, ContinuationAction::ApplyTargetControl);
     }

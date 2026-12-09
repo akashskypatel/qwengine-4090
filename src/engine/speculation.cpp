@@ -42,12 +42,19 @@ const char* to_string(SpecSource s) {
   return "?";
 }
 
-SpeculationController::SpeculationController(SpeculationMode mode, int max_mtp, int max_lookup)
+SpeculationController::SpeculationController(SpeculationMode mode, int max_mtp, int max_lookup,
+                                             bool hybrid_offload)
     : mode_(mode),
       max_mtp_(std::clamp(max_mtp, 0, kMaxModelDrafts)),
-      max_lookup_(std::clamp(max_lookup, 0, kMaxLookupDrafts)) {
+      max_lookup_(std::clamp(max_lookup, 0, kMaxLookupDrafts)),
+      hybrid_offload_(hybrid_offload) {
   if (mode_ == SpeculationMode::DFlash || max_mtp_ > kMaxMtpDrafts) {
     mtp_accept_ = kDflashAcceptance;
+  }
+  if (hybrid_offload_) {
+    // On hybrid GPU+CPU offload, verify latency scales meaningfully with step width T (~20%/tok),
+    // unlike 100% GPU-resident execution (~6%/tok).
+    token_share_ = 0.20;
   }
 }
 
@@ -112,12 +119,13 @@ SpecDecision SpeculationController::decide(int mtp_drafts_available, int lookup_
   const bool dflash_mode = max_mtp_ > kMaxMtpDrafts;
   // Walk widths in increasing order; a candidate must beat the best by a relative margin, so
   // ties keep the smaller T (and MTP over lookup at equal T).
-  // For DFlash2 (block=7), all 7 drafts are generated in one fixed-cost parallel forward pass
-  // and T=8 costs only ~20% more than T=4, so avoid shrinking DFlash2 into intermediate widths
-  // (k=1..6) where LMS latency noise traps it below optimal throughput; compare full-block DFlash2
-  // directly against Prompt Lookup (1..klook) and plain decode.
+  // On 100% GPU-resident setups, DFlash2 T=8 costs only ~20% more than T=4, so we pin DFlash2 to
+  // full-block k=7 against Lookup and plain decode. On hybrid GPU+CPU offload, CPU verify cost
+  // scales ~linearly with T, so allowing adaptive k=1..kmtp lets DFlash2 stay fast at k=3..5 on
+  // medium-entropy prose/non-English text while still selecting k=7 on high-acceptance code.
+  const bool pin_full_dflash = dflash_mode && !hybrid_offload_;
   for (int k = 1; k <= std::max(kmtp, klook); ++k) {
-    if (k <= kmtp && (!dflash_mode || k == kmtp)) {
+    if (k <= kmtp && (!pin_full_dflash || k == kmtp)) {
       const double v = value(SpecSource::Mtp, k);
       if (v > best.value * (1.0 + 1e-9)) best = {SpecSource::Mtp, k, v};
     }
@@ -126,18 +134,24 @@ SpecDecision SpeculationController::decide(int mtp_drafts_available, int lookup_
       if (v > best.value * (1.0 + 1e-9)) best = {SpecSource::Lookup, k, v};
     }
   }
-  // Probe: one draft more or fewer than the best choice, from its source (from plain decode: the
-  // first draft of a source that has one), so that γ keeps being observed. The rounds between
-  // probes grow with the throughput the model expects a probe to lose, which keeps that loss
-  // within kProbeBudget.
-  if (!dflash_mode && (kmtp > 0 || klook > 0) && ++since_probe_ >= kProbeInterval) {
+  // Probe: periodically observe adjacent widths (and wake up from plain decode if acceptance
+  // recovers when generation transitions from high-entropy prose into structured code/tool calls).
+  const bool allow_probe = !pin_full_dflash || best.source == SpecSource::None;
+  if (allow_probe && (kmtp > 0 || klook > 0) && ++since_probe_ >= kProbeInterval) {
     const SpecSource source = best.source != SpecSource::None
                                   ? best.source
                                   : (kmtp > 0 ? SpecSource::Mtp : SpecSource::Lookup);
     const int available = source == SpecSource::Mtp ? kmtp : klook;
-    const int wider = best.k + 1 <= available ? best.k + 1 : 0;
-    const int narrower = best.k - 1 >= 1 ? best.k - 1 : 0;
-    const int k = probe_wider_ ? (wider ? wider : narrower) : (narrower ? narrower : wider);
+    int k = 0;
+    if (pin_full_dflash && source == SpecSource::Mtp) {
+      k = available;
+    } else if (best.source == SpecSource::None && dflash_mode && source == SpecSource::Mtp) {
+      k = std::min(available, 3);
+    } else {
+      const int wider = best.k + 1 <= available ? best.k + 1 : 0;
+      const int narrower = best.k - 1 >= 1 ? best.k - 1 : 0;
+      k = probe_wider_ ? (wider ? wider : narrower) : (narrower ? narrower : wider);
+    }
     if (k > 0) {
       const double probe_value = value(source, k);
       // Tokens the best choice commits during the probe's step, less the probe's own, in rounds
