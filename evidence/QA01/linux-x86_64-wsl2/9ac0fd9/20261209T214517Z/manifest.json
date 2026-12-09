@@ -1,0 +1,61 @@
+{
+  "task_id": "QA01",
+  "phase": "PRE-LIVE",
+  "platform": "linux-x86_64-wsl2",
+  "run_id": "20261209T214517Z",
+  "source": {
+    "repo": "qwengine-4090",
+    "commit": "9ac0fd96f848a689105efb9177aa76628541c44c",
+    "branch": "traycer/qwengine-4090-dapper-sparrow",
+    "tree": "/home/vscode/qwengine-qa01 (pure git archive export; NOT a git tree by design)",
+    "source_archive": {
+      "file": "qa01-source.tar (git archive of the commit, created on the Windows host with git -c core.autocrlf=false)",
+      "sha256": "6e573efe129d792edf17362e94e31e2044592107904b6659caa9eb3147c77cfc",
+      "bytes": 9052160,
+      "verified_fail_closed_on_this_host": true,
+      "verification": "build script step 0 recomputes the archive sha256 and refuses to proceed on any mismatch (build-console.log); the archive itself was identity-verified against the git tree AND the T00-R01 reference manifest on the Windows host BEFORE transfer (../windows-host/9ac0fd9/20261209T214517Z/qa01-reference-check-real.log) — R01-01/R01-02 satisfied before the candidate build"
+    },
+    "reference_identity_on_this_host": "qa01_pre_live.sh step 3 records 'no source/reference arguments given — SKIPPED' because the extracted tree is not a git tree; the identity chain is: Windows reference check (commit + archive sha + manifest checksum) -> archive sha256 fail-closed re-verification here -> build. This is recorded, not silent."
+  },
+  "host": {
+    "os": "AlmaLinux 8.10 (Cerulean Leopard) on WSL2, kernel 6.18.58.1-microsoft-standard-WSL2, x86_64",
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core",
+    "compilers": "GCC 14.2.1 (gcc-toolset-14) + CUDA 13.4 V13.4.92 (nvcc)",
+    "build_tools": "CMake 4.4.4, Ninja 1.13.2",
+    "python": "3.12.12 (venv at ~/qwengine-t00/.tools/venv)",
+    "toolchain_deviation": "The WSL build reuses the T00-R01 private CUDA toolkit (~/qwengine-t00/.cuda-toolkit/nvidia/cu13) and venv instead of reinstalling; both were re-verified fail-closed before use. Recorded as a deviation from a from-scratch qualification host.",
+    "gpu": {
+      "used": "NVIDIA GeForce RTX 4090 (CUDA_VISIBLE_DEVICES=0), compute capability 8.9 (sm_89), driver 617.42, UUID GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce",
+      "free_vram_before": "2072 MiB",
+      "free_vram_after": "2072 MiB",
+      "note": "All suites ran sequentially and fit; no VRAM growth across the run (gpu-before.log / gpu-after.log). The second GPU (RTX 3080, SM 8.6) cannot execute sm_89 code and was never used. A physical GPU was NOT a reason to defer any test: every eligible model-free test ran."
+    }
+  },
+  "build": {
+    "command": "qa01-wsl-build.sh (included): cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DQWENGINE_BUILD_TESTS=ON ... ; ninja",
+    "result": "BUILD_RC=0; 256/256 targets; DEV_BUILD_DONE",
+    "test_executable_hashes": "all 8 test executables hashed sha256 fail-closed (hashes-dev-tests.txt); the run refuses if any is missing",
+    "ctest_registry": "17 tests registered (ctest-list.txt): 8 suite tests (original 7 + t00_repro), 3 FINAL_LIVE subcase tests, 6 Python PRE_LIVE tests"
+  },
+  "run": {
+    "command": "qa01-wsl-run.sh (included) -> tests/qa01_pre_live.sh --build-dir build --ctest-exclude '^t00_repro$'",
+    "runner_exit": 0,
+    "steps": [
+      "1. required infrastructure present (python3 3.12.12) — R01-04: absence would be explicit BLOCKED, never a silent pass",
+      "2. env hygiene: every QWENGINE_* model/artifact env var unset before any test (QA01-V00)",
+      "3. reference identity: recorded SKIPPED on this host (not a git tree; chain documented in source.reference_identity_on_this_host)",
+      "4. required-test inventory vs live CTest registry: PASS (17 tests: 14 PRE_LIVE, 3 FINAL_LIVE) — R01-04; a required test can never silently disappear",
+      "5. filtered PRE_LIVE run ONLY: ctest -L '^PRE_LIVE' --output-on-failure -E '^t00_repro$' — never unrestricted CTest before QA04 (R01-05)"
+    ],
+    "result": "13/13 PRE_LIVE tests passed in 9.98 s (qa01-pre-live-run.log); 100% tests passed; runner exit 0",
+    "t00_repro_exclusion": "Excluded via the explicit audited filter -E '^t00_repro$' per the T00 review disposition (T00 -> BUILD VERIFIED; do not repeat stock reproductions). t00_repro remains REGISTERED in the inventory and CTest registry; its last executed PASS is the T00-R01 evidence run 20261209T210246Z (evidence/T00-R01/) — recorded PASS-BY-REFERENCE.",
+    "final_live_subcases": "text_and_spec.frontend, loop.loop_weights_real, vision_mrope.vision_weights were NOT run (DEFERRED-LIVE until after QA04). Their SKIP(DEFERRED-LIVE) lines are visible in the suite-level output (qa01-pre-live-verbose.log).",
+    "verbose_rerun": "The identical audited allowlist was re-run with -V solely to capture assertion-level output and the explicit SKIP lines (qa01-pre-live-verbose.log): 13/13 passed again, 4 visible SKIP lines (3 SKIP(DEFERRED-LIVE) + 1 SKIP(fixture)).",
+    "fail_closed_gate_evidence": "qa01-pre-live-run-attempt2-inventory-gate.log is preserved from a superseded attempt (commit e770d6f): the inventory gate refused to proceed on a registry/inventory mismatch and no test ran. Root cause was a checker parsing bug (ctest json-v1 carries labels under 'properties', not a top-level 'labels' key; fixed in the final commit 9ac0fd9). Preserved to demonstrate the R01-04 fail-closed gate working live."
+  },
+  "model": {
+    "loaded": false,
+    "downloaded": false,
+    "note": "QA04 freeze respected: no model file fetched, opened or loaded on this host; no inference process started; the real-artifact guards were exercised in negative mode by qa01_guard_selftest (10/10). T00-V02 and QA01-V02 remain DEFERRED-LIVE."
+  }
+}

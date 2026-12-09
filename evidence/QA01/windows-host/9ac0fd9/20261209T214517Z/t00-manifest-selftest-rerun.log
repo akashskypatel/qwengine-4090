@@ -1,0 +1,33 @@
+[ ok ] positive: repository runtime-manifest.json
+[ ok ] positive: synthetic valid manifest
+[ ok ] positive: synthetic manifest matching expected identity
+[ ok ] negative: missing top-level section (serving)
+[ ok ] negative: missing model.revision
+[ ok ] negative: missing model.files
+[ ok ] negative: incorrect field type (model.repo_id as int)
+[ ok ] negative: incorrect field type (serving.port as string)
+[ ok ] negative: incorrect field type (runtime.cuda_packages as object)
+[ ok ] negative: boolean true as integer file size
+[ ok ] negative: boolean false as integer file size
+[ ok ] negative: boolean true as serving.port
+[ ok ] negative: malformed revision (39 hex digits)
+[ ok ] negative: malformed revision (non-hex characters)
+[ ok ] negative: malformed revision (integer, not a string)
+[ ok ] negative: malformed checksum (63 hex digits)
+[ ok ] negative: malformed checksum (non-hex character)
+[ ok ] negative: unsafe model directory ('..')
+[ ok ] negative: unsafe model directory ('.')
+[ ok ] negative: unsafe file path (parent traversal)
+[ ok ] negative: unsafe file path (absolute)
+[ ok ] negative: unsafe file path (embedded traversal)
+[ ok ] negative: unsafe file path (backslash)
+[ ok ] negative: duplicate package pin in cuda_packages
+[ ok ] negative: duplicate package pin in build_tools
+[ ok ] negative: unexpected reference identity (repo)
+[ ok ] negative: unexpected reference identity (revision)
+[ ok ] negative: malformed JSON text
+[ ok ] negative: manifest root is a list
+[ ok ] negative: file entry missing sha256
+
+30 cases, 30 behaved as expected, 0 failed
+PASS: t00_manifest_check_selftest (positive and negative cases all behaved)

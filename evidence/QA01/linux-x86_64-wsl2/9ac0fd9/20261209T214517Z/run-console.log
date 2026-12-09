@@ -1,0 +1,56 @@
+== pre-run GPU state ==
+Wed Dec  9 22:01:12 UTC 2026
+index, name, uuid, memory.total [MiB], memory.free [MiB], driver_version
+0, NVIDIA GeForce RTX 4090, GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce, 24564 MiB, 2072 MiB, 617.42
+1, NVIDIA GeForce RTX 3080, GPU-2281aef8-2cda-f4c2-4e51-88f25c7df107, 12288 MiB, 9219 MiB, 617.42
+== env hygiene + reference/inventory + filtered PRE_LIVE run ==
+== 1. required test infrastructure: /home/vscode/qwengine-t00/.tools/venv/bin/python3 ==
+Python 3.12.12
+== 2. env hygiene: unsetting every QWENGINE_* model/artifact env var ==
+== 3. reference identity: no source/reference arguments given — SKIPPED (record it) ==
+== 4. required-test inventory vs CTest registry ==
+PASS: CTest registry matches the required-test inventory (17 tests: 14 PRE_LIVE, 3 FINAL_LIVE)
+== 5. PRE_LIVE allowlist run (ctest -L '^PRE_LIVE' --output-on-failure) ==
+   excluding per explicit audited filter: -E '^t00_repro$' (record the reason)
+Test project /home/vscode/qwengine-qa01/build
+      Start  1: nvfp4_moe
+ 1/13 Test  #1: nvfp4_moe ........................   Passed    3.17 sec
+      Start  2: ple_and_kernels
+ 2/13 Test  #2: ple_and_kernels ..................   Passed    0.55 sec
+      Start  3: text_and_spec
+ 3/13 Test  #3: text_and_spec ....................   Passed    0.00 sec
+      Start  4: dflash2
+ 4/13 Test  #4: dflash2 ..........................   Passed    0.92 sec
+      Start  5: loop
+ 5/13 Test  #5: loop .............................   Passed    0.57 sec
+      Start  6: hybrid_moe
+ 6/13 Test  #6: hybrid_moe .......................   Passed    1.94 sec
+      Start  7: vision_mrope
+ 7/13 Test  #7: vision_mrope .....................   Passed    0.49 sec
+      Start 11: t00_manifest_selftest
+ 8/13 Test #11: t00_manifest_selftest ............   Passed    0.65 sec
+      Start 12: qa01_guard_selftest
+ 9/13 Test #12: qa01_guard_selftest ..............   Passed    0.67 sec
+      Start 13: qa01_inventory_check
+10/13 Test #13: qa01_inventory_check .............   Passed    0.11 sec
+      Start 14: qa01_inventory_selftest
+11/13 Test #14: qa01_inventory_selftest ..........   Passed    0.29 sec
+      Start 15: qa01_reference_selftest
+12/13 Test #15: qa01_reference_selftest ..........   Passed    0.39 sec
+      Start 16: qa01_artifact_selftest
+13/13 Test #16: qa01_artifact_selftest ...........   Passed    0.23 sec
+
+100% tests passed out of 13
+
+Label Time Summary:
+PRE_LIVE    =   9.97 sec*proc (13 tests)
+
+Total Test time (real) =   9.98 sec
+== pre-live runner exit: 0 ==
+== post-run GPU state ==
+Wed Dec  9 22:01:22 UTC 2026
+index, name, uuid, memory.total [MiB], memory.free [MiB], driver_version
+0, NVIDIA GeForce RTX 4090, GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce, 24564 MiB, 2072 MiB, 617.42
+1, NVIDIA GeForce RTX 3080, GPU-2281aef8-2cda-f4c2-4e51-88f25c7df107, 12288 MiB, 9217 MiB, 617.42
+== QA01 PRE_LIVE run exit: 0 ==
+QA01_WSL_RUN_EXIT=0

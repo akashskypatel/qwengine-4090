@@ -1,0 +1,48 @@
+{
+  "task_id": "QA01",
+  "phase": "PRE-LIVE",
+  "platform": "windows-host",
+  "run_id": "20261209T214517Z",
+  "source": {
+    "repo": "qwengine-4090",
+    "commit": "9ac0fd96f848a689105efb9177aa76628541c44c",
+    "branch": "traycer/qwengine-4090-dapper-sparrow",
+    "worktree_state": "clean at capture time for tracked files (only the untracked evidence dir; the reference check's --require-clean semantics ignore untracked files — see notes)",
+    "source_archive": {
+      "file": "qa01-source.tar (git archive of the commit, created on the Windows host)",
+      "sha256": "6e573efe129d792edf17362e94e31e2044592107904b6659caa9eb3147c77cfc",
+      "bytes": 9052160,
+      "export_command": "git -c core.autocrlf=false archive --format=tar <commit>",
+      "export_deviation": "This Windows host has core.autocrlf=true, and git archive smudges text files to CRLF (verified: an autocrlf-default archive contained CRLF shell scripts, which break bash with 'set: pipefail: invalid option name'). The QA01 export therefore pins core.autocrlf=false so the archive is the pure LF blob content — the exact committed tree.",
+      "purpose": "identity-verified export of the candidate tree built and tested on WSL2 (linux-x86_64-wsl2 platform dir)"
+    },
+    "reference_identity_verified_before_export": "tests/qa01_reference_check.py --mode all passed on this host BEFORE the archive was transferred to WSL2 (qa01-reference-check-real.log): HEAD == pinned 9ac0fd96..., tree clean for tracked files (--require-clean), archive sha256 == pinned 6e573efe..., reference-manifest checksum == 8bb1e76e942f8ad7bcf37a1a90997b03bde93a22df2777e01f325a987a2f0471, checkpoint repo_id/revision match runtime-manifest.json (R01-01/R01-02)"
+  },
+  "host": {
+    "os": "Microsoft Windows 11 Pro (10.0.26300) AMD64",
+    "python": "3.14.5",
+    "gpu_used": "none (host-only Python tooling; the CUDA suites run on the WSL2 qualification host)"
+  },
+  "scope": {
+    "ran_here": [
+      "qa01_inventory_check_selftest.py (11 cases)",
+      "qa01_reference_check_selftest.py (14 cases, incl. the untracked-files-don't-fail --require-clean semantics case)",
+      "qa01_artifact_check_selftest.py (10 cases)",
+      "t00_manifest_check_selftest.py re-run (30 cases, regression)",
+      "qa01_reference_check.py against the REAL repo state (positive case, incl. the T00-R01 reference manifest checksum)"
+    ],
+    "not_ran_here": [
+      "qa01_guard_selftest.py — requires the built CUDA test executables; runs on the WSL2 dev build",
+      "CUDA suite tests — native Windows build is W05 scope (not implemented); WSL2 is the qualification platform for this run"
+    ]
+  },
+  "notes": {
+    "require_clean_semantics": "qa01_reference_check.py --require-clean fails on modifications to TRACKED files only (git status --porcelain --untracked-files=no). Untracked files (evidence collected during the run, build artifacts) do not modify the pinned source; the authoritative build input is the sha256-verified archive export, checked separately. Pinned by a dedicated selftest case; the modified-tracked-file negative case still fails closed.",
+    "commit_history_note": "The QA01 implementation commit was amended twice before qualification (a176a63 -> e770d6f -> 9ac0fd9): (1) folded in the --require-clean tracked-files-only semantics refinement + selftest case; (2) folded in two fixes found while capturing evidence — the inventory checker's registry parsing now reads labels from the ctest json-v1 'properties' schema (the first WSL run fail-closed on a phantom label mismatch because json-v1 carries no top-level 'labels' key; the labels themselves were always set correctly in CMake), and test_loop_weights_real now owns its CUDA stream (created only after the sidecar check) so every guard/fixture failure path is host-only. The archive and all identity references were regenerated from the final commit; no pushed ref ever contained the intermediate commits."
+  },
+  "model": {
+    "loaded": false,
+    "downloaded": false,
+    "note": "QA04 freeze respected: no model file fetched, opened or loaded; every identity above derives from the pinned runtime-manifest.json (metadata) or the git tree. No inference process started. T00-V02 and QA01-V02 remain DEFERRED-LIVE."
+  }
+}

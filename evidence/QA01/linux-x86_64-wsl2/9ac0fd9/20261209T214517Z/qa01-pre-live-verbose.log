@@ -1,0 +1,281 @@
+UpdateCTestConfiguration  from :/home/vscode/qwengine-qa01/build/DartConfiguration.tcl
+Test project /home/vscode/qwengine-qa01/build
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 1
+      Start  1: nvfp4_moe
+
+1: Test command: /home/vscode/qwengine-qa01/build/tests/test_nvfp4_moe
+1: Working Directory: /home/vscode/qwengine-qa01/build/tests
+1: Test timeout computed to be: 10000000
+1: [test_nvfp4_moe]
+1:   MoE T=1 prefill_rel_rmse=0.0016571 decode_rel_rmse=2.10957e-07 dec_vs_pre=0.00165709
+1:   MoE T=4 prefill_rel_rmse=0.00166795 decode_rel_rmse=2.27167e-07 dec_vs_pre=0.00166795
+1:   MoE T=8 prefill_rel_rmse=0.0016439 decode_rel_rmse=1.6332e-07 dec_vs_pre=0.0016439
+1:   MoE T=35 prefill_rel_rmse=0.00177494
+1:   quantize_bf16_to_fp8_row rel_rmse=0.0264981
+1:   quantize_bf16_to_nvfp4_experts rel_rmse=0.0951155
+1:   quantize_fp8_block128_to_nvfp4_experts rel_rmse=0.0948936
+1: PASS
+ 1/13 Test  #1: nvfp4_moe ........................   Passed    1.37 sec
+test 2
+      Start  2: ple_and_kernels
+
+2: Test command: /home/vscode/qwengine-qa01/build/tests/test_ple_and_kernels
+2: Working Directory: /home/vscode/qwengine-qa01/build/tests
+2: Test timeout computed to be: 10000000
+2: [test_ple_and_kernels]
+2:   ngram_row_ids ok
+2:   ple_dequant max_abs_err=0
+2:   ple_gather_dequant (device VRAM) bit-exact ok
+2:   warp-bitonic sampling & sample_drafts ok
+2:   gr_norm_down vs unfused rel_rmse=0 inj_max_err=1.78814e-07
+2: PASS
+ 2/13 Test  #2: ple_and_kernels ..................   Passed    0.57 sec
+test 3
+      Start  3: text_and_spec
+
+3: Test command: /home/vscode/qwengine-qa01/build/tests/test_text_and_spec
+3: Working Directory: /home/vscode/qwengine-qa01/build/tests
+3: Test timeout computed to be: 10000000
+3: [test_text_and_spec]
+3: SKIP(DEFERRED-LIVE): frontend — no artifact path requested via the explicit env var (real artifacts load only in FINAL_LIVE after QA04 with QWENGINE_ALLOW_FINAL_LIVE=1)
+3:   reasoning_effort & cli_common ok
+3:   speculation_controller ok
+3:   openai_responses protocol ok
+3: PASS test_text_and_spec (default: all PRE_LIVE subcases; FINAL_LIVE subcases gated)
+ 3/13 Test  #3: text_and_spec ....................   Passed    0.00 sec
+test 4
+      Start  4: dflash2
+
+4: Test command: /home/vscode/qwengine-qa01/build/tests/test_dflash2
+4: Working Directory: /home/vscode/qwengine-qa01/build/tests
+4: Test timeout computed to be: 10000000
+4: PASS dflash_topk16 (7x248320 exact match + tie-break)
+4: PASS dflash_conv_prepare (max_err=0.000000 <= 0.000010)
+4: PASS dflash_conv_finish_res (max_err=0.000000 <= 0.000010)
+4: PASS dflash_conv_finish_norm (max_err=0.000000 <= 0.020000)
+4: PASS dflash_swa_attention (ring wrap F=2500) (max_err=0.000122 <= 0.015000)
+4: PASS dflash_select_candidates (exact greedy match)
+4: PASS dflash_score_supplement_fp8 + merge (max_err=9.54e-07, supp_winners=112)
+4: ALL DFLASH2 KERNEL UNIT TESTS PASSED
+ 4/13 Test  #4: dflash2 ..........................   Passed    0.94 sec
+test 5
+      Start  5: loop
+
+5: Test command: /home/vscode/qwengine-qa01/build/tests/test_loop
+5: Working Directory: /home/vscode/qwengine-qa01/build/tests
+5: Test timeout computed to be: 10000000
+5: SKIP(DEFERRED-LIVE): loop_weights_real — no artifact path requested via the explicit env var (real artifacts load only in FINAL_LIVE after QA04 with QWENGINE_ALLOW_FINAL_LIVE=1)
+5: PASS test_workspace_entry
+5: PASS test_mixer_and_cd
+5: PASS test_state_multi_pass
+5: PASS test_loop (default: all PRE_LIVE subcases; FINAL_LIVE subcases gated)
+ 5/13 Test  #5: loop .............................   Passed    0.53 sec
+test 6
+      Start  6: hybrid_moe
+
+6: Test command: /home/vscode/qwengine-qa01/build/tests/test_hybrid_moe
+6: Working Directory: /home/vscode/qwengine-qa01/build/tests
+6: Test timeout computed to be: 10000000
+6: [test_hybrid_moe]
+6:   host AVX-512 BF16=yes default_cpu_threads=3
+6: [2026-12-09 14:01:49.235] [info] MoE offload ready: mode=cache (avx512_bf16=yes), pool=900 MiB (533 expert slots, prefill=double-buf DMA), cpu_threads=0
+6:   decode mode=cache M=1 max_rel_rmse=0 hits=16 misses=8 cpu=0 promos=0
+6:   decode mode=cache M=4 max_rel_rmse=0 hits=100 misses=20 cpu=0 promos=0
+6:   decode mode=cache M=8 max_rel_rmse=0 hits=282 misses=30 cpu=0 promos=0
+6: [2026-12-09 14:01:49.263] [info] MoE offload ready: mode=cpu (avx512_bf16=yes), pool=440 MiB (260 expert slots, prefill=single-buf DMA), cpu_threads=3
+6:   decode mode=cpu M=1 max_rel_rmse=1.39828e-06 hits=0 misses=0 cpu=24 promos=0
+6:   decode mode=cpu M=4 max_rel_rmse=6.38395e-07 hits=0 misses=0 cpu=120 promos=0
+6:   decode mode=cpu M=8 max_rel_rmse=9.15023e-05 hits=0 misses=0 cpu=312 promos=0
+6: [2026-12-09 14:01:49.288] [info] MoE offload ready: mode=hybrid (avx512_bf16=yes), pool=900 MiB (533 expert slots, prefill=double-buf DMA), cpu_threads=3
+6:   decode mode=hybrid M=1 max_rel_rmse=1.39894e-06 hits=1 misses=23 cpu=23 promos=3
+6:   decode mode=hybrid M=4 max_rel_rmse=6.31279e-07 hits=27 misses=93 cpu=93 promos=6
+6:   decode mode=hybrid M=8 max_rel_rmse=9.15007e-05 hits=84 misses=228 cpu=228 promos=9
+6: [2026-12-09 14:01:49.324] [info] MoE offload ready: mode=hybrid (avx512_bf16=yes), pool=900 MiB (533 expert slots, prefill=double-buf DMA), cpu_threads=3
+6:   prefill double-buf T=128 (2 layers) rel_rmse=0
+6:   bench gpu_resident (M=1): 22.1051 us/layer
+6: [2026-12-09 14:01:49.423] [info] MoE offload ready: mode=cpu (avx512_bf16=yes), pool=0 MiB (0 expert slots, prefill=UVA), cpu_threads=3
+6:   bench cpu_avx512   (M=1): 248.818 us/layer
+6: [2026-12-09 14:01:49.436] [info] MoE offload ready: mode=cache (avx512_bf16=yes), pool=256 MiB (151 expert slots, prefill=UVA), cpu_threads=0
+6:   bench cache_cold   (M=1): 805.203 us/layer
+6:   bench cache_warm   (M=1): 73.205 us/layer
+6:   bench gpu_resident (M=4): 48.2105 us/layer
+6: [2026-12-09 14:01:49.466] [info] MoE offload ready: mode=cpu (avx512_bf16=yes), pool=0 MiB (0 expert slots, prefill=UVA), cpu_threads=3
+6:   bench cpu_avx512   (M=4): 626.374 us/layer
+6: [2026-12-09 14:01:49.491] [info] MoE offload ready: mode=cache (avx512_bf16=yes), pool=256 MiB (151 expert slots, prefill=UVA), cpu_threads=0
+6:   bench cache_cold   (M=4): 1829.83 us/layer
+6:   bench cache_warm   (M=4): 109.829 us/layer
+6: PASS
+ 6/13 Test  #6: hybrid_moe .......................   Passed    1.85 sec
+test 7
+      Start  7: vision_mrope
+
+7: Test command: /home/vscode/qwengine-qa01/build/tests/test_vision_mrope
+7: Working Directory: /home/vscode/qwengine-qa01/build/tests
+7: Test timeout computed to be: 10000000
+7: SKIP(fixture): mrope_parity — QWENGINE_VISION_GOLDEN not provided; fixture unavailable on this host (explicit, recorded; no hardcoded fallback path)
+7: SKIP(DEFERRED-LIVE): vision_weights — no artifact path requested via the explicit env var (real artifacts load only in FINAL_LIVE after QA04 with QWENGINE_ALLOW_FINAL_LIVE=1)
+7: === test_vision_mrope ===
+7:   [embed_inject_vision] exact match across all 4 residual streams!
+7: ALL test_vision_mrope CHECKS PASSED!
+ 7/13 Test  #7: vision_mrope .....................   Passed    0.46 sec
+test 11
+      Start 11: t00_manifest_selftest
+
+11: Test command: /home/vscode/qwengine-t00/.tools/venv/bin/python3.12 "/home/vscode/qwengine-qa01/tests/t00_manifest_check_selftest.py"
+11: Working Directory: /home/vscode/qwengine-qa01/build/tests
+11: Test timeout computed to be: 10000000
+11: [ ok ] positive: repository runtime-manifest.json
+11: [ ok ] positive: synthetic valid manifest
+11: [ ok ] positive: synthetic manifest matching expected identity
+11: [ ok ] negative: missing top-level section (serving)
+11: [ ok ] negative: missing model.revision
+11: [ ok ] negative: missing model.files
+11: [ ok ] negative: incorrect field type (model.repo_id as int)
+11: [ ok ] negative: incorrect field type (serving.port as string)
+11: [ ok ] negative: incorrect field type (runtime.cuda_packages as object)
+11: [ ok ] negative: boolean true as integer file size
+11: [ ok ] negative: boolean false as integer file size
+11: [ ok ] negative: boolean true as serving.port
+11: [ ok ] negative: malformed revision (39 hex digits)
+11: [ ok ] negative: malformed revision (non-hex characters)
+11: [ ok ] negative: malformed revision (integer, not a string)
+11: [ ok ] negative: malformed checksum (63 hex digits)
+11: [ ok ] negative: malformed checksum (non-hex character)
+11: [ ok ] negative: unsafe model directory ('..')
+11: [ ok ] negative: unsafe model directory ('.')
+11: [ ok ] negative: unsafe file path (parent traversal)
+11: [ ok ] negative: unsafe file path (absolute)
+11: [ ok ] negative: unsafe file path (embedded traversal)
+11: [ ok ] negative: unsafe file path (backslash)
+11: [ ok ] negative: duplicate package pin in cuda_packages
+11: [ ok ] negative: duplicate package pin in build_tools
+11: [ ok ] negative: unexpected reference identity (repo)
+11: [ ok ] negative: unexpected reference identity (revision)
+11: [ ok ] negative: malformed JSON text
+11: [ ok ] negative: manifest root is a list
+11: [ ok ] negative: file entry missing sha256
+11: 
+11: 30 cases, 30 behaved as expected, 0 failed
+11: PASS: t00_manifest_check_selftest (positive and negative cases all behaved)
+ 8/13 Test #11: t00_manifest_selftest ............   Passed    0.66 sec
+test 12
+      Start 12: qa01_guard_selftest
+
+12: Test command: /home/vscode/qwengine-t00/.tools/venv/bin/python3.12 "/home/vscode/qwengine-qa01/tests/qa01_guard_selftest.py" "--tests-dir" "/home/vscode/qwengine-qa01/build/tests"
+12: Working Directory: /home/vscode/qwengine-qa01/build/tests
+12: Test timeout computed to be: 10000000
+12: ok   case 'loop: adapter path without allow flag is refused'
+12: ok   case 'vision: model dir without allow flag is refused'
+12: ok   case 'text: tokenizer dir without allow flag is refused'
+12: ok   case 'loop: no artifact path => explicit DEFERRED-LIVE skip'
+12: ok   case 'vision: no artifact path => explicit DEFERRED-LIVE skip'
+12: ok   case 'text: no artifact path => explicit DEFERRED-LIVE skip'
+12: ok   case 'loop: allow flag + fake adapter dir => loader fails on missing sidecars (not a guard refusal)'
+12: ok   case 'vision: allow flag + model dir but no golden => explicit fixture failure'
+12: ok   case 'vision: malformed golden fixture fails'
+12: ok   case 'vision: nonexistent golden path fails (no silent skip)'
+12: 
+12: 10 cases, 0 failed
+12: PASS: qa01_guard_selftest (negative guards and fixture failures all behaved)
+ 9/13 Test #12: qa01_guard_selftest ..............   Passed    0.71 sec
+test 13
+      Start 13: qa01_inventory_check
+
+13: Test command: /home/vscode/qwengine-t00/.tools/venv/bin/python3.12 "/home/vscode/qwengine-qa01/tests/qa01_inventory_check.py" "--build-dir" "/home/vscode/qwengine-qa01/build" "--inventory" "/home/vscode/qwengine-qa01/tests/qa01_test_inventory.json"
+13: Working Directory: /home/vscode/qwengine-qa01/build/tests
+13: Test timeout computed to be: 10000000
+13: PASS: CTest registry matches the required-test inventory (17 tests: 14 PRE_LIVE, 3 FINAL_LIVE)
+10/13 Test #13: qa01_inventory_check .............   Passed    0.10 sec
+test 14
+      Start 14: qa01_inventory_selftest
+
+14: Test command: /home/vscode/qwengine-t00/.tools/venv/bin/python3.12 "/home/vscode/qwengine-qa01/tests/qa01_inventory_check_selftest.py"
+14: Working Directory: /home/vscode/qwengine-qa01/build/tests
+14: Test timeout computed to be: 10000000
+14: ok   case 'consistent pair'
+14: ok   case 'required test missing'
+14: ok   case 'unclassified registry test'
+14: ok   case 'missing expected label'
+14: ok   case 'wrong phase label'
+14: ok   case 'inventory entry without phase label'
+14: ok   case 'inventory entry with two phase labels'
+14: ok   case 'malformed inventory JSON'
+14: ok   case 'empty inventory'
+14: ok   case 'malformed registry JSON'
+14: ok   case 'repo inventory parses'
+14: 
+14: 11 cases, 0 failed
+14: PASS: qa01_inventory_check_selftest (positive and negative cases all behaved)
+11/13 Test #14: qa01_inventory_selftest ..........   Passed    0.28 sec
+test 15
+      Start 15: qa01_reference_selftest
+
+15: Test command: /home/vscode/qwengine-t00/.tools/venv/bin/python3.12 "/home/vscode/qwengine-qa01/tests/qa01_reference_check_selftest.py"
+15: Working Directory: /home/vscode/qwengine-qa01/build/tests
+15: Test timeout computed to be: 10000000
+15: ok   case 'git: pinned commit passes'
+15: ok   case 'git: wrong expected commit fails (modified source identity)'
+15: ok   case 'git: clean tree passes --require-clean'
+15: ok   case 'git: untracked files do not fail --require-clean (evidence semantics)'
+15: ok   case 'git: modified tree fails --require-clean (R01-01 negative)'
+15: ok   case 'archive: pinned digest passes'
+15: ok   case 'archive: wrong digest fails'
+15: ok   case 'archive: missing archive fails'
+15: ok   case 'manifest: valid synthetic pair passes'
+15: ok   case 'manifest: wrong recorded checksum fails (R01-02 negative)'
+15: ok   case 'manifest: unexpected checkpoint repo_id fails (R01-02 negative)'
+15: ok   case 'manifest: unexpected checkpoint revision fails (R01-02 negative)'
+15: ok   case 'manifest: swapped runtime-manifest fails checksum (R01-02 negative)'
+15: ok   case 'manifest: missing runtime-manifest fails'
+15: 
+15: 14 cases, 0 failed
+15: PASS: qa01_reference_check_selftest (positive and negative cases all behaved)
+12/13 Test #15: qa01_reference_selftest ..........   Passed    0.39 sec
+test 16
+      Start 16: qa01_artifact_selftest
+
+16: Test command: /home/vscode/qwengine-t00/.tools/venv/bin/python3.12 "/home/vscode/qwengine-qa01/tests/qa01_artifact_check_selftest.py"
+16: Working Directory: /home/vscode/qwengine-qa01/build/tests
+16: Test timeout computed to be: 10000000
+16: ok   case 'hashes file: all artifacts verified'
+16: ok   case 'JSON manifest: all artifacts verified'
+16: ok   case "binary marker '*' tolerated"
+16: ok   case 'missing artifact fails with explicit diagnostic (R01-06)'
+16: ok   case 'hash mismatch fails with expected/observed (R01-06)'
+16: ok   case 'unhashable artifact (directory) fails (R01-06)'
+16: ok   case 'empty required-artifact list fails closed (R01-06)'
+16: ok   case 'malformed hashes line fails explicitly'
+16: ok   case 'missing --root fails explicitly'
+16: ok   case 'post-capture tampering detected on re-verification'
+16: 
+16: 10 cases, 0 failed
+16: PASS: qa01_artifact_check_selftest (positive and negative cases all behaved)
+13/13 Test #16: qa01_artifact_selftest ...........   Passed    0.23 sec
+
+The following tests passed:
+	nvfp4_moe
+	ple_and_kernels
+	text_and_spec
+	dflash2
+	loop
+	hybrid_moe
+	vision_mrope
+	t00_manifest_selftest
+	qa01_guard_selftest
+	qa01_inventory_check
+	qa01_inventory_selftest
+	qa01_reference_selftest
+	qa01_artifact_selftest
+
+100% tests passed out of 13
+
+Label Time Summary:
+PRE_LIVE    =   8.09 sec*proc (13 tests)
+
+Total Test time (real) =   8.10 sec

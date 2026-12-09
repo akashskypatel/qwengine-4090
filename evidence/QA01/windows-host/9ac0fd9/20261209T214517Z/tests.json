@@ -1,0 +1,80 @@
+{
+  "task_id": "QA01",
+  "run_id": "20261209T214517Z",
+  "platform": "windows-host",
+  "tests": [
+    {
+      "id": "QA01-V00 / R01-04 inventory checker selftest",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "python tests/qa01_inventory_check_selftest.py",
+      "expected": "positive: consistent inventory/registry pair passes; negative: missing required test, unclassified registry test, missing/wrong phase label, malformed inventory/registry JSON, empty inventory all fail closed with explicit diagnostics; repo inventory parses",
+      "observed": "11 cases, 0 failed (qa01-inventory-selftest.log)",
+      "exit_code": 0,
+      "evidence": "qa01-inventory-selftest.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "QA01-V00 / R01-01+R01-02 reference checker selftest",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "python tests/qa01_reference_check_selftest.py",
+      "expected": "source identity: pinned commit passes, wrong commit fails, dirty tracked tree fails --require-clean, untracked files do not fail --require-clean; archive: pinned digest passes, wrong/missing fail; manifest: valid pair passes, wrong checksum / unexpected repo_id / unexpected revision / swapped runtime-manifest / missing runtime-manifest all fail (modified source or unexpected checkpoint identity cannot pass)",
+      "observed": "14 cases, 0 failed (qa01-reference-selftest.log)",
+      "exit_code": 0,
+      "evidence": "qa01-reference-selftest.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "QA01-V00 / R01-06 artifact checker selftest",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "python tests/qa01_artifact_check_selftest.py",
+      "expected": "positive: hashes-file + JSON-manifest verification pass; negative: missing artifact, hash mismatch, unhashable (directory), empty required list, malformed line, missing root all fail closed with explicit per-artifact diagnostics; post-capture tampering detected. No compiler or other unrelated tool failure is used as evidence",
+      "observed": "10 cases, 0 failed (qa01-artifact-selftest.log)",
+      "exit_code": 0,
+      "evidence": "qa01-artifact-selftest.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "T00-R01 regression / t00 manifest checker selftest re-run",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "python tests/t00_manifest_check_selftest.py",
+      "expected": "30/30 positive+negative cases behave as expected (unchanged from T00-R01)",
+      "observed": "30 cases, 30 behaved as expected, 0 failed (t00-manifest-selftest-rerun.log)",
+      "exit_code": 0,
+      "evidence": "t00-manifest-selftest-rerun.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "QA01-V00 / R01-01+R01-02 reference identity — REAL repo state (positive)",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "python tests/qa01_reference_check.py --mode all --repo . --expect-commit 9ac0fd96f848a689105efb9177aa76628541c44c --require-clean --archive qa01-source.tar --expect-archive-sha256 6e573efe... --reference-manifest evidence/T00-R01/reference-manifest.json --repo-root .",
+      "expected": "HEAD == pinned commit; tracked tree clean; archive sha256 == pinned; runtime-manifest.json sha256 == reference-manifest recorded 8bb1e76e...; checkpoint repo_id/revision match",
+      "observed": "all six checks ok; PASS (qa01-reference-check-real.log). Ran BEFORE the archive was transferred to WSL2 — pinned source identity verified before the candidate build (R01-01)",
+      "exit_code": 0,
+      "evidence": "qa01-reference-check-real.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "QA01-V00 / guard selftest on Windows host",
+      "phase": "PRE-LIVE",
+      "status": "N/A",
+      "command": null,
+      "expected": null,
+      "observed": "qa01_guard_selftest.py requires the built CUDA test executables (mixed-suite binaries); native Windows build is W05 scope and not implemented. The guard selftest runs on the WSL2 dev build (see ../linux-x86_64-wsl2/9ac0fd9/20261209T214517Z/).",
+      "exit_code": null,
+      "evidence": "this file (scope note)",
+      "skip_reason": "platform scope: guard negatives are exercised against the built executables on the qualification platform (WSL2)",
+      "qa04_freeze_id": null
+    }
+  ],
+  "notes": "Host-only Python tooling run; no CUDA context, no model file opened, no inference. QA04 freeze respected; T00-V02 and QA01-V02 remain DEFERRED-LIVE."
+}

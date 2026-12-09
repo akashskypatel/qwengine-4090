@@ -1,0 +1,36 @@
+== pre-run GPU state ==
+Wed Dec  9 21:56:20 UTC 2026
+index, name, uuid, memory.total [MiB], memory.free [MiB], driver_version
+0, NVIDIA GeForce RTX 4090, GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce, 24564 MiB, 2072 MiB, 617.42
+1, NVIDIA GeForce RTX 3080, GPU-2281aef8-2cda-f4c2-4e51-88f25c7df107, 12288 MiB, 9409 MiB, 617.42
+== env hygiene + reference/inventory + filtered PRE_LIVE run ==
+== 1. required test infrastructure: /home/vscode/qwengine-t00/.tools/venv/bin/python3 ==
+Python 3.12.12
+== 2. env hygiene: unsetting every QWENGINE_* model/artifact env var ==
+== 3. reference identity: no source/reference arguments given — SKIPPED (record it) ==
+== 4. required-test inventory vs CTest registry ==
+FAIL: test 'dflash2': registry labels [] missing inventory label(s) ['PRE_LIVE']
+FAIL: test 'hybrid_moe': registry labels [] missing inventory label(s) ['PRE_LIVE']
+FAIL: test 'loop': registry labels [] missing inventory label(s) ['PRE_LIVE']
+FAIL: test 'loop.loop_weights_real': registry labels [] missing inventory label(s) ['FINAL_LIVE']
+FAIL: test 'nvfp4_moe': registry labels [] missing inventory label(s) ['PRE_LIVE']
+FAIL: test 'ple_and_kernels': registry labels [] missing inventory label(s) ['PRE_LIVE']
+FAIL: test 'qa01_artifact_selftest': registry labels [] missing inventory label(s) ['PRE_LIVE']
+FAIL: test 'qa01_guard_selftest': registry labels [] missing inventory label(s) ['PRE_LIVE']
+FAIL: test 'qa01_inventory_check': registry labels [] missing inventory label(s) ['PRE_LIVE']
+FAIL: test 'qa01_inventory_selftest': registry labels [] missing inventory label(s) ['PRE_LIVE']
+FAIL: test 'qa01_reference_selftest': registry labels [] missing inventory label(s) ['PRE_LIVE']
+FAIL: test 't00_manifest_selftest': registry labels [] missing inventory label(s) ['PRE_LIVE']
+FAIL: test 't00_repro': registry labels [] missing inventory label(s) ['PRE_LIVE']
+FAIL: test 'text_and_spec': registry labels [] missing inventory label(s) ['PRE_LIVE']
+FAIL: test 'text_and_spec.frontend': registry labels [] missing inventory label(s) ['FINAL_LIVE']
+FAIL: test 'vision_mrope': registry labels [] missing inventory label(s) ['PRE_LIVE']
+FAIL: test 'vision_mrope.vision_weights': registry labels [] missing inventory label(s) ['FINAL_LIVE']
+FAIL: 17 inventory/registry problem(s)
+== post-run GPU state ==
+Wed Dec  9 21:56:20 UTC 2026
+index, name, uuid, memory.total [MiB], memory.free [MiB], driver_version
+0, NVIDIA GeForce RTX 4090, GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce, 24564 MiB, 2072 MiB, 617.42
+1, NVIDIA GeForce RTX 3080, GPU-2281aef8-2cda-f4c2-4e51-88f25c7df107, 12288 MiB, 9409 MiB, 617.42
+== QA01 PRE_LIVE run exit: 1 ==
+QA01_WSL_RUN_EXIT=1

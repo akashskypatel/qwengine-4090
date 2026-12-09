@@ -1,0 +1,4 @@
+Wed Dec  9 22:01:22 UTC 2026
+index, name, uuid, memory.total [MiB], memory.free [MiB], driver_version
+0, NVIDIA GeForce RTX 4090, GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce, 24564 MiB, 2072 MiB, 617.42
+1, NVIDIA GeForce RTX 3080, GPU-2281aef8-2cda-f4c2-4e51-88f25c7df107, 12288 MiB, 9217 MiB, 617.42

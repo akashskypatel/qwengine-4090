@@ -1,0 +1,7 @@
+ok: source identity ù . HEAD == pinned 9ac0fd96f848a689105efb9177aa76628541c44c
+ok: source tree clean (--require-clean)
+ok: source archive identity ù qa01-source.tar sha256 == pinned 6e573efe129d792edf17362e94e31e2044592107904b6659caa9eb3147c77cfc
+ok: reference manifest checksum ù runtime-manifest.json sha256 == 8bb1e76e942f8ad7bcf37a1a90997b03bde93a22df2777e01f325a987a2f0471
+ok: reference checkpoint identity ù model.repo_id == 'satellitedown/Qwen4-35B-A3B-NVFP4-Abliterated'
+ok: reference checkpoint identity ù model.revision == 'e0eb70d36f6607602cb8c8c709c8edb9ef282dc3'
+PASS: reference identity verification (R01-01/R01-02)

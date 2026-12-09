@@ -1,0 +1,13 @@
+ok   case 'hashes file: all artifacts verified'
+ok   case 'JSON manifest: all artifacts verified'
+ok   case "binary marker '*' tolerated"
+ok   case 'missing artifact fails with explicit diagnostic (R01-06)'
+ok   case 'hash mismatch fails with expected/observed (R01-06)'
+ok   case 'unhashable artifact (directory) fails (R01-06)'
+ok   case 'empty required-artifact list fails closed (R01-06)'
+ok   case 'malformed hashes line fails explicitly'
+ok   case 'missing --root fails explicitly'
+ok   case 'post-capture tampering detected on re-verification'
+
+10 cases, 0 failed
+PASS: qa01_artifact_check_selftest (positive and negative cases all behaved)
