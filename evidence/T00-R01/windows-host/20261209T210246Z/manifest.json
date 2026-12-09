@@ -1,0 +1,40 @@
+{
+  "task_id": "T00-R01",
+  "review_findings_addressed": ["R00-01", "R00-02", "R00-04"],
+  "test_ids": ["T00-V01 (re-verification + R00-04 hardening)"],
+  "phase": "PRE-LIVE",
+  "platform": "windows-host",
+  "run_id": "20261209T210246Z",
+  "source": {
+    "repo": "qwengine-4090",
+    "branch": "traycer/qwengine-4090-dapper-sparrow",
+    "base_commit": "cad08f66f388261b35fe809e5c856403a8208edb",
+    "tested_content": "T00 test files unchanged since 381d16a (tests/test_t00_repro.cpp); tests/t00_manifest_check.py hardened (R00-04); tests/t00_manifest_check_selftest.py added (R00-04); tests/CMakeLists.txt registers the selftest behind a Python3 guard",
+    "worktree": "C:\\Users\\Akash\\.traycer\\worktrees\\akashskypatel__qwengine-4090\\traycer-qwengine-4090-dapper-sparrow-98d6792cc77b"
+  },
+  "host": {
+    "os": "Microsoft Windows 11 Pro",
+    "os_version": "10.0.26300",
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
+    "gpus": [
+      {"name": "NVIDIA GeForce RTX 4090", "uuid": "GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce", "driver": "617.42", "note": "not used by this run (host-only tests)"},
+      {"name": "NVIDIA GeForce RTX 3080", "uuid": "GPU-2281aef8-2cda-f4c2-4e51-88f25c7df107", "driver": "617.42", "note": "not used"}
+    ]
+  },
+  "toolchain": {
+    "cxx": "g++.exe (Rev3, Built by MSYS2 project) 16.1.0 at C:\\msys64\\ucrt64\\bin\\g++.exe",
+    "python": "Python 3.14.5 (Windows host)",
+    "cuda": "not used (host-only, CUDA-free tests)"
+  },
+  "model": {
+    "loaded": false,
+    "manifest_checked": "runtime-manifest.json",
+    "manifest_sha256": "8bb1e76e942f8ad7bcf37a1a90997b03bde93a22df2777e01f325a987a2f0471",
+    "manifest_repo_id": "satellitedown/Qwen4-35B-A3B-NVFP4-Abliterated",
+    "manifest_revision": "e0eb70d36f6607602cb8c8c709c8edb9ef282dc3",
+    "manifest_files": 10,
+    "manifest_total_bytes": 46100226261,
+    "reference_manifest": "../reference-manifest.json (R00-02; explicit nulls for unresolved DFlash2/loop revisions)"
+  },
+  "qa04_freeze": "respected: no model loaded, no inference run, no CUDA execution, no checkpoint opened"
+}

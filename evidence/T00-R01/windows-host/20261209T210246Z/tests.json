@@ -1,0 +1,55 @@
+{
+  "task_id": "T00-R01",
+  "run_id": "20261209T210246Z",
+  "tests": [
+    {
+      "id": "t00_repro re-run (T00-V01 continuity; F01/F02 reproducers)",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "C:\\msys64\\ucrt64\\bin\\g++.exe -std=c++20 -O2 -Wall -Wextra -I src -I include -I third_party tests/test_t00_repro.cpp -o %TEMP%\\t00_repro_win_r01.exe && %TEMP%\\t00_repro_win_r01.exe",
+      "expected": "compile exit 0; F01 trace (offloaded prefill calls (27,28)x3 then coda requested=28 actual=27 via stale tag) and F02 numbers (bytes_for_slots(64)=113246976 B, max_slots_in_bytes->63, boundary table, floor+2048 B admits 64, kTotal=452987904 B, 900 MiB double-buffered pool cache_slots_=533); exit 0",
+      "observed": "exact match on all assertions; 't00_repro: all F01/F02 defect reproducers matched the audit trace'; compile exit 0, run exit 0 (explicit $LASTEXITCODE capture, no pipeline masking)",
+      "exit_code": 0,
+      "evidence": "t00-repro-windows.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "t00_manifest_check_selftest (R00-04; independent positive/negative host tests)",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "python tests/t00_manifest_check_selftest.py",
+      "expected": "30 black-box cases (3 positive, 27 negative) behave as expected: valid manifests exit 0 with PASS line; every invalid manifest exits nonzero with an explicit diagnostic naming the field (missing fields, wrong types, bool-as-int sizes/ports, malformed revisions/checksums, unsafe directories/paths, duplicate pins, unexpected reference identity, malformed JSON, non-object root, missing file metadata)",
+      "observed": "30 cases, 30 behaved as expected, 0 failed; 'PASS: t00_manifest_check_selftest (positive and negative cases all behaved)'",
+      "exit_code": 0,
+      "evidence": "t00-manifest-selftest.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "t00_manifest_check hardened re-run (T00-V01 continuity)",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "python tests/t00_manifest_check.py",
+      "expected": "runtime-manifest.json still validates under the hardened checker (bool exclusion, path safety, section types); exit 0",
+      "observed": "10 model files, 46100226261 bytes; repo satellitedown/Qwen4-35B-A3B-NVFP4-Abliterated @ e0eb70d36f6607602cb8c8c709c8edb9ef282dc3 (v3); 7 cuda packages + 2 build tools pinned; 'PASS: runtime-manifest.json schema and pinned revisions valid'",
+      "exit_code": 0,
+      "evidence": "t00-manifest-check.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "expected reference identity positive + negative demonstration (R00-04)",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "python tests/t00_manifest_check.py --expect-repo-id satellitedown/Qwen4-35B-A3B-NVFP4-Abliterated --expect-revision e0eb70d36f6607602cb8c8c709c8edb9ef282dc3  (and the negative variant --expect-revision 000...0)",
+      "expected": "matching identity exits 0; mismatching identity exits 1 with an 'unexpected reference identity' diagnostic",
+      "observed": "positive: exit 0 PASS; negative: exit 1, 'unexpected reference identity: model.revision is ... expected ...'",
+      "exit_code": 0,
+      "evidence": "t00-manifest-check-identity.log, t00-manifest-check-negative-identity.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    }
+  ],
+  "notes": "Host-only execution: no CUDA context created, no model file opened, no inference process started. QA04 freeze respected. Exit codes captured directly ($LASTEXITCODE), never through a pipeline (R00-01 lesson)."
+}

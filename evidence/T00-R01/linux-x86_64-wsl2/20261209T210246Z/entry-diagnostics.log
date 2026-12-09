@@ -1,0 +1,12 @@
+--- qwengine --help ---
+exit=0
+usage: /home/vscode/qwengine-t00/build/apps/qwengine --model-dir PATH (--prompt TEXT | --messages FILE) [options]
+--- qwengine-serve --help ---
+exit=0
+usage: /home/vscode/qwengine-t00/build/apps/qwengine-serve --model-dir PATH [options]
+--- qwengine-bench --help ---
+exit=0
+Usage: /home/vscode/qwengine-t00/build/apps/qwengine-bench --model-dir PATH [options]
+--- qwengine-profile: NOT INVOKED (R00-01) ---
+no-args would construct a real ModelRuntime from hardcoded /mnt/data/qwen4/nvfp4;
+stock has no --help support. Gaps recorded under QA02. See entry-point-audit.md.

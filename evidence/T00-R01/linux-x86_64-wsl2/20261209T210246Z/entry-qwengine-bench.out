@@ -1,0 +1,44 @@
+Usage: /home/vscode/qwengine-t00/build/apps/qwengine-bench --model-dir PATH [options]
+
+Throughput benchmark over qwengine::Engine. Each test prefills a fresh P-token prompt
+(no snapshot reuse) and then decodes N tokens.
+
+Options:
+  -p, --n-prompt <list>       prompt lengths, e.g. 1024,4096,32768 (default 1024)
+  -n, --n-gen <n>             decoded tokens per test (default 256; 0 = prefill only)
+  -r, --repetitions <n>       measured repetitions (default 3)
+  --warmup <n>                discarded repetitions (default 1)
+  --corpus <file>             whitespace-separated token ids
+  --corpus-root <dir>         text corpus root when --corpus is absent (default .)
+  --coding-chat              two linked-list coding turns instead of the corpus
+  --sample                   sample (model default preset, one fixed seed per request)
+                             instead of greedy decoding
+  --temperature <f>          with --sample: temperature override
+  --top-p <f>                with --sample: top-p override
+  -o, --output <table|json>   output format (default table)
+  -f, --output-file <path>    also write the report to a file
+  -h, --help                  show this help
+
+Engine:
+  --model-dir PATH          Qwen4-35B-A3B-NVFP4 directory (required; alias --pack)
+  --dflash-dir PATH         DFlash2 draft checkpoint dir (replaces MTP when set)
+  --dflash-full-head        use full 248K lm_head for DFlash2 unary top-16 (default: 32K + 512 supplement)
+  --loop PATH               recurrent-depth loop adapter dir (e.g. Looped-Qwen4-35B-A3B; alias --loop-dir)
+  --loop-depth N            core loop passes (1=off, 2, 3; default: adapter default)
+  --loop-cd-omega F         LoopCD-Hidden extrapolation weight [0,2] (default: adapter default)
+  --loop-cd-ref first|prev  LoopCD-Hidden reference pass (default: adapter default)
+  --ctx N                   max context tokens (default 131072)
+  --prefill-chunk N         prefill chunk tokens, multiple of 8 (default 4096)
+  --spec auto|mtp|dflash|lookup|none  speculative decoding source (default auto)
+  --kv k8v8|k8v4|bf16       KV cache storage (default k8v8)
+  --dense fp8|bf16          dense weights (bf16 = validation mode; default fp8)
+  --gpu-moe-layers N|auto   GPU-resident MoE layers [0..40] (default auto VRAM budget)
+  --expert-cache-mb N|auto  VRAM expert cache / prefill staging MiB (default auto)
+  --moe-offload auto|cache|cpu|hybrid  offload backend for RAM MoE layers (default auto)
+  --cpu-threads N           CPU MoE worker threads (0 = auto physical cores)
+  --no-cuda-graph           eager decode steps
+  --read-threads N          safetensors loader threads (default 8)
+  --snapshots N             session snapshot slots (default 6)
+  --device N                CUDA device (default 0)
+  --chat-template FILE      override <model-dir>/tokenizer-compat/chat_template.jinja
+  (--ctx defaults to the largest test requirement)

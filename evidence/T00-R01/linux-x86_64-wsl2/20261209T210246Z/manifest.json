@@ -1,0 +1,56 @@
+{
+  "task_id": "T00-R01",
+  "review_findings_addressed": ["R00-01", "R00-03"],
+  "test_ids": ["T00-V00 (reconstruction)"],
+  "phase": "PRE-LIVE",
+  "platform": "linux-x86_64-wsl2",
+  "run_id": "20261209T210246Z",
+  "source": {
+    "repo": "qwengine-4090",
+    "stock_commit": "e9089fdb556e0f5d9fb63fd864860b2ae87d33eb",
+    "stock_archive_sha256": "3a5a6d4f1a3d24b27b9edeb6c7f16f675becf870ffcf0a9f6ab9ecd694f37d2da",
+    "purity": "pure stock tree restored at ~/qwengine-t00 by extracting `git archive e9089fd`; previous tree verified to differ from stock only by the committed 381d16a test files (tests/CMakeLists.txt + 2 added files), which were reverted; script re-verifies purity before building",
+    "wsl_path": "~/qwengine-t00",
+    "build_dir": "~/qwengine-t00/build (release and dev presets share it; dev reconfigures it)",
+    "branch_base_commit": "cad08f66f388261b35fe809e5c856403a8208edb (T00 evidence commit; remediation committed on top)"
+  },
+  "host": {
+    "distro": "AlmaLinux 8.10 (Cerulean Leopard) on WSL2",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor (6 vCPU visible to WSL)",
+    "mem_available_kb_at_build": 31630076,
+    "gpus": [
+      {"name": "NVIDIA GeForce RTX 4090", "uuid": "GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce", "driver": "617.42", "compute_cap": "8.9", "memory_total_mib": 24564, "memory_free_mib": 2072, "note": "not used by this run (build-only; nvidia-smi query creates no CUDA context)"},
+      {"name": "NVIDIA GeForce RTX 3080", "uuid": "GPU-2281aef8-2cda-f4c2-4e51-88f25c7df107", "driver": "617.42", "compute_cap": "8.6", "memory_total_mib": 12288, "memory_free_mib": 9620, "note": "not used"}
+    ]
+  },
+  "toolchain": {
+    "cmake": "4.4.4 (pinned, runtime-manifest.json build_tools)",
+    "ninja": "1.13.2 (pinned)",
+    "nvcc": "CUDA 13.4, V13.4.92 (private wheel toolkit, pinned by runtime-manifest.json cuda_packages)",
+    "host_compiler": "GCC 14.2.1 20250110 (Red Hat 14.2.1-11) via /opt/rh/gcc-toolset-14 (nvcc host-compiler probe selected it)",
+    "cuda_arch": "sm_89 (CMAKE_CUDA_ARCHITECTURES=89)",
+    "build_jobs": 6,
+    "resolved_configs": ["config-release.txt", "config-dev.txt"]
+  },
+  "artifacts_sha256": {
+    "release_stage": "hashes-release.txt (fail-closed; qwengine, qwengine-serve, qwengine-bench, qwengine-profile, qwengine-ablate)",
+    "dev_stage_tests": "hashes-dev-tests.txt (fail-closed; all 7 stock test executables)",
+    "dev_stage_apps": "hashes-dev-apps.txt (identical to release stage — dev only adds test targets)",
+    "post_investigation": "hashes-post-investigation.txt (after the determinism-investigation relink; see BUILD-REPRODUCIBILITY-NOTE.md)",
+    "full_log": "build-run.log"
+  },
+  "reproducibility_finding": "Stock CUDA build is NOT bit-identical across runs: nvcc 13.4 cudafe embeds a run-specific temp name (tmpxft_<pid>_...) into objects (root-caused in BUILD-REPRODUCIBILITY-NOTE.md). Pure-C++ artifacts are bit-identical (test_text_and_spec matches the original T00-V00 evidence). Artifact identity is per-build.",
+  "model": {
+    "loaded": false,
+    "downloaded": false,
+    "note": "QA04 freeze: no model fetched or loaded; no inference process started; T00-V02 stays DEFERRED-LIVE. Reference identities: ../../reference-manifest.json"
+  },
+  "deviations_from_install_sh": [
+    "D1. huggingface_hub / model download skipped (QA04 freeze).",
+    "D2. install.sh nvidia-smi hard gate not treated as a blocker; GPU presence/capability recorded via /usr/lib/wsl/lib/nvidia-smi.",
+    "D3. release/dev presets used with -DCMAKE_CUDA_COMPILER and -DCUDAToolkit_ROOT overrides pointing at the private toolkit (presets do not set these; only the install preset does).",
+    "D4. Extra libcublas.so -> libcublas.so.13 symlink: install.sh ensure_link (L480-482) omits it; recorded under T09 backlog (docs/roadmap/epics/04-deployment.md), NOT fixed here."
+  ],
+  "qa04_freeze": "respected: configure/compile/link + test listing + audited usage-level --help diagnostics only (entry-point-audit.md); qwengine-profile never invoked; no engine start, no inference, no model load, no unrestricted CTest"
+}

@@ -1,0 +1,17 @@
+# post-investigation hashes (after determinism-test restore + full relink)
+# captured_utc: 2026-12-09T21:13:16Z
+# NOTE: these differ from hashes-release.txt / hashes-dev-tests.txt (captured
+# at reconstruction-run time) for CUDA-linked binaries only; see
+# BUILD-REPRODUCIBILITY-NOTE.md. Pure-C++ test_text_and_spec is unchanged.
+9b0ac35fc114a3e27320864213d9b7cff810e2fce52c174f3e7ecbedbcd087f8  build/apps/qwengine
+77917d98d69798f7850d3e45330d63616b03cb119bd39f2e48543f62591ca320  build/apps/qwengine-serve
+be54d62e9a30df6ef58d74f1b034fe10335a21a68dda290f7189ad9a8f8e7d31  build/apps/qwengine-bench
+3e9f6974e52fda692e986f5b650b47b5b0bdf1d2906bf0f8ca23e364ad2d1c4f  build/apps/qwengine-profile
+d812d39a3d8f1fa74bb52d641c3f5075e90b2b8b781a5547dadf1200034b55c4  build/apps/qwengine-ablate
+e8687ad6bd4452706c484cedaa9235682fcc29363b6dfd0a4564b9922d8599c2  build/tests/test_nvfp4_moe
+18a04e3fd36b2151685f51547508ced6e9c3ce8f3cdda87f65eda83916ffa8a8  build/tests/test_ple_and_kernels
+a6ce098152547ba31e8f446ab243dc207f366adcdd3cf56db9883855cb22963b  build/tests/test_text_and_spec
+a7afcead6ebece73362d903894b709cc4af1f35f49ff3b3f08feafda094838c0  build/tests/test_dflash2
+a80a87f327a549a62f3b89af6284d12d600255e3453aaf8a517fb6e9273d872e  build/tests/test_loop
+d8410a8835238585e9b2aab76f1c998f83615118cc459e71a05cadbecc930d61  build/tests/test_hybrid_moe
+3319190d217345dfe7f03d6f3800ece3b4d6f517e6d148576138c82d7a669606  build/tests/test_vision_mrope

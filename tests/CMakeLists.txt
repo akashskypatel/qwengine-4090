@@ -71,3 +71,12 @@ add_test(NAME vision_mrope COMMAND test_vision_mrope)
 add_executable(t00_repro test_t00_repro.cpp)
 qwengine_internal_includes(t00_repro)
 add_test(NAME t00_repro COMMAND t00_repro)
+
+# T00-R01 (R00-04): independent positive/negative host tests for the T00
+# manifest checker (stdlib Python; host-only, no CUDA, no model). Guarded so
+# hosts without a Python interpreter still build the rest of the suite.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME t00_manifest_selftest
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/t00_manifest_check_selftest.py")
+endif()

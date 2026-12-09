@@ -1,0 +1,95 @@
+{
+  "task_id": "T00-R01",
+  "finding": "R00-02 — complete reference manifest",
+  "run_id": "20261209T210246Z",
+  "created_utc": "2026-12-09T21:20:00Z",
+  "method": "metadata/source inspection only; no model weights fetched, loaded, or opened (QA04 freeze)",
+  "source": {
+    "repo": "qwengine-4090 (fork of satellitedown/qwengine @ 8123f93 per qwengine-4090.md L22)",
+    "stock_commit": "e9089fdb556e0f5d9fb63fd864860b2ae87d33eb",
+    "stock_archive_sha256": "3a5a6d4f1a3d24b27b9edeb6c7f16f675becf870ffcf0a9f6ab9ecd694f37d2da",
+    "manifest_file": "runtime-manifest.json",
+    "manifest_sha256": "8bb1e76e942f8ad7bcf37a1a90997b03bde93a22df2777e01f325a987a2f0471",
+    "manifest_sha256_verified_on": [
+      "windows-host T00-R01 worktree",
+      "linux-x86_64-wsl2 pure stock e9089fd tree (~/qwengine-t00/runtime-manifest.json)"
+    ]
+  },
+  "target_checkpoint": {
+    "repo_id": "satellitedown/Qwen4-35B-A3B-NVFP4-Abliterated",
+    "revision": "e0eb70d36f6607602cb8c8c709c8edb9ef282dc3",
+    "version": "v3",
+    "directory": "Qwen4-35B-A3B-NVFP4-Abliterated",
+    "files_count": 10,
+    "total_bytes": 46100226261,
+    "per_file_pins": "size+sha256 for all 10 files in runtime-manifest.json model.files (validated by tests/t00_manifest_check.py, exit 0)",
+    "note": "The stock revision's own runtime-manifest.json is the pin of record; the T00 test-file commits do not modify it."
+  },
+  "mtp_checkpoint": {
+    "repo_id": "satellitedown/Qwen4-35B-A3B-NVFP4-Abliterated",
+    "revision": "e0eb70d36f6607602cb8c8c709c8edb9ef282dc3",
+    "file": "model-fp8-mtp-ple.safetensors",
+    "size_bytes": 21286170818,
+    "sha256": "49f3224ba6425c8d820adfa73ff97c0236bf3e461acf8ceb2a55d33bcaa05f30",
+    "relationship_to_target": "The MTP checkpoint is a file INSIDE the target checkpoint repository at the pinned revision — not a separate repository. The runtime loads the mtp.* tensors from the same SafetensorsModel instance built from the target model directory (src/model/runtime.cpp L140 SafetensorsModel(options_.model_dir); src/model/weights.cpp L232 has_mtp = options.load_mtp_experts && model.contains(\"mtp.fc_embedding.weight\")), with shard resolution via model.safetensors.index.json.",
+    "spec_default": "runtime-manifest.json serving.spec = \"auto\"; with no --dflash-dir, Auto resolves to MTP (src/engine/engine.cpp L287-299)."
+  },
+  "dflash2_checkpoint": {
+    "repo_id": null,
+    "revision": null,
+    "status": "unresolved",
+    "reason": "No DFlash2 checkpoint is pinned anywhere in the stock tree: runtime-manifest.json contains no dflash2 entry; the target repo's pinned file list has no dflash2/ subdirectory; and the engine requires an explicit --dflash-dir or <model_dir>/dflash2/config.json, failing otherwise (src/engine/engine.cpp L287-294). No documentation pins a DFlash2 repo/revision either. Must be pinned before QA02 DFlash2 telemetry work and before any FINAL-LIVE DFlash2 qualification (validation.md FINAL-LIVE matrix requires a 'pinned drafter')."
+  },
+  "loop_adapter": {
+    "intended_repo_id": "sliderforthewin/Looped-Qwen4-35B-A3B",
+    "revision": null,
+    "status": "unresolved",
+    "reason": "README.md L83/L174 names sliderforthewin/Looped-Qwen4-35B-A3B as the loop bridge format / phase-A adapter source (22.8 MiB zero-LoRA Open-Channel v4 bridge, compatible mlx/sushi sidecars, MIT License), but no revision is pinned in runtime-manifest.json, README, or any roadmap document. Loop is off by default (T=1). Must be pinned before FINAL-LIVE loop qualification (validation.md matrix requires 'pinned drafter and loop adapter')."
+  },
+  "requested_configuration": {
+    "source": "runtime-manifest.json serving section (the pinned reference configuration)",
+    "host": "127.0.0.1",
+    "port": 8004,
+    "ctx": 262144,
+    "prefill_chunk": 4096,
+    "default_max_tokens": 32768,
+    "kv": "k8v8",
+    "spec": "auto",
+    "model_id": "qwen4-35b-a3b"
+  },
+  "reference_benchmark_seeds": {
+    "default_decoding": "greedy — temperature 0, no seed used (apps/bench/qwengine_bench.cpp L44)",
+    "sampled_decoding": "with --sample, each request's seed is its request_index: sampling.seed = request_index (apps/bench/qwengine_bench.cpp L32-42), deterministic and per-request",
+    "pinned_seed_value": null,
+    "reason": "The benchmark tool derives seeds deterministically from the request index; no separate pinned seed constant exists in the manifest or code. The C-PERF bootstrap seed (>=10k resamples, deterministic) is defined by validation.md for the FINAL-LIVE phase."
+  },
+  "hardware": {
+    "gpus": [
+      {
+        "name": "NVIDIA GeForce RTX 4090",
+        "uuid": "GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce",
+        "driver_version": "617.42",
+        "compute_cap": "8.9",
+        "build_target": "sm_89 (CMAKE_CUDA_ARCHITECTURES=89, both presets)",
+        "memory_total_mib": 24564,
+        "memory_free_mib_at_reconstruction_capture": 2072,
+        "role": "build/qualification target GPU"
+      },
+      {
+        "name": "NVIDIA GeForce RTX 3080",
+        "uuid": "GPU-2281aef8-2cda-f4c2-4e51-88f25c7df107",
+        "driver_version": "617.42",
+        "compute_cap": "8.6",
+        "memory_total_mib": 12288,
+        "memory_free_mib_at_reconstruction_capture": 9620,
+        "role": "present on host; not used for build or tests"
+      }
+    ],
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor (6 vCPU visible to WSL2)",
+    "build_host_os": "AlmaLinux 8.10 (Cerulean Leopard) on WSL2, kernel 6.18.58.1-microsoft-standard-WSL2",
+    "verification_host_os": "Microsoft Windows 11 Pro (10.0.26300)",
+    "toolkit": "private CUDA 13.4 wheels (V13.4.92) per runtime-manifest.json cuda_packages; host compilers GCC 14.2.1 (gcc-toolset-14)",
+    "evidence": "evidence/T00-R01/linux-x86_64-wsl2/20261209T210246Z/metadata.log (reconstruction recapture, incl. compute_cap) and the original T00-V00 metadata.log"
+  },
+  "freeze_compliance": "No model weights fetched, loaded, or opened; every identity above derives from the pinned runtime-manifest.json (metadata), source inspection, or nvidia-smi capability queries. QA04 freeze respected; T00-V02 remains DEFERRED-LIVE."
+}

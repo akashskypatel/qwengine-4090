@@ -1,0 +1,47 @@
+usage: /home/vscode/qwengine-t00/build/apps/qwengine --model-dir PATH (--prompt TEXT | --messages FILE) [options]
+
+Request:
+  --prompt TEXT             one user message
+  --messages FILE           OpenAI-style messages JSON (array, or object with messages/tools)
+  --max-new N               output token limit (default 512)
+  --no-thinking             disable thinking
+  --reasoning-effort xhigh|high|low|off
+  --thinking-budget N       cap model thinking tokens
+  --stop TEXT               content stop string (repeatable)
+  --reasoning-stop TEXT     reasoning stop string (repeatable)
+  --stop-token-id N         extra stop token (repeatable)
+  --greedy                  temperature 0 (exact argmax)
+  --raw-output              no reasoning/tool-call parsing; publish special tokens
+  --print-token-ids         print generated ids after the output
+  --stats                   print timing, memory and engine statistics
+  --log-level trace|debug|info|warning|error|critical|off
+
+Engine:
+  --model-dir PATH          Qwen4-35B-A3B-NVFP4 directory (required; alias --pack)
+  --dflash-dir PATH         DFlash2 draft checkpoint dir (replaces MTP when set)
+  --dflash-full-head        use full 248K lm_head for DFlash2 unary top-16 (default: 32K + 512 supplement)
+  --loop PATH               recurrent-depth loop adapter dir (e.g. Looped-Qwen4-35B-A3B; alias --loop-dir)
+  --loop-depth N            core loop passes (1=off, 2, 3; default: adapter default)
+  --loop-cd-omega F         LoopCD-Hidden extrapolation weight [0,2] (default: adapter default)
+  --loop-cd-ref first|prev  LoopCD-Hidden reference pass (default: adapter default)
+  --ctx N                   max context tokens (default 131072)
+  --prefill-chunk N         prefill chunk tokens, multiple of 8 (default 4096)
+  --spec auto|mtp|dflash|lookup|none  speculative decoding source (default auto)
+  --kv k8v8|k8v4|bf16       KV cache storage (default k8v8)
+  --dense fp8|bf16          dense weights (bf16 = validation mode; default fp8)
+  --gpu-moe-layers N|auto   GPU-resident MoE layers [0..40] (default auto VRAM budget)
+  --expert-cache-mb N|auto  VRAM expert cache / prefill staging MiB (default auto)
+  --moe-offload auto|cache|cpu|hybrid  offload backend for RAM MoE layers (default auto)
+  --cpu-threads N           CPU MoE worker threads (0 = auto physical cores)
+  --no-cuda-graph           eager decode steps
+  --read-threads N          safetensors loader threads (default 8)
+  --snapshots N             session snapshot slots (default 6)
+  --device N                CUDA device (default 0)
+  --chat-template FILE      override <model-dir>/tokenizer-compat/chat_template.jinja
+
+Sampling overrides:
+  --temperature F [0,2]  --top-p F [0,1]  --top-k N [0,20]  --min-p F [0,1]
+  --presence-penalty F [-2,2]  --frequency-penalty F [-2,2]  --seed N
+
+Streams content to stdout and reasoning plus diagnostics to stderr.
+Exit codes: 0 ok, 1 error, 2 startup resource error (VRAM/RAM/files).

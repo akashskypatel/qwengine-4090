@@ -29,6 +29,7 @@
 - **Dependencies:** [T00](01-foundation.md#t00).
 - **Code/area:** src/model/expert_offload.cu; src/model/expert_offload.h; src/model/runtime.cpp; include/qwengine/types.h; tests/test_hybrid_moe.cu.
 - **Implementation:** Replace conservative inverse with exact aligned layout round-trip; compute minimum width-8 capacity from 8x8 distinct routes. Constructor must never increase admitted bytes. Explicit cache zero/small budget must be rejected or documented deterministic fallback; opportunistic Hybrid promotion declines when all slots pinned. Feed exact minimum to T06.
+- **Requirements recorded from the T00 independent review (T00-R01; recorded, not implemented in T00-R01):** expert-layer layout comment discrepancy — `src/model/expert_offload.h` L42 states a contiguous 256-expert NVFP4 layer is "432.00 MiB = 452,988,928 B", but the constants in the same struct compute kTotal = 452,987,904 B (delta 1,024 B; observed by the F02 host reproducer `tests/test_t00_repro.cpp`). Reconcile the comment with the computed layout as part of the T02 capacity/layout unification.
 - **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
 - **Final acceptance:** No self-eviction for legal verify width; every cache allocation fits budget; documented zero semantics.
 - **PRE-LIVE test IDs:** [T02-V01](../tests/02-correctness.md#t02-v01), [T02-V02](../tests/02-correctness.md#t02-v02). 

@@ -1,0 +1,9 @@
+t00_manifest_check: C:\Users\Akash\.traycer\worktrees\akashskypatel__qwengine-4090\traycer-qwengine-4090-dapper-sparrow-98d6792cc77b\runtime-manifest.json
+  model files: 10 entries, 46100226261 bytes (46.1 GB)
+  runtime.cuda_packages: nvidia-cuda-nvcc==13.4.92, nvidia-cuda-crt==13.4.92, nvidia-nvvm==13.4.92, nvidia-cuda-runtime==13.4.92, nvidia-cuda-cccl==13.3.4.3.1, nvidia-nvtx==13.4.92, nvidia-cublas==13.8.0.4
+  runtime.build_tools: cmake==4.4.4, ninja==1.13.2
+  model repo_id: satellitedown/Qwen4-35B-A3B-NVFP4-Abliterated
+  model revision: e0eb70d36f6607602cb8c8c709c8edb9ef282dc3
+  model version: v3
+  serving model_id: qwen4-35b-a3b
+PASS: runtime-manifest.json schema and pinned revisions valid

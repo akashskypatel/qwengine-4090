@@ -1,0 +1,91 @@
+{
+  "task_id": "T00-R01",
+  "run_id": "20261209T210246Z",
+  "tests": [
+    {
+      "id": "T00-R01 / stock release build reconstruction (R00-03)",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "reconstruct-stock-build.sh: cmake --preset release -DCMAKE_CUDA_ARCHITECTURES=89 -DCMAKE_CUDA_COMPILER=<private>/bin/nvcc -DCUDAToolkit_ROOT=<private> + compiler overrides; cmake --build --preset release --parallel 6",
+      "expected": "pure stock e9089fd configures/compiles/links all release targets on the originally supported platform (sm_89)",
+      "observed": "Configuring done (4.7s); 236/236 targets built; RELEASE_BUILD_DONE; all 5 executables present and hashed fail-closed (hashes-release.txt)",
+      "exit_code": 0,
+      "evidence": "build-run.log, config-release.txt, hashes-release.txt",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "T00-R01 / stock dev build reconstruction (R00-03)",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "cmake --preset dev <same overrides> (reconfigures build/); cmake --build --preset dev --parallel 6",
+      "expected": "dev stage builds all 7 stock test executables; resolved config captured separately from release",
+      "observed": "37/37 targets built; DEV_BUILD_DONE; 7/7 test executables hashed fail-closed (hashes-dev-tests.txt); app re-hash identical to release stage (hashes-dev-apps.txt); config-dev.txt captured",
+      "exit_code": 0,
+      "evidence": "build-run.log, config-dev.txt, hashes-dev-tests.txt, hashes-dev-apps.txt",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "T00-R01 / fail-closed artifact hashing (R00-03)",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "hash_required() per required executable; no `2>/dev/null || true` anywhere in the required-artifact path",
+      "expected": "missing/unhashable required artifact aborts the run with an explicit FATAL diagnostic",
+      "observed": "Behavior exercised for real: first reconstruction attempt aborted with 'FATAL: nvcc not V13.4.92' (script's own version assertion read the wrong nvcc --version line); corrected and re-run. All 12 required executables hashed successfully on the successful run.",
+      "exit_code": 0,
+      "evidence": "build-run.log (both attempts), reconstruct-stock-build.sh",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "T00-R01 / safe entry-point diagnostics (R00-01)",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "build/apps/qwengine --help; build/apps/qwengine-serve --help; build/apps/qwengine-bench --help (entry points statically audited first; qwengine-profile NOT invoked)",
+      "expected": "each audited-safe invocation prints usage and exits 0 before any Engine/ModelRuntime construction",
+      "observed": "all three exit=0 with usage lines (entry-diagnostics.log, entry-*.out/.err); qwengine-profile excluded per entry-point-audit.md (no-args would construct a real ModelRuntime from hardcoded /mnt/data/qwen4/nvfp4; stock --help unsupported)",
+      "exit_code": 0,
+      "evidence": "entry-point-audit.md, entry-diagnostics.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "T00-R01 / ctest enumeration only",
+      "phase": "PRE-LIVE",
+      "status": "PASS",
+      "command": "ctest --test-dir build -N",
+      "expected": "enumerate registered tests without executing (QA04 freeze: no unrestricted CTest, no mixed-suite execution before QA01)",
+      "observed": "7 stock tests listed (nvfp4_moe, ple_and_kernels, text_and_spec, dflash2, loop, hybrid_moe, vision_mrope); none executed",
+      "exit_code": 0,
+      "evidence": "ctest-list.txt",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "T00-R01 / build reproducibility investigation (R00-03 finding)",
+      "phase": "PRE-LIVE",
+      "status": "RECORDED-FINDING",
+      "command": "recompile one .cu and one .cpp object consecutively and compare; strings/objdump forensics; full relink and re-hash",
+      "expected": null,
+      "observed": "CU_DIFF (moe_decode.cu.o differs between compilations; only differing strings are nvcc cudafe temp names tmpxft_<pid>_...; section layouts identical), CPP_SAME (dtype.cpp.o bit-identical). Full relink: executables without moe_decode.cu.o byte-identical to the reconstruction capture (link step deterministic); executables containing it changed. Conclusion: stock CUDA build is source/config-reproducible but NOT bit-identical across runs; artifact identity is per-build. See BUILD-REPRODUCIBILITY-NOTE.md.",
+      "exit_code": 0,
+      "evidence": "BUILD-REPRODUCIBILITY-NOTE.md, hashes-post-investigation.txt",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "T00-R01 / stock test suites execution",
+      "phase": "PRE-LIVE",
+      "status": "DEFERRED-LIVE",
+      "command": null,
+      "expected": null,
+      "observed": "The 7 registered stock suites were NOT executed (unchanged T00 disposition): mixed suites without QA01 labels/allowlists; model-free subcases not yet classified; execution.md forbids a mixed suite's model-loading subcase before QA04. The model-free synthetic outcome for this gate remains t00_repro (host-only), re-verified on the Windows host in this remediation (see ../windows-host/20261209T210246Z/).",
+      "exit_code": null,
+      "evidence": "this file (deferral rationale)",
+      "skip_reason": "QA04 freeze + QA01 owns test isolation/labels (unchanged from T00 run 20261209T201344Z)",
+      "qa04_freeze_id": null
+    }
+  ],
+  "notes": "Build-only run: no CUDA context created by this run, no model opened, no inference process started. nvidia-smi capability queries only. QA04 freeze respected; T00-V02 DEFERRED-LIVE."
+}

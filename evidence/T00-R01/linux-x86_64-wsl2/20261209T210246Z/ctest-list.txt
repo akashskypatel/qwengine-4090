@@ -1,0 +1,10 @@
+Test project /home/vscode/qwengine-t00/build
+  Test #1: nvfp4_moe
+  Test #2: ple_and_kernels
+  Test #3: text_and_spec
+  Test #4: dflash2
+  Test #5: loop
+  Test #6: hybrid_moe
+  Test #7: vision_mrope
+
+Total Tests: 7

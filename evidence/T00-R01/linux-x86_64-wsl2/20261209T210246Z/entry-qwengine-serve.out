@@ -1,0 +1,46 @@
+usage: /home/vscode/qwengine-t00/build/apps/qwengine-serve --model-dir PATH [options]
+Serves the OpenAI Chat Completions API (/v1/chat/completions, /v1/models, /health).
+
+Server:
+  --host H                  bind address (default 127.0.0.1)
+  --port N                  port (default 8002)
+  --api-key KEY             require 'Authorization: Bearer KEY'
+  --model-id ID             public model id (default qwen4-35b-a3b)
+  --max-pending N           queued requests besides the active one (default 8)
+  --pending-timeout-ms N    queue wait limit (default 30000)
+  --max-request-mib N       request body limit (default 64)
+  --default-max-tokens N    output limit when the client omits one (default 8192)
+  --default-thinking-budget N  cap model thinking tokens per request
+  --no-thinking             default enable_thinking=false
+  --no-preserve-thinking    default preserve_thinking=false
+  --log-stats-interval-ms N periodic engine stats log (default 5000, 0 = off)
+  --cors                    permissive CORS headers
+  --greedy                  force temperature 0 (exact argmax)
+  --log-level trace|debug|info|warning|error|critical|off
+
+Engine:
+  --model-dir PATH          Qwen4-35B-A3B-NVFP4 directory (required; alias --pack)
+  --dflash-dir PATH         DFlash2 draft checkpoint dir (replaces MTP when set)
+  --dflash-full-head        use full 248K lm_head for DFlash2 unary top-16 (default: 32K + 512 supplement)
+  --loop PATH               recurrent-depth loop adapter dir (e.g. Looped-Qwen4-35B-A3B; alias --loop-dir)
+  --loop-depth N            core loop passes (1=off, 2, 3; default: adapter default)
+  --loop-cd-omega F         LoopCD-Hidden extrapolation weight [0,2] (default: adapter default)
+  --loop-cd-ref first|prev  LoopCD-Hidden reference pass (default: adapter default)
+  --ctx N                   max context tokens (default 131072)
+  --prefill-chunk N         prefill chunk tokens, multiple of 8 (default 4096)
+  --spec auto|mtp|dflash|lookup|none  speculative decoding source (default auto)
+  --kv k8v8|k8v4|bf16       KV cache storage (default k8v8)
+  --dense fp8|bf16          dense weights (bf16 = validation mode; default fp8)
+  --gpu-moe-layers N|auto   GPU-resident MoE layers [0..40] (default auto VRAM budget)
+  --expert-cache-mb N|auto  VRAM expert cache / prefill staging MiB (default auto)
+  --moe-offload auto|cache|cpu|hybrid  offload backend for RAM MoE layers (default auto)
+  --cpu-threads N           CPU MoE worker threads (0 = auto physical cores)
+  --no-cuda-graph           eager decode steps
+  --read-threads N          safetensors loader threads (default 8)
+  --snapshots N             session snapshot slots (default 6)
+  --device N                CUDA device (default 0)
+  --chat-template FILE      override <model-dir>/tokenizer-compat/chat_template.jinja
+
+Sampling overrides:
+  --temperature F [0,2]  --top-p F [0,1]  --top-k N [0,20]  --min-p F [0,1]
+  --presence-penalty F [-2,2]  --frequency-penalty F [-2,2]  --seed N
