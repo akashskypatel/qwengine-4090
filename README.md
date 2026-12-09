@@ -20,6 +20,9 @@
 
 </div>
 
+
+**RTX 4090 implementation:** [Agile epic roadmap, dependency register, and test specifications](docs/roadmap/README.md).
+
 ---
 
 ## Quick Start
