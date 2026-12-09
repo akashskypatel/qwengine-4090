@@ -443,15 +443,21 @@ void test_quantizers() {
 }
 
 __global__ void codec_decode_check_kernel(uint32_t* bf16_sw, uint32_t* bf16_act,
+                                          uint32_t* bf16_pair0, uint32_t* bf16_pair1,
                                           uint32_t* f16_sw, uint32_t* f16_act,
+                                          uint32_t* f16_pair0, uint32_t* f16_pair1,
                                           uint32_t* e4m3_sw, uint32_t* e4m3_act) {
     const int i = static_cast<int>(threadIdx.x);
     if (i < 256) {
+        const uint32_t j = static_cast<uint32_t>((i * 73 + 19) & 0xFF);
+        const uint32_t two_bytes = static_cast<uint32_t>(i) | (j << 8);
         bf16_sw[i]  = bf16x2_from_e2m1x2_sw(static_cast<uint32_t>(i));
         bf16_act[i] = bf16x2_from_e2m1x2(static_cast<uint32_t>(i));
+        bf16x2_from_e2m1x2_pair_sw(two_bytes, bf16_pair0[i], bf16_pair1[i]);
         f16_sw[i]   = f16x2_from_e2m1x2_sw(static_cast<uint32_t>(i));
         const __half2 h = half2_from_e2m1x2(static_cast<uint8_t>(i));
         f16_act[i]  = *reinterpret_cast<const uint32_t*>(&h);
+        f16x2_from_e2m1x2_pair_sw(two_bytes, f16_pair0[i], f16_pair1[i]);
         const uint16_t pair = static_cast<uint16_t>(i) | (static_cast<uint16_t>(i ^ 0x55) << 8);
         e4m3_sw[i]  = f16x2_from_e4m3x2_sw(pair);
         e4m3_act[i] = f16x2_from_e4m3x2(pair);
@@ -469,20 +475,29 @@ __global__ void codec_quant_check_kernel(const float* in_lo, const float* in_hi,
 
 void test_nvfp4_sw_codec_parity() {
     DeviceBuffer d_bf16_sw(256 * sizeof(uint32_t)), d_bf16_act(256 * sizeof(uint32_t));
+    DeviceBuffer d_bf16_p0(256 * sizeof(uint32_t)), d_bf16_p1(256 * sizeof(uint32_t));
     DeviceBuffer d_f16_sw(256 * sizeof(uint32_t)), d_f16_act(256 * sizeof(uint32_t));
+    DeviceBuffer d_f16_p0(256 * sizeof(uint32_t)), d_f16_p1(256 * sizeof(uint32_t));
     DeviceBuffer d_e4m3_sw(256 * sizeof(uint32_t)), d_e4m3_act(256 * sizeof(uint32_t));
     codec_decode_check_kernel<<<1, 256>>>(
         static_cast<uint32_t*>(d_bf16_sw.p), static_cast<uint32_t*>(d_bf16_act.p),
+        static_cast<uint32_t*>(d_bf16_p0.p), static_cast<uint32_t*>(d_bf16_p1.p),
         static_cast<uint32_t*>(d_f16_sw.p), static_cast<uint32_t*>(d_f16_act.p),
+        static_cast<uint32_t*>(d_f16_p0.p), static_cast<uint32_t*>(d_f16_p1.p),
         static_cast<uint32_t*>(d_e4m3_sw.p), static_cast<uint32_t*>(d_e4m3_act.p));
     CUDA_CHECK(cudaDeviceSynchronize());
 
-    std::vector<uint32_t> bf16_sw(256), bf16_act(256), f16_sw(256), f16_act(256), e4m3_sw(256),
-        e4m3_act(256);
+    std::vector<uint32_t> bf16_sw(256), bf16_act(256), bf16_p0(256), bf16_p1(256);
+    std::vector<uint32_t> f16_sw(256), f16_act(256), f16_p0(256), f16_p1(256);
+    std::vector<uint32_t> e4m3_sw(256), e4m3_act(256);
     CUDA_CHECK(cudaMemcpy(bf16_sw.data(), d_bf16_sw.p, 256 * 4, cudaMemcpyDeviceToHost));
     CUDA_CHECK(cudaMemcpy(bf16_act.data(), d_bf16_act.p, 256 * 4, cudaMemcpyDeviceToHost));
+    CUDA_CHECK(cudaMemcpy(bf16_p0.data(), d_bf16_p0.p, 256 * 4, cudaMemcpyDeviceToHost));
+    CUDA_CHECK(cudaMemcpy(bf16_p1.data(), d_bf16_p1.p, 256 * 4, cudaMemcpyDeviceToHost));
     CUDA_CHECK(cudaMemcpy(f16_sw.data(), d_f16_sw.p, 256 * 4, cudaMemcpyDeviceToHost));
     CUDA_CHECK(cudaMemcpy(f16_act.data(), d_f16_act.p, 256 * 4, cudaMemcpyDeviceToHost));
+    CUDA_CHECK(cudaMemcpy(f16_p0.data(), d_f16_p0.p, 256 * 4, cudaMemcpyDeviceToHost));
+    CUDA_CHECK(cudaMemcpy(f16_p1.data(), d_f16_p1.p, 256 * 4, cudaMemcpyDeviceToHost));
     CUDA_CHECK(cudaMemcpy(e4m3_sw.data(), d_e4m3_sw.p, 256 * 4, cudaMemcpyDeviceToHost));
     CUDA_CHECK(cudaMemcpy(e4m3_act.data(), d_e4m3_act.p, 256 * 4, cudaMemcpyDeviceToHost));
 
@@ -491,19 +506,32 @@ void test_nvfp4_sw_codec_parity() {
     static constexpr uint16_t kExpectedF16[8] = {
         0x0000, 0x3800, 0x3C00, 0x3E00, 0x4000, 0x4200, 0x4400, 0x4600};
 
+    auto exp_bf16_byte = [&](int b) -> uint32_t {
+        const int lo = b & 0xF, hi = (b >> 4) & 0xF;
+        const uint16_t blo = kExpectedBf16[lo & 7] | ((lo & 8) ? 0x8000u : 0u);
+        const uint16_t bhi = kExpectedBf16[hi & 7] | ((hi & 8) ? 0x8000u : 0u);
+        return uint32_t(blo) | (uint32_t(bhi) << 16);
+    };
+    auto exp_f16_byte = [&](int b) -> uint32_t {
+        const int lo = b & 0xF, hi = (b >> 4) & 0xF;
+        const uint16_t hlo = kExpectedF16[lo & 7] | ((lo & 8) ? 0x8000u : 0u);
+        const uint16_t hhi = kExpectedF16[hi & 7] | ((hi & 8) ? 0x8000u : 0u);
+        return uint32_t(hlo) | (uint32_t(hhi) << 16);
+    };
+
     for (int i = 0; i < 256; ++i) {
-        const int lo = i & 0xF, hi = (i >> 4) & 0xF;
-        const uint16_t exp_b_lo = kExpectedBf16[lo & 7] | ((lo & 8) ? 0x8000u : 0u);
-        const uint16_t exp_b_hi = kExpectedBf16[hi & 7] | ((hi & 8) ? 0x8000u : 0u);
-        const uint32_t exp_bf16 = uint32_t(exp_b_lo) | (uint32_t(exp_b_hi) << 16);
+        const int j2 = (i * 73 + 19) & 0xFF;
+        const uint32_t exp_bf16 = exp_bf16_byte(i);
         require(bf16_sw[i] == exp_bf16, "bf16x2_from_e2m1x2_sw mismatch");
         require(bf16_act[i] == exp_bf16, "bf16x2_from_e2m1x2 mismatch");
+        require(bf16_p0[i] == exp_bf16 && bf16_p1[i] == exp_bf16_byte(j2),
+                "bf16x2_from_e2m1x2_pair_sw mismatch");
 
-        const uint16_t exp_h_lo = kExpectedF16[lo & 7] | ((lo & 8) ? 0x8000u : 0u);
-        const uint16_t exp_h_hi = kExpectedF16[hi & 7] | ((hi & 8) ? 0x8000u : 0u);
-        const uint32_t exp_f16  = uint32_t(exp_h_lo) | (uint32_t(exp_h_hi) << 16);
+        const uint32_t exp_f16 = exp_f16_byte(i);
         require(f16_sw[i] == exp_f16, "f16x2_from_e2m1x2_sw mismatch");
         require(f16_act[i] == exp_f16, "half2_from_e2m1x2 mismatch");
+        require(f16_p0[i] == exp_f16 && f16_p1[i] == exp_f16_byte(j2),
+                "f16x2_from_e2m1x2_pair_sw mismatch");
 
         // Compare E4M3 -> FP16x2 on all non-NaN E4M3 codes (0x7F and 0xFF are NaN in E4M3FN).
         const int j = i ^ 0x55;

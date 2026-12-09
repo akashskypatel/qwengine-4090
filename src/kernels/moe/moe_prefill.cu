@@ -365,8 +365,15 @@ __global__ void __launch_bounds__(NT, 1) wgemm_kernel(const GemmArgs g) {
             const int row = warp * 16 + nt * 8 + (lane >> 2);
             const __nv_bfloat162 s = sc[nt][kk];
             const uint2 wd = *reinterpret_cast<const uint2*>(ws + row * C::WSTRIDE + kc / 2);
-            const std::uint32_t h0 = bf16x2_from_e2m1x2((wd.x >> (8 * c)) & 0xffu);
-            const std::uint32_t h1 = bf16x2_from_e2m1x2((wd.y >> (8 * c)) & 0xffu);
+            std::uint32_t h0, h1;
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
+            h0 = bf16x2_from_e2m1x2((wd.x >> (8 * c)) & 0xffu);
+            h1 = bf16x2_from_e2m1x2((wd.y >> (8 * c)) & 0xffu);
+#else
+            const std::uint32_t two_bytes = detail::prmt_b32(
+                wd.x, wd.y, static_cast<std::uint32_t>(c) | (static_cast<std::uint32_t>(c + 4) << 4));
+            bf16x2_from_e2m1x2_pair_sw(two_bytes, h0, h1);
+#endif
             const __nv_bfloat162 p0 = __hmul2(*reinterpret_cast<const __nv_bfloat162*>(&h0), s);
             const __nv_bfloat162 p1 = __hmul2(*reinterpret_cast<const __nv_bfloat162*>(&h1), s);
             b[kk][nt][0] = *reinterpret_cast<const unsigned*>(&p0);

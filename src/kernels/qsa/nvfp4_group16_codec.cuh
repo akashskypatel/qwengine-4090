@@ -136,17 +136,28 @@ __device__ __forceinline__ int4 kv_cache_nvfp4_dequant_f16x8(const std::uint8_t*
     // in FP16 (at most four product fraction bits and magnitude <= 2688). Half2 multiplication is
     // therefore the exact FP16 expansion boundary, not an additional approximation.
     const std::uint32_t packed = load_vec<std::uint32_t>(codes);
-    const std::uint8_t* bytes  = reinterpret_cast<const std::uint8_t*>(&packed);
     __nv_fp8_e4m3 encoded_scale;
     encoded_scale.__x    = scale_code;
     const __half scale   = static_cast<__half>(encoded_scale);
     const __half2 scale2 = __halves2half2(scale, scale);
     unsigned half_bits[4];
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
+    const std::uint8_t* bytes = reinterpret_cast<const std::uint8_t*>(&packed);
 #pragma unroll
     for (int pair = 0; pair < 4; ++pair) {
         const __half2 value = __hmul2(half2_from_e2m1x2(bytes[pair]), scale2);
         half_bits[pair]     = *reinterpret_cast<const unsigned*>(&value);
     }
+#else
+    std::uint32_t raw[4];
+    f16x2_from_e2m1x2_pair_sw(packed, raw[0], raw[1]);
+    f16x2_from_e2m1x2_pair_sw(packed >> 16, raw[2], raw[3]);
+#pragma unroll
+    for (int pair = 0; pair < 4; ++pair) {
+        const __half2 value = __hmul2(*reinterpret_cast<const __half2*>(&raw[pair]), scale2);
+        half_bits[pair]     = *reinterpret_cast<const unsigned*>(&value);
+    }
+#endif
     return make_int4(static_cast<int>(half_bits[0]), static_cast<int>(half_bits[1]),
                      static_cast<int>(half_bits[2]), static_cast<int>(half_bits[3]));
 }
@@ -158,18 +169,31 @@ struct KVCacheNvfp4DequantizedF16x16 {
 
 __device__ __forceinline__ KVCacheNvfp4DequantizedF16x16
 kv_cache_nvfp4_dequant_f16x16(const std::uint8_t* codes, std::uint8_t scale_code) {
-    const int2 packed         = load_vec<int2>(codes);
-    const std::uint8_t* bytes = reinterpret_cast<const std::uint8_t*>(&packed);
+    const uint2 packed = load_vec<uint2>(codes);
     __nv_fp8_e4m3 encoded_scale;
     encoded_scale.__x    = scale_code;
     const __half scale   = static_cast<__half>(encoded_scale);
     const __half2 scale2 = __halves2half2(scale, scale);
     unsigned half_bits[8];
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
+    const std::uint8_t* bytes = reinterpret_cast<const std::uint8_t*>(&packed);
 #pragma unroll
     for (int pair = 0; pair < 8; ++pair) {
         const __half2 value = __hmul2(half2_from_e2m1x2(bytes[pair]), scale2);
         half_bits[pair]     = *reinterpret_cast<const unsigned*>(&value);
     }
+#else
+    std::uint32_t raw[8];
+    f16x2_from_e2m1x2_pair_sw(packed.x, raw[0], raw[1]);
+    f16x2_from_e2m1x2_pair_sw(packed.x >> 16, raw[2], raw[3]);
+    f16x2_from_e2m1x2_pair_sw(packed.y, raw[4], raw[5]);
+    f16x2_from_e2m1x2_pair_sw(packed.y >> 16, raw[6], raw[7]);
+#pragma unroll
+    for (int pair = 0; pair < 8; ++pair) {
+        const __half2 value = __hmul2(*reinterpret_cast<const __half2*>(&raw[pair]), scale2);
+        half_bits[pair]     = *reinterpret_cast<const unsigned*>(&value);
+    }
+#endif
     return {
         make_int4(static_cast<int>(half_bits[0]), static_cast<int>(half_bits[1]),
                   static_cast<int>(half_bits[2]), static_cast<int>(half_bits[3])),

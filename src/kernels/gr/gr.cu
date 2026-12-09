@@ -609,10 +609,9 @@ gr_norm_down_kernel(const float* __restrict__ x, int tokens, const float* __rest
 
 // Single-CTA fused norm + GR down for pre-Hopper GPUs (Ampere sm_86, Ada sm_89): no thread-block
 // clusters or distributed shared memory. Each CTA owns CtaRows output rows and loops across all 4
-// streams in chunks of up to 4 tokens; CTA 0 also writes Xn and reduces inj.
-constexpr int kCtaChunk = 4;
-
-template <bool Inject, int CtaRows>
+// streams in chunks of up to CtaChunk tokens; CTA 0 also writes Xn and reduces inj.
+// Specializing CtaChunk=1 for T=1 cuts register pressure >2x (zero stack spills, higher occupancy).
+template <bool Inject, int CtaRows, int CtaChunk>
 __global__ void __launch_bounds__(kFuseThreads)
 gr_norm_down_cta_kernel(const float* __restrict__ x, int tokens, const float* __restrict__ hc_norm,
                         const __nv_bfloat16* __restrict__ inject,
@@ -620,6 +619,8 @@ gr_norm_down_cta_kernel(const float* __restrict__ x, int tokens, const float* __
                         const __nv_bfloat16* __restrict__ scales, __nv_bfloat16* __restrict__ xn,
                         float* __restrict__ inj, __nv_bfloat16* __restrict__ r) {
     static_assert(kDownRows % CtaRows == 0);
+    static_assert(CtaChunk == 1 || CtaChunk == 4);
+    if constexpr (CtaChunk == 1) tokens = 1;
     const int group  = static_cast<int>(blockIdx.x);
     const int tid    = static_cast<int>(threadIdx.x);
     const int warp   = tid >> 5;
@@ -628,8 +629,8 @@ gr_norm_down_cta_kernel(const float* __restrict__ x, int tokens, const float* __
     const bool owner = group == 0;
     constexpr int kRowsAll = CtaRows + 4;
 
-    __shared__ float s_ss[kFuseWarps][kCtaChunk];
-    __shared__ float s_part[kFuseWarps][kRowsAll][kCtaChunk];
+    __shared__ float s_ss[kFuseWarps][CtaChunk];
+    __shared__ float s_part[kFuseWarps][kRowsAll][CtaChunk];
 
     float row_scales[CtaRows];
 #pragma unroll
@@ -637,21 +638,21 @@ gr_norm_down_cta_kernel(const float* __restrict__ x, int tokens, const float* __
         row_scales[j] = __bfloat162float(scales[group * CtaRows + j]);
     }
 
-    for (int t0 = 0; t0 < tokens; t0 += kCtaChunk) {
-        const int nt = min(kCtaChunk, tokens - t0);
-        float acc[CtaRows][kCtaChunk];
+    for (int t0 = 0; t0 < tokens; t0 += CtaChunk) {
+        const int nt = (CtaChunk == 1) ? 1 : min(CtaChunk, tokens - t0);
+        float acc[CtaRows][CtaChunk];
 #pragma unroll
         for (int j = 0; j < CtaRows; ++j) {
 #pragma unroll
-            for (int u = 0; u < kCtaChunk; ++u) acc[j][u] = 0.f;
+            for (int u = 0; u < CtaChunk; ++u) acc[j][u] = 0.f;
         }
-        float iacc[4][kCtaChunk];
+        float iacc[4][CtaChunk];
         if constexpr (Inject) {
             if (owner) {
 #pragma unroll
                 for (int q = 0; q < 4; ++q) {
 #pragma unroll
-                    for (int u = 0; u < kCtaChunk; ++u) iacc[q][u] = 0.f;
+                    for (int u = 0; u < CtaChunk; ++u) iacc[q][u] = 0.f;
                 }
             }
         }
@@ -659,30 +660,42 @@ gr_norm_down_cta_kernel(const float* __restrict__ x, int tokens, const float* __
 #pragma unroll
         for (int s = 0; s < kStreams; ++s) {
             const int k0 = s * kHidden + d0;
-            float xv[kCtaChunk][kFuseValues];
-            float ss4[kCtaChunk] = {0.f, 0.f, 0.f, 0.f};
+            float xv[CtaChunk][kFuseValues];
+            if constexpr (CtaChunk == 1) {
+                load_f32x8(x + static_cast<std::int64_t>(s) * kHidden + d0, xv[0]);
+                float sum_sq = 0.f;
 #pragma unroll
-            for (int u = 0; u < kCtaChunk; ++u) {
-                if (u < nt) {
-                    load_f32x8(x + (static_cast<std::int64_t>(t0 + u) * kStreams + s) * kHidden + d0,
-                               xv[u]);
-                    float sum_sq = 0.f;
+                for (int i = 0; i < kFuseValues; ++i) sum_sq = fmaf(xv[0][i], xv[0][i], sum_sq);
+                const float ws = warp_sum(sum_sq);
+                if (lane == 0) s_ss[warp][0] = ws;
+            } else {
+                float ss4[CtaChunk] = {0.f, 0.f, 0.f, 0.f};
 #pragma unroll
-                    for (int i = 0; i < kFuseValues; ++i) sum_sq = fmaf(xv[u][i], xv[u][i], sum_sq);
-                    ss4[u] = sum_sq;
+                for (int u = 0; u < CtaChunk; ++u) {
+                    if (u < nt) {
+                        load_f32x8(
+                            x + (static_cast<std::int64_t>(t0 + u) * kStreams + s) * kHidden + d0,
+                            xv[u]);
+                        float sum_sq = 0.f;
+#pragma unroll
+                        for (int i = 0; i < kFuseValues; ++i) {
+                            sum_sq = fmaf(xv[u][i], xv[u][i], sum_sq);
+                        }
+                        ss4[u] = sum_sq;
+                    }
                 }
+                const float s4 = warp_sum4(ss4[0], ss4[1], ss4[2], ss4[3], lane);
+                if ((lane & 7) == 0 && (lane >> 3) < nt) s_ss[warp][lane >> 3] = s4;
             }
-            const float s4 = warp_sum4(ss4[0], ss4[1], ss4[2], ss4[3], lane);
-            if ((lane & 7) == 0 && (lane >> 3) < nt) s_ss[warp][lane >> 3] = s4;
             __syncthreads();
 
             float h[kFuseValues];
             load_f32x8(hc_norm + k0, h);
 
-            uint4 xb[kCtaChunk];
+            uint4 xb[CtaChunk];
 #pragma unroll
-            for (int u = 0; u < kCtaChunk; ++u) {
-                if (u < nt) {
+            for (int u = 0; u < CtaChunk; ++u) {
+                if (CtaChunk == 1 || u < nt) {
                     float sum = 0.f;
 #pragma unroll
                     for (int w = 0; w < kFuseWarps; ++w) sum += s_ss[w][u];
@@ -708,8 +721,8 @@ gr_norm_down_cta_kernel(const float* __restrict__ x, int tokens, const float* __
                 float w[kFuseValues];
                 decode_e4m3x8(wq, w);
 #pragma unroll
-                for (int u = 0; u < kCtaChunk; ++u) {
-                    if (u < nt) acc[j][u] += dot8(w, xb[u]);
+                for (int u = 0; u < CtaChunk; ++u) {
+                    if (CtaChunk == 1 || u < nt) acc[j][u] += dot8(w, xb[u]);
                 }
             }
 
@@ -727,8 +740,8 @@ gr_norm_down_cta_kernel(const float* __restrict__ x, int tokens, const float* __
                             iw[2 * i] = f.x, iw[2 * i + 1] = f.y;
                         }
 #pragma unroll
-                        for (int u = 0; u < kCtaChunk; ++u) {
-                            if (u < nt) iacc[q][u] += dot8(iw, xb[u]);
+                        for (int u = 0; u < CtaChunk; ++u) {
+                            if (CtaChunk == 1 || u < nt) iacc[q][u] += dot8(iw, xb[u]);
                         }
                     }
                 }
@@ -738,23 +751,36 @@ gr_norm_down_cta_kernel(const float* __restrict__ x, int tokens, const float* __
 
 #pragma unroll
         for (int j = 0; j < CtaRows; ++j) {
-            const float r4 = warp_sum4(acc[j][0], acc[j][1], acc[j][2], acc[j][3], lane);
-            if ((lane & 7) == 0 && (lane >> 3) < nt) s_part[warp][j][lane >> 3] = r4;
+            if constexpr (CtaChunk == 1) {
+                const float r0 = warp_sum(acc[j][0]);
+                if (lane == 0) s_part[warp][j][0] = r0;
+            } else {
+                const float r4 = warp_sum4(acc[j][0], acc[j][1], acc[j][2], acc[j][3], lane);
+                if ((lane & 7) == 0 && (lane >> 3) < nt) s_part[warp][j][lane >> 3] = r4;
+            }
         }
         if constexpr (Inject) {
             if (owner) {
 #pragma unroll
                 for (int q = 0; q < 4; ++q) {
-                    const float r4 = warp_sum4(iacc[q][0], iacc[q][1], iacc[q][2], iacc[q][3], lane);
-                    if ((lane & 7) == 0 && (lane >> 3) < nt) s_part[warp][CtaRows + q][lane >> 3] = r4;
+                    if constexpr (CtaChunk == 1) {
+                        const float r0 = warp_sum(iacc[q][0]);
+                        if (lane == 0) s_part[warp][CtaRows + q][0] = r0;
+                    } else {
+                        const float r4 =
+                            warp_sum4(iacc[q][0], iacc[q][1], iacc[q][2], iacc[q][3], lane);
+                        if ((lane & 7) == 0 && (lane >> 3) < nt) {
+                            s_part[warp][CtaRows + q][lane >> 3] = r4;
+                        }
+                    }
                 }
             }
         }
         __syncthreads();
 
         if (tid < CtaRows * nt) {
-            const int j = tid / nt;
-            const int u = tid % nt;
+            const int j = (CtaChunk == 1) ? tid : (tid / nt);
+            const int u = (CtaChunk == 1) ? 0 : (tid % nt);
             float v = 0.f;
 #pragma unroll
             for (int w = 0; w < kFuseWarps; ++w) v += s_part[w][j][u];
@@ -764,15 +790,17 @@ gr_norm_down_cta_kernel(const float* __restrict__ x, int tokens, const float* __
         }
         if constexpr (Inject) {
             if (owner && tid < 4 * nt) {
-                const int q = tid / nt;
-                const int u = tid % nt;
+                const int q = (CtaChunk == 1) ? tid : (tid / nt);
+                const int u = (CtaChunk == 1) ? 0 : (tid % nt);
                 float v = 0.f;
 #pragma unroll
                 for (int w = 0; w < kFuseWarps; ++w) v += s_part[w][CtaRows + q][u];
                 inj[static_cast<std::int64_t>(t0 + u) * kStreams + q] = 2.f * sigmoid(v * 0.25f);
             }
         }
-        if (t0 + kCtaChunk < tokens) __syncthreads();
+        if constexpr (CtaChunk > 1) {
+            if (t0 + CtaChunk < tokens) __syncthreads();
+        }
     }
 }
 
@@ -869,13 +897,18 @@ void dispatch_norm_down_cta(const float* X, std::int32_t tokens, const float* hc
                             const __nv_bfloat16* inject, const std::uint8_t* codes,
                             const __nv_bfloat16* scales, __nv_bfloat16* Xn, float* inj,
                             __nv_bfloat16* r, cudaStream_t stream) {
-    if (tokens <= 4) {
+    if (tokens == 1) {
         constexpr int kRows = 2;
-        gr_norm_down_cta_kernel<Inject, kRows><<<kDownRows / kRows, kFuseThreads, 0, stream>>>(
+        gr_norm_down_cta_kernel<Inject, kRows, 1><<<kDownRows / kRows, kFuseThreads, 0, stream>>>(
+            X, 1, hc_norm, inject, codes, scales, Xn, inj, r);
+    } else if (tokens <= 8) {
+        // 128 CTAs saturate all 82 SMs on RTX 3090 and all 128 SMs on RTX 4090 in 1 wave.
+        constexpr int kRows = 2;
+        gr_norm_down_cta_kernel<Inject, kRows, 4><<<kDownRows / kRows, kFuseThreads, 0, stream>>>(
             X, int(tokens), hc_norm, inject, codes, scales, Xn, inj, r);
     } else {
         constexpr int kRows = 4;
-        gr_norm_down_cta_kernel<Inject, kRows><<<kDownRows / kRows, kFuseThreads, 0, stream>>>(
+        gr_norm_down_cta_kernel<Inject, kRows, 4><<<kDownRows / kRows, kFuseThreads, 0, stream>>>(
             X, int(tokens), hc_norm, inject, codes, scales, Xn, inj, r);
     }
 }

@@ -188,20 +188,22 @@ __device__ __forceinline__ void mma_frag(const Frag& f, float (&d)[4]) {
     for (int w = 0; w < 4; ++w) {
         const __nv_bfloat162 sc0 = w < 2 ? s0_lo : s0_hi;
         const __nv_bfloat162 sc1 = w < 2 ? s1_lo : s1_hi;
-        std::uint32_t a[4], b[4];
-        bf16x2_from_e2m1x4(w0[w], a);
-        bf16x2_from_e2m1x4(w1[w], b);
 #pragma unroll
-        for (int k = 0; k < 4; ++k) {
-            const __nv_bfloat162 ca = __hmul2(*reinterpret_cast<const __nv_bfloat162*>(&a[k]), sc0);
-            const __nv_bfloat162 cb = __hmul2(*reinterpret_cast<const __nv_bfloat162*>(&b[k]), sc1);
-            a[k] = *reinterpret_cast<const std::uint32_t*>(&ca);
-            b[k] = *reinterpret_cast<const std::uint32_t*>(&cb);
+        for (int half = 0; half < 2; ++half) {
+            std::uint32_t a0, a1, b0, b1;
+            bf16x2_from_e2m1x2_pair_sw(half == 0 ? w0[w] : (w0[w] >> 16), a0, a1);
+            bf16x2_from_e2m1x2_pair_sw(half == 0 ? w1[w] : (w1[w] >> 16), b0, b1);
+            const __nv_bfloat162 ca0 = __hmul2(*reinterpret_cast<const __nv_bfloat162*>(&a0), sc0);
+            const __nv_bfloat162 ca1 = __hmul2(*reinterpret_cast<const __nv_bfloat162*>(&a1), sc0);
+            const __nv_bfloat162 cb0 = __hmul2(*reinterpret_cast<const __nv_bfloat162*>(&b0), sc1);
+            const __nv_bfloat162 cb1 = __hmul2(*reinterpret_cast<const __nv_bfloat162*>(&b1), sc1);
+            a0 = *reinterpret_cast<const std::uint32_t*>(&ca0);
+            a1 = *reinterpret_cast<const std::uint32_t*>(&ca1);
+            b0 = *reinterpret_cast<const std::uint32_t*>(&cb0);
+            b1 = *reinterpret_cast<const std::uint32_t*>(&cb1);
+            const int idx = 2 * w + half;
+            mma_bf16(d, a0, b0, a1, b1, f.x[2 * idx], f.x[2 * idx + 1]);
         }
-        const int i0 = 2 * w;
-        const int i1 = i0 + 1;
-        mma_bf16(d, a[0], b[0], a[1], b[1], f.x[2 * i0], f.x[2 * i0 + 1]);
-        mma_bf16(d, a[2], b[2], a[3], b[3], f.x[2 * i1], f.x[2 * i1 + 1]);
     }
 #endif
 }
