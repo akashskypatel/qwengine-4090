@@ -1,0 +1,4 @@
+loop standalone (fresh process, no ctest sequence):
+  test_loop: 10/30 failed
+guard selftest standalone:
+  qa01_guard_selftest: 0/3 failed

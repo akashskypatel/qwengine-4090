@@ -1,0 +1,17 @@
+ok   case 'git: pinned commit passes'
+ok   case 'git: wrong expected commit fails (modified source identity)'
+ok   case 'git: clean tree passes --require-clean'
+ok   case 'git: untracked files do not fail --require-clean (evidence semantics)'
+ok   case 'git: modified tree fails --require-clean (R01-01 negative)'
+ok   case 'archive: pinned digest passes'
+ok   case 'archive: wrong digest fails'
+ok   case 'archive: missing archive fails'
+ok   case 'manifest: valid synthetic pair passes'
+ok   case 'manifest: wrong recorded checksum fails (R01-02 negative)'
+ok   case 'manifest: unexpected checkpoint repo_id fails (R01-02 negative)'
+ok   case 'manifest: unexpected checkpoint revision fails (R01-02 negative)'
+ok   case 'manifest: swapped runtime-manifest fails checksum (R01-02 negative)'
+ok   case 'manifest: missing runtime-manifest fails'
+
+14 cases, 0 failed
+PASS: qa01_reference_check_selftest (positive and negative cases all behaved)

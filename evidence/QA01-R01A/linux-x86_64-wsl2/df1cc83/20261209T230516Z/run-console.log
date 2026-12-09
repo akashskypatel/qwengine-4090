@@ -1,0 +1,65 @@
+== pre-run GPU state ==
+Wed Dec  9 23:21:37 UTC 2026
+index, name, uuid, memory.total [MiB], memory.free [MiB], driver_version
+0, NVIDIA GeForce RTX 4090, GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce, 24564 MiB, 2072 MiB, 617.42
+1, NVIDIA GeForce RTX 3080, GPU-2281aef8-2cda-f4c2-4e51-88f25c7df107, 12288 MiB, 9260 MiB, 617.42
+== env hygiene + reference/inventory + filtered PRE_LIVE run ==
+== 1. required test infrastructure: /home/vscode/qwengine-t00/.tools/venv/bin/python3 ==
+Python 3.12.12
+== 2. env hygiene: unsetting every QWENGINE_* model/artifact env var ==
+== 3. reference identity: no source/reference arguments given — SKIPPED (record it) ==
+== 4. required-test inventory vs CTest registry ==
+PASS: CTest registry matches the required-test inventory (17 tests: 14 PRE_LIVE, 3 FINAL_LIVE)
+== 5. PRE_LIVE allowlist run (ctest -L '^PRE_LIVE' --output-on-failure) ==
+   excluding per explicit audited filter: -E '^t00_repro$' (record the reason)
+Test project /home/vscode/qwengine-qa01/build
+      Start  1: nvfp4_moe
+ 1/13 Test  #1: nvfp4_moe ........................   Passed    2.69 sec
+      Start  2: ple_and_kernels
+ 2/13 Test  #2: ple_and_kernels ..................   Passed    1.35 sec
+      Start  3: text_and_spec
+ 3/13 Test  #3: text_and_spec ....................   Passed    0.00 sec
+      Start  4: dflash2
+ 4/13 Test  #4: dflash2 ..........................   Passed    1.84 sec
+      Start  5: loop
+ 5/13 Test  #5: loop .............................   Passed    1.36 sec
+      Start  6: hybrid_moe
+ 6/13 Test  #6: hybrid_moe .......................   Passed    5.14 sec
+      Start  7: vision_mrope
+ 7/13 Test  #7: vision_mrope .....................***Failed    0.06 sec
+=== test_vision_mrope ===
+QA01-DEFERRED-LIVE: vision_weights — structurally excluded from default dispatch (default runs PRE_LIVE subcases only); FINAL_LIVE requires explicit --subcase vision_weights plus QWENGINE_ALLOW_FINAL_LIVE=1 and its explicit artifact env var
+BLOCKED(fixture): mrope_parity — QWENGINE_VISION_GOLDEN not provided; the mandatory fixture is unavailable on this host (explicit, recorded; no hardcoded fallback path; a missing mandatory fixture can never produce PASS)
+BLOCKED test_vision_mrope: blocked subcase(s): mrope_parity — a mandatory fixture or infrastructure was unavailable; no assertions executed for it (a missing mandatory fixture can never produce PASS)
+
+      Start 11: t00_manifest_selftest
+ 8/13 Test #11: t00_manifest_selftest ............   Passed    0.65 sec
+      Start 12: qa01_guard_selftest
+ 9/13 Test #12: qa01_guard_selftest ..............   Passed    2.19 sec
+      Start 13: qa01_inventory_check
+10/13 Test #13: qa01_inventory_check .............   Passed    0.15 sec
+      Start 14: qa01_inventory_selftest
+11/13 Test #14: qa01_inventory_selftest ..........   Passed    0.39 sec
+      Start 15: qa01_reference_selftest
+12/13 Test #15: qa01_reference_selftest ..........   Passed    0.56 sec
+      Start 16: qa01_artifact_selftest
+13/13 Test #16: qa01_artifact_selftest ...........   Passed    0.31 sec
+
+92% tests passed, 1 tests failed out of 13
+
+Label Time Summary:
+PRE_LIVE    =  16.70 sec*proc (13 tests)
+
+Total Test time (real) =  16.71 sec
+
+The following tests FAILED:
+	  7 - vision_mrope (Failed)                             PRE_LIVE
+Errors while running CTest
+== pre-live runner exit: 8 ==
+== post-run GPU state ==
+Wed Dec  9 23:21:54 UTC 2026
+index, name, uuid, memory.total [MiB], memory.free [MiB], driver_version
+0, NVIDIA GeForce RTX 4090, GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce, 24564 MiB, 2072 MiB, 617.42
+1, NVIDIA GeForce RTX 3080, GPU-2281aef8-2cda-f4c2-4e51-88f25c7df107, 12288 MiB, 9281 MiB, 617.42
+== QA01 PRE_LIVE run exit: 8 ==
+QA01_WSL_RUN_EXIT=8

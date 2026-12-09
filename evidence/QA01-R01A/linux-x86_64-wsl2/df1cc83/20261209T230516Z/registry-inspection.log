@@ -1,0 +1,628 @@
+{
+  "backtraceGraph" : 
+  {
+    "commands" : 
+    [
+      "add_test",
+      "qa01_add_python_test"
+    ],
+    "files" : 
+    [
+      "/home/vscode/qwengine-qa01/tests/CMakeLists.txt"
+    ],
+    "nodes" : 
+    [
+      {
+        "file" : 0
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 92,
+        "parent" : 0
+      },
+      {
+        "file" : 0
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 93,
+        "parent" : 2
+      },
+      {
+        "file" : 0
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 94,
+        "parent" : 4
+      },
+      {
+        "file" : 0
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 95,
+        "parent" : 6
+      },
+      {
+        "file" : 0
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 96,
+        "parent" : 8
+      },
+      {
+        "file" : 0
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 97,
+        "parent" : 10
+      },
+      {
+        "file" : 0
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 98,
+        "parent" : 12
+      },
+      {
+        "file" : 0
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 99,
+        "parent" : 14
+      },
+      {
+        "file" : 0
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 110,
+        "parent" : 16
+      },
+      {
+        "file" : 0
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 111,
+        "parent" : 18
+      },
+      {
+        "file" : 0
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 112,
+        "parent" : 20
+      },
+      {
+        "file" : 0
+      },
+      {
+        "command" : 1,
+        "file" : 0,
+        "line" : 150,
+        "parent" : 22
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 136,
+        "parent" : 23
+      },
+      {
+        "file" : 0
+      },
+      {
+        "command" : 1,
+        "file" : 0,
+        "line" : 159,
+        "parent" : 25
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 136,
+        "parent" : 26
+      },
+      {
+        "file" : 0
+      },
+      {
+        "command" : 1,
+        "file" : 0,
+        "line" : 166,
+        "parent" : 28
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 136,
+        "parent" : 29
+      },
+      {
+        "file" : 0
+      },
+      {
+        "command" : 1,
+        "file" : 0,
+        "line" : 170,
+        "parent" : 31
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 136,
+        "parent" : 32
+      },
+      {
+        "file" : 0
+      },
+      {
+        "command" : 1,
+        "file" : 0,
+        "line" : 175,
+        "parent" : 34
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 136,
+        "parent" : 35
+      },
+      {
+        "file" : 0
+      },
+      {
+        "command" : 1,
+        "file" : 0,
+        "line" : 180,
+        "parent" : 37
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 136,
+        "parent" : 38
+      }
+    ]
+  },
+  "kind" : "ctestInfo",
+  "tests" : 
+  [
+    {
+      "backtrace" : 1,
+      "command" : 
+      [
+        "/home/vscode/qwengine-qa01/build/tests/test_nvfp4_moe"
+      ],
+      "name" : "nvfp4_moe",
+      "properties" : 
+      [
+        {
+          "name" : "LABELS",
+          "value" : 
+          [
+            "PRE_LIVE"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/home/vscode/qwengine-qa01/build/tests"
+        }
+      ]
+    },
+    {
+      "backtrace" : 3,
+      "command" : 
+      [
+        "/home/vscode/qwengine-qa01/build/tests/test_ple_and_kernels"
+      ],
+      "name" : "ple_and_kernels",
+      "properties" : 
+      [
+        {
+          "name" : "LABELS",
+          "value" : 
+          [
+            "PRE_LIVE"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/home/vscode/qwengine-qa01/build/tests"
+        }
+      ]
+    },
+    {
+      "backtrace" : 5,
+      "command" : 
+      [
+        "/home/vscode/qwengine-qa01/build/tests/test_text_and_spec"
+      ],
+      "name" : "text_and_spec",
+      "properties" : 
+      [
+        {
+          "name" : "LABELS",
+          "value" : 
+          [
+            "PRE_LIVE"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/home/vscode/qwengine-qa01/build/tests"
+        }
+      ]
+    },
+    {
+      "backtrace" : 7,
+      "command" : 
+      [
+        "/home/vscode/qwengine-qa01/build/tests/test_dflash2"
+      ],
+      "name" : "dflash2",
+      "properties" : 
+      [
+        {
+          "name" : "LABELS",
+          "value" : 
+          [
+            "PRE_LIVE"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/home/vscode/qwengine-qa01/build/tests"
+        }
+      ]
+    },
+    {
+      "backtrace" : 9,
+      "command" : 
+      [
+        "/home/vscode/qwengine-qa01/build/tests/test_loop"
+      ],
+      "name" : "loop",
+      "properties" : 
+      [
+        {
+          "name" : "LABELS",
+          "value" : 
+          [
+            "PRE_LIVE"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/home/vscode/qwengine-qa01/build/tests"
+        }
+      ]
+    },
+    {
+      "backtrace" : 11,
+      "command" : 
+      [
+        "/home/vscode/qwengine-qa01/build/tests/test_hybrid_moe"
+      ],
+      "name" : "hybrid_moe",
+      "properties" : 
+      [
+        {
+          "name" : "LABELS",
+          "value" : 
+          [
+            "PRE_LIVE"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/home/vscode/qwengine-qa01/build/tests"
+        }
+      ]
+    },
+    {
+      "backtrace" : 13,
+      "command" : 
+      [
+        "/home/vscode/qwengine-qa01/build/tests/test_vision_mrope"
+      ],
+      "name" : "vision_mrope",
+      "properties" : 
+      [
+        {
+          "name" : "LABELS",
+          "value" : 
+          [
+            "PRE_LIVE"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/home/vscode/qwengine-qa01/build/tests"
+        }
+      ]
+    },
+    {
+      "backtrace" : 15,
+      "command" : 
+      [
+        "/home/vscode/qwengine-qa01/build/tests/t00_repro"
+      ],
+      "name" : "t00_repro",
+      "properties" : 
+      [
+        {
+          "name" : "LABELS",
+          "value" : 
+          [
+            "PRE_LIVE"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/home/vscode/qwengine-qa01/build/tests"
+        }
+      ]
+    },
+    {
+      "backtrace" : 17,
+      "command" : 
+      [
+        "/home/vscode/qwengine-qa01/build/tests/test_text_and_spec",
+        "--subcase",
+        "frontend"
+      ],
+      "name" : "text_and_spec.frontend",
+      "properties" : 
+      [
+        {
+          "name" : "SKIP_REGULAR_EXPRESSION",
+          "value" : 
+          [
+            "QA01-DEFERRED-LIVE"
+          ]
+        },
+        {
+          "name" : "LABELS",
+          "value" : 
+          [
+            "FINAL_LIVE"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/home/vscode/qwengine-qa01/build/tests"
+        }
+      ]
+    },
+    {
+      "backtrace" : 19,
+      "command" : 
+      [
+        "/home/vscode/qwengine-qa01/build/tests/test_loop",
+        "--subcase",
+        "loop_weights_real"
+      ],
+      "name" : "loop.loop_weights_real",
+      "properties" : 
+      [
+        {
+          "name" : "SKIP_REGULAR_EXPRESSION",
+          "value" : 
+          [
+            "QA01-DEFERRED-LIVE"
+          ]
+        },
+        {
+          "name" : "LABELS",
+          "value" : 
+          [
+            "FINAL_LIVE"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/home/vscode/qwengine-qa01/build/tests"
+        }
+      ]
+    },
+    {
+      "backtrace" : 21,
+      "command" : 
+      [
+        "/home/vscode/qwengine-qa01/build/tests/test_vision_mrope",
+        "--subcase",
+        "vision_weights"
+      ],
+      "name" : "vision_mrope.vision_weights",
+      "properties" : 
+      [
+        {
+          "name" : "SKIP_REGULAR_EXPRESSION",
+          "value" : 
+          [
+            "QA01-DEFERRED-LIVE"
+          ]
+        },
+        {
+          "name" : "LABELS",
+          "value" : 
+          [
+            "FINAL_LIVE"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/home/vscode/qwengine-qa01/build/tests"
+        }
+      ]
+    },
+    {
+      "backtrace" : 24,
+      "command" : 
+      [
+        "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+        "/home/vscode/qwengine-qa01/tests/t00_manifest_check_selftest.py"
+      ],
+      "name" : "t00_manifest_selftest",
+      "properties" : 
+      [
+        {
+          "name" : "LABELS",
+          "value" : 
+          [
+            "PRE_LIVE"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/home/vscode/qwengine-qa01/build/tests"
+        }
+      ]
+    },
+    {
+      "backtrace" : 27,
+      "command" : 
+      [
+        "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+        "/home/vscode/qwengine-qa01/tests/qa01_guard_selftest.py",
+        "--tests-dir",
+        "/home/vscode/qwengine-qa01/build/tests"
+      ],
+      "name" : "qa01_guard_selftest",
+      "properties" : 
+      [
+        {
+          "name" : "LABELS",
+          "value" : 
+          [
+            "PRE_LIVE"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/home/vscode/qwengine-qa01/build/tests"
+        }
+      ]
+    },
+    {
+      "backtrace" : 30,
+      "command" : 
+      [
+        "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+        "/home/vscode/qwengine-qa01/tests/qa01_inventory_check.py",
+        "--build-dir",
+        "/home/vscode/qwengine-qa01/build",
+        "--inventory",
+        "/home/vscode/qwengine-qa01/tests/qa01_test_inventory.json"
+      ],
+      "name" : "qa01_inventory_check",
+      "properties" : 
+      [
+        {
+          "name" : "LABELS",
+          "value" : 
+          [
+            "PRE_LIVE"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/home/vscode/qwengine-qa01/build/tests"
+        }
+      ]
+    },
+    {
+      "backtrace" : 33,
+      "command" : 
+      [
+        "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+        "/home/vscode/qwengine-qa01/tests/qa01_inventory_check_selftest.py"
+      ],
+      "name" : "qa01_inventory_selftest",
+      "properties" : 
+      [
+        {
+          "name" : "LABELS",
+          "value" : 
+          [
+            "PRE_LIVE"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/home/vscode/qwengine-qa01/build/tests"
+        }
+      ]
+    },
+    {
+      "backtrace" : 36,
+      "command" : 
+      [
+        "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+        "/home/vscode/qwengine-qa01/tests/qa01_reference_check_selftest.py"
+      ],
+      "name" : "qa01_reference_selftest",
+      "properties" : 
+      [
+        {
+          "name" : "LABELS",
+          "value" : 
+          [
+            "PRE_LIVE"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/home/vscode/qwengine-qa01/build/tests"
+        }
+      ]
+    },
+    {
+      "backtrace" : 39,
+      "command" : 
+      [
+        "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+        "/home/vscode/qwengine-qa01/tests/qa01_artifact_check_selftest.py"
+      ],
+      "name" : "qa01_artifact_selftest",
+      "properties" : 
+      [
+        {
+          "name" : "LABELS",
+          "value" : 
+          [
+            "PRE_LIVE"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/home/vscode/qwengine-qa01/build/tests"
+        }
+      ]
+    }
+  ],
+  "version" : 
+  {
+    "major" : 1,
+    "minor" : 0
+  }
+}

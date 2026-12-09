@@ -1,0 +1,14 @@
+ok   case 'consistent pair'
+ok   case 'required test missing'
+ok   case 'unclassified registry test'
+ok   case 'missing expected label'
+ok   case 'wrong phase label'
+ok   case 'inventory entry without phase label'
+ok   case 'inventory entry with two phase labels'
+ok   case 'malformed inventory JSON'
+ok   case 'empty inventory'
+ok   case 'malformed registry JSON'
+ok   case 'repo inventory parses'
+
+11 cases, 0 failed
+PASS: qa01_inventory_check_selftest (positive and negative cases all behaved)

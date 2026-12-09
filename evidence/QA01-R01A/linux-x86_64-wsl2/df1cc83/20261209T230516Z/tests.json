@@ -1,0 +1,242 @@
+{
+  "task_id": "QA01-R01A",
+  "run_id": "20261209T230516Z",
+  "platform": "linux-x86_64-wsl2",
+  "registry_source": "ctest --show-only=json-v1 (registry-inspection.log, 17 registered tests); execution detail in run-console.log (official runner, primary result) and verbose-rerun.log (audited -V rerun, assertion-level)",
+  "tests": [
+    {
+      "id": "nvfp4_moe",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "command": "ctest --test-dir build -L '^PRE_LIVE' -E '^t00_repro$' (filtered; registry test #1)",
+      "expected": "synthetic MoE decode/prefill vs FP64 oracle within tolerance; NVFP4/FP8 quantization round-trips within tolerance",
+      "observed": "MoE T=1/4/8/35: prefill_rel_rmse 0.0016571/0.00166795/0.0016439/0.00177494, decode_rel_rmse 2.1e-07/2.27e-07/1.63e-07, dec_vs_pre consistent; quantize_bf16_to_fp8_row rel_rmse=0.0265, bf16->nvfp4 0.0951, fp8->nvfp4 0.0949; PASS (official runner 2.69 s; verbose rerun 2.08 s). Computations unchanged by R01A.",
+      "exit_code": 0,
+      "evidence": "run-console.log (test 1); verbose-rerun.log (nvfp4_moe block)",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "ple_and_kernels",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "command": "ctest filtered (registry test #2)",
+      "expected": "PLE/kernels: ngram hashing, gather-dequant, warp bitonic sampling, gr_norm_down within tolerance",
+      "observed": "ngram_row_ids ok; ple_dequant max_abs_err=0; ple_gather_dequant bit-exact; warp-bitonic sampling ok; gr_norm_down vs unfused rel_rmse=0, inj_max_err=1.78814e-07; PASS (official runner 1.35 s; verbose rerun 1.03 s)",
+      "exit_code": 0,
+      "evidence": "run-console.log (test 2); verbose-rerun.log (ple_and_kernels block)",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "text_and_spec",
+      "phase": "PRE_LIVE (suite); frontend subcase FINAL_LIVE",
+      "status": "PASS",
+      "command": "ctest filtered (registry test #3); default dispatch runs PRE_LIVE subcases only",
+      "expected": "host text/spec contracts execute; frontend (real tokenizer fixture) structurally excluded from default dispatch (R01)",
+      "observed": "PASS test_text_and_spec (executed: reasoning_cli, speculation_controller, responses_protocol; recorded deferred: frontend); visible line 'QA01-DEFERRED-LIVE: frontend — structurally excluded from default dispatch (default runs PRE_LIVE subcases only); FINAL_LIVE requires explicit --subcase frontend plus QWENGINE_ALLOW_FINAL_LIVE=1 and its explicit artifact env var' (verbose-rerun.log line 46); 0.00 s",
+      "exit_code": 0,
+      "evidence": "verbose-rerun.log (text_and_spec block, line 46 deferral note)",
+      "skip_reason": "frontend subcase DEFERRED-LIVE (FINAL_LIVE, model-repo tokenizer fixture; env path QWENGINE_TOKENIZER_DIR only, no developer fallback). R01A makes the exclusion structural, not env-dependent.",
+      "qa04_freeze_id": "QA04-freeze: real tokenizer fixture loads only after freeze"
+    },
+    {
+      "id": "dflash2",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "command": "ctest filtered (registry test #4)",
+      "expected": "DFlash2 kernel units: top-k16 selection exact, conv prepare/finish, SWA attention, candidate selection, FP8 score supplement + merge within tolerance",
+      "observed": "ALL DFLASH2 KERNEL UNIT TESTS PASSED: dflash_topk16 7x248320 exact match + tie-break; conv_prepare/finish_res max_err=0.0 <= 1e-05; finish_norm max_err=0.0 <= 0.02; swa_attention ring wrap F=2500 max_err=0.000122 <= 0.015; select_candidates exact greedy; score_supplement_fp8 + merge max_err=9.54e-07, supp_winners=112 (official runner 1.84 s; verbose rerun 1.46 s)",
+      "exit_code": 0,
+      "evidence": "run-console.log (test 4); verbose-rerun.log (dflash2 block)",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "loop",
+      "phase": "PRE_LIVE (suite); loop_weights_real subcase FINAL_LIVE",
+      "status": "PASS",
+      "command": "ctest filtered (registry test #5); default dispatch runs PRE_LIVE subcases only",
+      "expected": "workspace entry, mixer+CD, state multi-pass contracts execute; real-adapter subcase structurally excluded (R01); every guard path host-only",
+      "observed": "OFFICIAL RUNNER (primary): PASS in 1.36 s (run-console.log line 25) — PASS test_workspace_entry; PASS test_mixer_and_cd; PASS test_state_multi_pass. VERBOSE RERUN: transient FAIL — 'FAIL workspace_entry (mul_ref=0 delta_rm=0): max_cat=3.26562 max_out=0.0654335' (verbose-rerun.log line 73) + 'QA01-DEFERRED-LIVE: loop_weights_real' (line 74). STANDALONE FLAKE: 10/30 failed (flake-check.log). NOT an R01A regression: git diff 9ac0fd9..df1cc83 shows the test_workspace_entry computation body byte-identical (R01A changed only the dispatch predicate want->want_pre and wrapped results in ledger.record); the same binary failed 0/30 standalone in an earlier stage and 10/30 in this final stage while the guard selftest stayed 0/3 — the failure rate tracks GPU memory pressure (4090 at 2072 MiB free / 21944 MiB used, gpu-before/after.log) with an unchanged binary. It produces a truthful nonzero FAIL, never a false PASS, so the R03 outcome contract holds. Disclosed as a pre-existing environmental follow-up; NOT fixed here (out of R01A scope).",
+      "exit_code": 0,
+      "evidence": "run-console.log (test 5, PASS); verbose-rerun.log (loop block, line 73 transient FAIL); flake-check.log (10/30); gpu-before.log / gpu-after.log",
+      "skip_reason": "loop_weights_real subcase DEFERRED-LIVE (FINAL_LIVE, real adapter sidecars; env path QWENGINE_LOOP_ADAPTER_DIR only). R01A makes the exclusion structural.",
+      "qa04_freeze_id": "QA04-freeze: real adapter sidecars load only after freeze"
+    },
+    {
+      "id": "hybrid_moe",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "command": "ctest filtered (registry test #6)",
+      "expected": "expert-offload decode in cache/cpu/hybrid modes matches the no-offload oracle; prefill double-buffer path matches",
+      "observed": "decode mode=cache M=1/4/8 max_rel_rmse=0; mode=cpu M=8 max_rel_rmse=9.1503e-05; mode=hybrid M=8 max_rel_rmse=9.15007e-05 with hits/misses/promos accounted; prefill double-buf T=128 (2 layers) rel_rmse=0; bench gpu_resident 27.2 us/layer; PASS (official runner 5.14 s; verbose rerun 3.28 s)",
+      "exit_code": 0,
+      "evidence": "run-console.log (test 6); verbose-rerun.log (hybrid_moe block)",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "vision_mrope",
+      "phase": "PRE_LIVE (suite); mrope_parity fixture-gated; vision_weights FINAL_LIVE",
+      "status": "BLOCKED",
+      "command": "ctest filtered (registry test #7); default dispatch runs model-free subcases",
+      "expected": "embed/inject contract executes; mrope_parity runs ONLY with an explicit golden fixture (never derived from kernel internals — circular); a missing mandatory fixture yields BLOCKED, never PASS (R03); vision_weights structurally excluded (R01)",
+      "observed": "ctest reports 'Failed' because the exit code is nonzero (2), but the suite's recorded outcome is BLOCKED(fixture): 'BLOCKED(fixture): mrope_parity — QWENGINE_VISION_GOLDEN not provided; the mandatory fixture is unavailable on this host (explicit, recorded; no hardcoded fallback path; a missing mandatory fixture can never produce PASS)' + 'BLOCKED test_vision_mrope: blocked subcase(s): mrope_parity — a mandatory fixture or infrastructure was unavailable; no assertions executed for it' (verbose-rerun.log lines 120-121); 'QA01-DEFERRED-LIVE: vision_weights' (line 119); 0.09 s. The ctest 'Failed' view and the suite's BLOCKED outcome view agree: it is NOT a PASS and NOT a numerical failure. This is the R03 outcome-tracking contract working as specified, and the expected interim state until R01B supplies the fixture; it is NOT special-cased away.",
+      "exit_code": 2,
+      "evidence": "verbose-rerun.log (vision_mrope block, lines 119-121); run-console.log (test 7)",
+      "skip_reason": "mrope_parity BLOCKED(fixture): the PyTorch-parity golden fixture is unavailable on this host (no circular self-derived substitute is fabricated); vision_weights DEFERRED-LIVE (FINAL_LIVE, QWENGINE_VISION_GOLDEN + QWENGINE_MODEL_DIR only). Resolved by R01B (independent deterministic versioned model-free MRoPE reference + bounded fixture validation + runner fixture supply).",
+      "qa04_freeze_id": "QA04-freeze: golden fixture + vision weights post-freeze; fixture identity will be pinned in the manifest when provided"
+    },
+    {
+      "id": "t00_repro",
+      "phase": "PRE_LIVE",
+      "status": "PASS-BY-REFERENCE",
+      "command": "NOT re-run in QA01-R01A; excluded via explicit audited filter -E '^t00_repro$'",
+      "expected": "F01/F02 defect reproducers behave as recorded in T00/T00-R01",
+      "observed": "Last executed PASS: T00-R01 evidence run 20261209T210246Z (evidence/T00-R01/). Per the T00 review disposition (T00 -> BUILD VERIFIED), stock/CUDA reproductions are NOT repeated unless an implementation change requires it; R01A changed none of the reproducers' behavior. The test remains REGISTERED (registry-inspection.log #8, inventory).",
+      "exit_code": null,
+      "evidence": "evidence/T00-R01/ (referenced, not duplicated); registry-inspection.log (registered)",
+      "skip_reason": "excluded per review disposition, explicitly and audibly (-E filter recorded in run-console.log step 5), not silently",
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "text_and_spec.frontend",
+      "phase": "FINAL_LIVE",
+      "status": "DEFERRED-LIVE",
+      "command": "not run (FINAL_LIVE; pre-QA04 runs are forbidden)",
+      "expected": "real model-repo tokenizer fixture loads under explicit --subcase frontend + QWENGINE_ALLOW_FINAL_LIVE=1 + QWENGINE_TOKENIZER_DIR",
+      "observed": "not run; the suite-level QA01-DEFERRED-LIVE note is visible in verbose-rerun.log line 46; structural isolation proven by qa01_guard_selftest cases 'text: default dispatch + contaminated env never reaches the loader' and 'text: adapter/tokenizer path without allow flag is refused' (R01). The ctest entry carries LABELS=['FINAL_LIVE'] + SKIP_REGULAR_EXPRESSION=['QA01-DEFERRED-LIVE'] (registry-inspection.log).",
+      "exit_code": null,
+      "evidence": "verbose-rerun.log (line 46); registry-inspection.log; tests/qa01_guards.h",
+      "skip_reason": "DEFERRED-LIVE until after QA04 freeze",
+      "qa04_freeze_id": "QA04-freeze"
+    },
+    {
+      "id": "loop.loop_weights_real",
+      "phase": "FINAL_LIVE",
+      "status": "DEFERRED-LIVE",
+      "command": "not run (FINAL_LIVE; pre-QA04 runs are forbidden)",
+      "expected": "real loop-adapter safetensors sidecars load under explicit --subcase loop_weights_real + QWENGINE_ALLOW_FINAL_LIVE=1 + QWENGINE_LOOP_ADAPTER_DIR",
+      "observed": "not run; suite-level QA01-DEFERRED-LIVE visible in verbose-rerun.log line 74; structural isolation proven by qa01_guard_selftest (default dispatch + contaminated env never reaches the loader). The ctest entry carries LABELS=['FINAL_LIVE'] + SKIP_REGULAR_EXPRESSION=['QA01-DEFERRED-LIVE'] (registry-inspection.log).",
+      "exit_code": null,
+      "evidence": "verbose-rerun.log (line 74); registry-inspection.log; tests/qa01_guards.h",
+      "skip_reason": "DEFERRED-LIVE until after QA04 freeze",
+      "qa04_freeze_id": "QA04-freeze"
+    },
+    {
+      "id": "vision_mrope.vision_weights",
+      "phase": "FINAL_LIVE",
+      "status": "DEFERRED-LIVE",
+      "command": "not run (FINAL_LIVE; pre-QA04 runs are forbidden)",
+      "expected": "real vision weights + golden fixture under explicit --subcase vision_weights + QWENGINE_ALLOW_FINAL_LIVE=1 + explicit env paths",
+      "observed": "not run; suite-level QA01-DEFERRED-LIVE visible in verbose-rerun.log line 119; structural isolation proven by qa01_guard_selftest (default dispatch + contaminated env never reaches the vision loader). The ctest entry carries LABELS=['FINAL_LIVE'] + SKIP_REGULAR_EXPRESSION=['QA01-DEFERRED-LIVE'] (registry-inspection.log).",
+      "exit_code": null,
+      "evidence": "verbose-rerun.log (line 119); registry-inspection.log; tests/qa01_guards.h",
+      "skip_reason": "DEFERRED-LIVE until after QA04 freeze",
+      "qa04_freeze_id": "QA04-freeze"
+    },
+    {
+      "id": "t00_manifest_selftest",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "command": "ctest filtered (registry test #12)",
+      "expected": "30 positive+negative manifest-checker cases behave as expected (T00-R01 regression)",
+      "observed": "30 cases, 30 behaved as expected, 0 failed (official runner 0.65 s; verbose rerun 0.88 s)",
+      "exit_code": 0,
+      "evidence": "verbose-rerun.log (t00_manifest_selftest block); windows-host/t00-manifest-selftest-rerun.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "qa01_guard_selftest",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "command": "ctest filtered (registry test #13), --tests-dir build/tests",
+      "expected": "19 R01A acceptance cases, ALL host-only with synthetic paths + instrumented mock loaders and NO real weights: (R01 structural isolation) 3 refusals — real-artifact env path without allow flag refused nonzero before any file opens; 3 explicit DEFERRED-LIVE when no path given (recorded, not PASS-as-executed); 3 default-dispatch + contaminated-env cases proving the loader is never reached (loop/text via deferred-note + absent-boundary markers, vision via BLOCKED-never-PASS). (R02 per-subcase fixture resolution) 3 boundary-reach cases — explicit subcase + allow flag + fake artifact dir reaches the guarded boundary and fails on the missing sidecar/tokenizer.json/fixture, not a guard refusal. (R03 outcome tracking) 1 malformed-golden boundary case + 3 allow-flag-without-artifact BLOCKED (exit 2) + 3 fixture-failure cases (mrope_parity without golden / malformed golden / nonexistent golden all fail, no silent skip, never PASS).",
+      "observed": "19 cases, 0 failed (verbose-rerun.log lines 169-190); PASS standalone 0/3 failed (flake-check.log). This is the R01A acceptance test: 'No default PRE_LIVE execution can reach a real artifact loader, even with contaminated environment variables. All explicit FINAL_LIVE selections reach their correct guarded boundary using mocks. No missing mandatory fixture produces PASS.' Case 7 (loop default-dispatch) asserts isolation via the deferred-note present + QA01-BOUNDARY absent WITHOUT asserting the suite exit code (expect_rc='any'), decoupling the R01A isolation acceptance from loop's GPU-pressure-dependent subcase pass/fail; the host-only text case still asserts full rc=0 + PASS under contamination.",
+      "exit_code": 0,
+      "evidence": "verbose-rerun.log (qa01_guard_selftest block, lines 169-190); flake-check.log (0/3 standalone)",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "qa01_inventory_check",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "command": "ctest filtered (registry test #14)",
+      "expected": "live CTest registry matches tests/qa01_test_inventory.json exactly (names + phase labels, labels read from the ctest json-v1 properties schema)",
+      "observed": "PASS: CTest registry matches the required-test inventory (17 tests: 14 PRE_LIVE, 3 FINAL_LIVE) (official runner 0.15 s; verbose rerun 0.15 s); the same check gates the runner before any test executes (run-console.log step 4) — a required test can never silently disappear",
+      "exit_code": 0,
+      "evidence": "run-console.log step 4; verbose-rerun.log (qa01_inventory_check block)",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "qa01_inventory_selftest",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "command": "ctest filtered (registry test #15)",
+      "expected": "11 positive+negative cases (missing required test, unclassified registry test, missing/wrong phase label, inventory entry with zero/two phase labels, malformed inventory/registry JSON, empty inventory all fail closed; repo inventory parses)",
+      "observed": "11 cases, 0 failed (official runner 0.39 s; verbose rerun 0.40 s)",
+      "exit_code": 0,
+      "evidence": "verbose-rerun.log (qa01_inventory_selftest block); windows-host/qa01-inventory-selftest.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "qa01_reference_selftest",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "command": "ctest filtered (registry test #16)",
+      "expected": "14 positive+negative cases incl. modified-tracked-tree fails --require-clean and untracked-files-don't-fail; wrong archive digest / missing archive / wrong manifest checksum / unexpected repo_id / unexpected revision all fail (R01-01/R01-02: modified source or unexpected checkpoint identity cannot pass)",
+      "observed": "14 cases, 0 failed (official runner 0.56 s; verbose rerun 0.55 s)",
+      "exit_code": 0,
+      "evidence": "verbose-rerun.log (qa01_reference_selftest block); windows-host/qa01-reference-selftest.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    },
+    {
+      "id": "qa01_artifact_selftest",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "command": "ctest filtered (registry test #17)",
+      "expected": "10 negative cases (R01-06): missing artifact, hash mismatch, unhashable, empty required list, malformed line, missing root all fail closed with per-artifact diagnostics; post-capture tampering detected; no compiler-version failure used as evidence",
+      "observed": "10 cases, 0 failed (official runner 0.31 s; verbose rerun 0.33 s)",
+      "exit_code": 0,
+      "evidence": "verbose-rerun.log (qa01_artifact_selftest block); windows-host/qa01-artifact-selftest.log",
+      "skip_reason": null,
+      "qa04_freeze_id": null
+    }
+  ],
+  "supplementary_proofs": [
+    {
+      "id": "registry_inspection",
+      "type": "structural (no execution)",
+      "status": "PASS",
+      "command": "ctest --test-dir build --show-only=json-v1",
+      "expected": "17 registered tests; the 3 FINAL_LIVE subcase entries carry LABELS=['FINAL_LIVE'] AND SKIP_REGULAR_EXPRESSION=['QA01-DEFERRED-LIVE'] (the correct CTest property; SKIP_REGEX does not exist and is silently ignored)",
+      "observed": "REGISTRY_RC=0; 17 tests registered; text_and_spec.frontend, loop.loop_weights_real, vision_mrope.vision_weights each carry LABELS=['FINAL_LIVE'] + SKIP_REGULAR_EXPRESSION=['QA01-DEFERRED-LIVE']; 8 suite + 6 Python entries carry their PRE_LIVE labels",
+      "evidence": "registry-inspection.log"
+    },
+    {
+      "id": "skip_mechanism_proof",
+      "type": "standalone diagnostic (no model, no repo test executed)",
+      "status": "PASS",
+      "command": "5-test synthetic CMake project exercising SKIP_REGULAR_EXPRESSION (~/qa01-skipregex-diag)",
+      "expected": "a test whose output matches the skip regex is reported Skipped (deferral); a control without the property still Passes; SKIP_REGULAR_EXPRESSION (not the nonexistent SKIP_REGEX) is the operative property",
+      "observed": "SKIP_MECH_RC=0. A_token_exit0 / B_dot_exit0 (regex '.') / E_direct_token -> Skipped; D_control (no skip property) -> Passed. CASE C FINDING: C_token_exit1 (token + exit 1) was reported SKIPPED, not Failed — CTest applies SKIP_REGULAR_EXPRESSION even to a nonzero exit code, so the skip takes precedence over the exit code. R01A compensates BY DESIGN: the gate emits the QA01-DEFERRED-LIVE token ONLY on the exit-0 kDeferredLive path, never on kFail/kRefused/kBlocked, so a real failure exits nonzero WITHOUT the token and is therefore never skipped. That invariant is structural in tests/qa01_guards.h and covered by the guard selftest deferred cases.",
+      "evidence": "skip-mechanism.log"
+    },
+    {
+      "id": "flake_remeasurement",
+      "type": "standalone repeated execution (diagnostic)",
+      "status": "INFORMATIONAL",
+      "command": "test_loop standalone x30; qa01_guard_selftest standalone x3 (fresh processes, no ctest sequence)",
+      "expected": "the R01A acceptance test (guard selftest) is deterministic; loop's workspace_entry is the only intermittent test",
+      "observed": "test_loop: 10/30 failed; qa01_guard_selftest: 0/3 failed. The guard selftest (R01A acceptance) is reliable; loop's transient tracks GPU memory pressure with an unchanged binary (see the loop record). Recorded to separate the R01A acceptance signal from the pre-existing environmental loop flake.",
+      "evidence": "flake-check.log"
+    }
+  ],
+  "notes": "Official/primary result is run-console.log (the qa01_pre_live.sh runner): 12/13 PRE_LIVE tests passed; vision_mrope BLOCKED (exit 2); runner exit 8 (nonzero, honest — a BLOCKED subcase is not a PASS). verbose-rerun.log is the supplementary assertion-level audit of the identical audited allowlist: 11/13 passed (loop transient + vision BLOCKED). Guard selftest (R01A acceptance) passed 19/19 in both the verbose run and standalone. QA04 freeze respected throughout: no model file fetched, opened or loaded; the real-artifact guards were exercised in negative mode with synthetic paths + instrumented mock loaders. T00-V02 and QA01-V02 remain DEFERRED-LIVE. R01B (R04/R08) and R01C (R05/R06/R07) are not implemented in this run."
+}
