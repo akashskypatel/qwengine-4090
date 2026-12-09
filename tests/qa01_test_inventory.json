@@ -1,0 +1,212 @@
+{
+  "version": 1,
+  "task": "QA01",
+  "description": "Required-test inventory and phase classification for every registered CTest test in the qwengine-4090 dev build. Verified against the live CTest registry by tests/qa01_inventory_check.py (R01-04): a required test missing from the registry, a registry test absent from this inventory, or a label mismatch fails the qualification closed. Subcase detail documents the review requirement to inspect every executable and its reachable subcases.",
+  "classification_rules": {
+    "PRE_LIVE": "Model-free: synthetic data or fixture mocks only. May run during implementation/build verification on any platform that can build it (synthetic CUDA kernel tests execute on the qualification GPU; a physical GPU is never a reason to defer a model-free test).",
+    "FINAL_LIVE": "Loads real model artifacts (checkpoint weights, drafters, loop adapters, vision weights) or model-repo fixture directories. DEFERRED-LIVE until QA04 PASS. In test binaries these subcases additionally require QWENGINE_ALLOW_FINAL_LIVE=1 plus an explicit artifact env var; an artifact path provided without the allow flag is refused with a nonzero exit (fail-closed, tests/qa01_guards.h).",
+    "fixture_gated": "PRE_LIVE subcases whose fixture may be absent on a host (e.g. golden tensors). Absent fixture => explicit visible SKIP (recorded); provided-but-missing or malformed fixture => nonzero FAIL. No hardcoded fallback paths."
+  },
+  "artifact_env_vars": {
+    "QWENGINE_MODEL_DIR": "real target-checkpoint directory (vision_weights subcase)",
+    "QWENGINE_LOOP_ADAPTER_DIR": "real loop-adapter directory (loop.loop_weights_real subcase)",
+    "QWENGINE_TOKENIZER_DIR": "model-repo tokenizer-compat fixture directory (text_and_spec.frontend subcase)",
+    "QWENGINE_VISION_GOLDEN": "golden tensor fixture for mrope_parity / vision_weights (fixture, not model weights)",
+    "QWENGINE_ALLOW_FINAL_LIVE": "FINAL_LIVE allow flag; must be exactly '1'; never set by the pre-live runner"
+  },
+  "tests": [
+    {
+      "name": "nvfp4_moe",
+      "kind": "ctest",
+      "executable": "test_nvfp4_moe",
+      "phase": "PRE_LIVE",
+      "labels": ["PRE_LIVE"],
+      "subcases": [
+        {"name": "moe_decode_and_prefill", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false,
+         "notes": "synthetic random NVFP4 expert weights; decode/prefill T=1,4,8,35 vs FP64 CPU oracle (routing, gate/up factors, SwiGLU, GR write)"},
+        {"name": "quantizers", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false,
+         "notes": "FP8 row, NVFP4 expert and FP8-block128->NVFP4 quantizer round-trips vs decoded references"}
+      ]
+    },
+    {
+      "name": "ple_and_kernels",
+      "kind": "ctest",
+      "executable": "test_ple_and_kernels",
+      "phase": "PRE_LIVE",
+      "labels": ["PRE_LIVE"],
+      "subcases": [
+        {"name": "ngram_hashing", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false, "notes": "synthetic"},
+        {"name": "ple_dequant", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false, "notes": "synthetic"},
+        {"name": "ple_gather_dequant_device", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false, "notes": "synthetic"},
+        {"name": "warp_bitonic_sampling", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false, "notes": "synthetic"},
+        {"name": "gr_norm_down_equivalence", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false, "notes": "fused vs unfused equivalence, synthetic"}
+      ]
+    },
+    {
+      "name": "text_and_spec",
+      "kind": "ctest",
+      "executable": "test_text_and_spec",
+      "phase": "PRE_LIVE",
+      "labels": ["PRE_LIVE"],
+      "subcases": [
+        {"name": "reasoning_cli", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false,
+         "notes": "reasoning-effort parsing + CLI EngineOptions flag parsing (fake --model-dir value, never opened)"},
+        {"name": "speculation_controller", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false,
+         "notes": "speculation width/source/adaptation/probe controller behaviour, synthetic step outcomes"},
+        {"name": "responses_protocol", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false,
+         "notes": "OpenAI responses request parsing + sync/stream response encoding"},
+        {"name": "frontend", "phase": "FINAL_LIVE", "fixtures": ["QWENGINE_TOKENIZER_DIR"], "real_artifacts": true,
+         "notes": "Qwen4 frontend/chat-template/output-session vs model-repo tokenizer fixture; registered as text_and_spec.frontend; path only via QWENGINE_TOKENIZER_DIR (no developer fallback)"}
+      ]
+    },
+    {
+      "name": "dflash2",
+      "kind": "ctest",
+      "executable": "test_dflash2",
+      "phase": "PRE_LIVE",
+      "labels": ["PRE_LIVE"],
+      "subcases": [
+        {"name": "topk16", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false, "notes": "7x248320 exact top-16 match + tie-break, synthetic logits"},
+        {"name": "conv_and_norm", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false, "notes": "synthetic"},
+        {"name": "swa_attention", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false, "notes": "synthetic"},
+        {"name": "selector", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false, "notes": "exact greedy candidate selection, synthetic"},
+        {"name": "supplement_merge", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false, "notes": "FP8 supplement scoring + merge, synthetic"}
+      ]
+    },
+    {
+      "name": "loop",
+      "kind": "ctest",
+      "executable": "test_loop",
+      "phase": "PRE_LIVE",
+      "labels": ["PRE_LIVE"],
+      "subcases": [
+        {"name": "workspace_entry", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false,
+         "notes": "synthetic loop workspace entry prep/finish vs CPU RMS oracle"},
+        {"name": "mixer_cd", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false,
+         "notes": "synthetic mixer + LoopCD-Hidden global/per-stream RMS vs CPU reference"},
+        {"name": "state_multi_pass", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false,
+         "notes": "multi-pass ModelState QSA cache index / GDN pointer layout checks (no weights)"},
+        {"name": "loop_weights_real", "phase": "FINAL_LIVE", "fixtures": ["QWENGINE_LOOP_ADAPTER_DIR"], "real_artifacts": true,
+         "notes": "real loop-adapter safetensors sidecars (mlx vs sushi gm_eff parity); registered as loop.loop_weights_real; provided-but-missing sidecars are a hard failure"}
+      ]
+    },
+    {
+      "name": "hybrid_moe",
+      "kind": "ctest",
+      "executable": "test_hybrid_moe",
+      "phase": "PRE_LIVE",
+      "labels": ["PRE_LIVE"],
+      "subcases": [
+        {"name": "hybrid_offload_modes", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false,
+         "notes": "synthetic seeded expert data across MoeOffloadMode Cache/Cpu/Hybrid, decode widths M incl. boundary cases"}
+      ]
+    },
+    {
+      "name": "vision_mrope",
+      "kind": "ctest",
+      "executable": "test_vision_mrope",
+      "phase": "PRE_LIVE",
+      "labels": ["PRE_LIVE"],
+      "subcases": [
+        {"name": "embed_inject", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false,
+         "notes": "exact embed_inject_vision residual writes across all 4 streams, synthetic"},
+        {"name": "mrope_parity", "phase": "PRE_LIVE", "fixtures": ["QWENGINE_VISION_GOLDEN"], "real_artifacts": false,
+         "notes": "3D MRoPE QSA + decode rope_delta + indexer ring_mrope vs golden fixture; fixture-gated: absent => explicit SKIP (recorded), provided-but-missing/malformed => FAIL. The PyTorch-derived golden fixture is not present on the qualification hosts; do not fabricate a substitute (kernel-derived golden would be circular)"},
+        {"name": "vision_weights", "phase": "FINAL_LIVE", "fixtures": ["QWENGINE_MODEL_DIR", "QWENGINE_VISION_GOLDEN"], "real_artifacts": true,
+         "notes": "image/video ViT encode vs golden with real vision weights; registered as vision_mrope.vision_weights"}
+      ]
+    },
+    {
+      "name": "t00_repro",
+      "kind": "ctest",
+      "executable": "t00_repro",
+      "phase": "PRE_LIVE",
+      "labels": ["PRE_LIVE"],
+      "subcases": [
+        {"name": "f01_f02_host_repro", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false,
+         "notes": "F01 stale-tag trace (requested=28/actual=27) + F02 byte arithmetic (113246976 B -> 63 slots) host reproducers; covered by T00/T00-R01 evidence — not re-run in QA01 per review disposition (no code change)"}
+      ]
+    },
+    {
+      "name": "text_and_spec.frontend",
+      "kind": "ctest",
+      "executable": "test_text_and_spec",
+      "phase": "FINAL_LIVE",
+      "labels": ["FINAL_LIVE"],
+      "subcases": [],
+      "notes": "FINAL_LIVE registration of the text_and_spec frontend subcase"
+    },
+    {
+      "name": "loop.loop_weights_real",
+      "kind": "ctest",
+      "executable": "test_loop",
+      "phase": "FINAL_LIVE",
+      "labels": ["FINAL_LIVE"],
+      "subcases": [],
+      "notes": "FINAL_LIVE registration of the loop real-adapter subcase"
+    },
+    {
+      "name": "vision_mrope.vision_weights",
+      "kind": "ctest",
+      "executable": "test_vision_mrope",
+      "phase": "FINAL_LIVE",
+      "labels": ["FINAL_LIVE"],
+      "subcases": [],
+      "notes": "FINAL_LIVE registration of the vision_weights subcase"
+    },
+    {
+      "name": "t00_manifest_selftest",
+      "kind": "ctest",
+      "executable": "python:t00_manifest_check_selftest.py",
+      "phase": "PRE_LIVE",
+      "labels": ["PRE_LIVE"],
+      "subcases": [],
+      "notes": "T00-R01 R00-04: 30-case positive/negative host tests for tests/t00_manifest_check.py. Registered as an explicit BLOCKED stub when Python3 is missing (R01-04)"
+    },
+    {
+      "name": "qa01_guard_selftest",
+      "kind": "ctest",
+      "executable": "python:qa01_guard_selftest.py",
+      "phase": "PRE_LIVE",
+      "labels": ["PRE_LIVE"],
+      "subcases": [],
+      "notes": "QA01 negative guards: real artifact paths without QWENGINE_ALLOW_FINAL_LIVE are refused (nonzero); malformed golden fixture fails; explicit DEFERRED-LIVE skips visible. Model-free (temporary fake paths only)"
+    },
+    {
+      "name": "qa01_inventory_check",
+      "kind": "ctest",
+      "executable": "python:qa01_inventory_check.py",
+      "phase": "PRE_LIVE",
+      "labels": ["PRE_LIVE"],
+      "subcases": [],
+      "notes": "QA01 R01-04: live CTest registry vs this inventory; missing/unclassified tests and label mismatches fail closed"
+    },
+    {
+      "name": "qa01_inventory_selftest",
+      "kind": "ctest",
+      "executable": "python:qa01_inventory_check_selftest.py",
+      "phase": "PRE_LIVE",
+      "labels": ["PRE_LIVE"],
+      "subcases": [],
+      "notes": "QA01: positive/negative cases for the inventory checker using synthetic registry fixtures"
+    },
+    {
+      "name": "qa01_reference_selftest",
+      "kind": "ctest",
+      "executable": "python:qa01_reference_check_selftest.py",
+      "phase": "PRE_LIVE",
+      "labels": ["PRE_LIVE"],
+      "subcases": [],
+      "notes": "QA01 R01-01/R01-02: reference identity + manifest checksum verification; negative demonstrations prove modified source or unexpected checkpoint identity cannot pass"
+    },
+    {
+      "name": "qa01_artifact_selftest",
+      "kind": "ctest",
+      "executable": "python:qa01_artifact_check_selftest.py",
+      "phase": "PRE_LIVE",
+      "labels": ["PRE_LIVE"],
+      "subcases": [],
+      "notes": "QA01 R01-06: artifact verification fails closed on missing/unhashable required artifacts; negative demonstrations use temporary fixtures only"
+    }
+  ]
+}

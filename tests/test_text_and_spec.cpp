@@ -4,6 +4,7 @@
 #include "qwengine/types.h"
 #include "serve/cli_common.h"
 #include "serve/openai_responses.h"
+#include "qa01_guards.h"
 #include "text/frontend.h"
 #include "text/output_session.h"
 
@@ -82,19 +83,17 @@ void test_speculation_controller() {
     std::cout << "  speculation_controller ok\n";
 }
 
-void test_qwen4_frontend_if_present() {
-    std::filesystem::path tok_dir;
-    if (const char* env = std::getenv("QWENGINE_TOKENIZER_DIR"); env != nullptr && env[0] != '\0') {
-        tok_dir = env;
-    } else if (std::filesystem::exists(
-                   "/srv/ssd-large/share/models/Qwen4-35B-A3B-NVFP4-Abliterated/tokenizer-compat/tokenizer.json")) {
-        tok_dir = "/srv/ssd-large/share/models/Qwen4-35B-A3B-NVFP4-Abliterated/tokenizer-compat";
-    } else {
-        tok_dir = "/mnt/data/qwen4/nvfp4/tokenizer-compat";
-    }
+// FINAL_LIVE subcase: the tokenizer fixture is a model-repo artifact
+// (tokenizer-compat directory). The path comes ONLY from
+// QWENGINE_TOKENIZER_DIR — no developer absolute fallback — and is gated by
+// qa01_guards.h (a provided path without the FINAL_LIVE allow flag is
+// refused before any file is opened). A provided directory that lacks
+// tokenizer.json is a hard failure, never a silent skip.
+void test_qwen4_frontend(const std::filesystem::path& tok_dir) {
     if (!std::filesystem::exists(tok_dir / "tokenizer.json")) {
-        std::cout << "  qwen4 frontend skipped (model dir not present)\n";
-        return;
+        std::cerr << "FAIL: QWENGINE_TOKENIZER_DIR=" << tok_dir.string()
+                  << " does not contain tokenizer.json\n";
+        std::exit(1);
     }
     auto fe = text::Frontend::load(tok_dir, text::FrontendOptions{{}, 8192});
 
@@ -368,12 +367,35 @@ void test_openai_responses_protocol() {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    static const std::vector<qa01::Subcase> kSubcases = {
+        {"reasoning_cli", qa01::Phase::kPreLive,
+         "reasoning-effort parsing + CLI EngineOptions flag parsing"},
+        {"speculation_controller", qa01::Phase::kPreLive,
+         "speculation width/source/adaptation/probe controller behaviour"},
+        {"responses_protocol", qa01::Phase::kPreLive,
+         "OpenAI responses request parsing + sync/stream response encoding"},
+        {"frontend", qa01::Phase::kFinalLive,
+         "Qwen4 frontend/chat-template/output-session vs tokenizer fixture "
+         "(QWENGINE_TOKENIZER_DIR; model-repo fixture, FINAL_LIVE)"},
+    };
+    const std::string sel = qa01::select_subcase(argc, argv, kSubcases);
+    const bool run_all    = sel.empty();
+    const auto want       = [&](const char* n) { return run_all || sel == n; };
+
     std::cout << "[test_text_and_spec]\n";
-    test_reasoning_effort_and_cli();
-    test_speculation_controller();
-    test_qwen4_frontend_if_present();
-    test_openai_responses_protocol();
-    std::cout << "PASS\n";
+
+    // Host-only gate before any test work: refusal without the allow flag.
+    std::string tok_dir_str;
+    if (want("frontend")) tok_dir_str = qa01::gate_final_live("frontend", "QWENGINE_TOKENIZER_DIR");
+
+    if (want("reasoning_cli")) test_reasoning_effort_and_cli();
+    if (want("speculation_controller")) test_speculation_controller();
+    if (!tok_dir_str.empty()) test_qwen4_frontend(tok_dir_str);
+    if (want("responses_protocol")) test_openai_responses_protocol();
+
+    std::cout << "PASS test_text_and_spec"
+              << (run_all ? " (default: all PRE_LIVE subcases; FINAL_LIVE subcases gated)" : "")
+              << "\n";
     return 0;
 }

@@ -5,7 +5,6 @@ target_link_libraries(test_nvfp4_moe PRIVATE
   qwengine_kernels_linear
   qwengine_core
   CUDA::cudart)
-add_test(NAME nvfp4_moe COMMAND test_nvfp4_moe)
 
 add_executable(test_ple_and_kernels test_ple_and_kernels.cu)
 qwengine_internal_includes(test_ple_and_kernels)
@@ -17,7 +16,6 @@ target_link_libraries(test_ple_and_kernels PRIVATE
   qwengine_io
   qwengine_core
   CUDA::cudart)
-add_test(NAME ple_and_kernels COMMAND test_ple_and_kernels)
 
 add_executable(test_text_and_spec test_text_and_spec.cpp)
 qwengine_internal_includes(test_text_and_spec)
@@ -25,7 +23,6 @@ target_link_libraries(test_text_and_spec PRIVATE
   qwengine_text
   qwengine_speculation
   qwengine_serve_protocol)
-add_test(NAME text_and_spec COMMAND test_text_and_spec)
 
 add_executable(test_dflash2 test_dflash2.cu)
 qwengine_internal_includes(test_dflash2)
@@ -34,7 +31,6 @@ target_link_libraries(test_dflash2 PRIVATE
   qwengine_kernels_linear
   qwengine_core
   CUDA::cudart)
-add_test(NAME dflash2 COMMAND test_dflash2)
 
 add_executable(test_loop test_loop.cu)
 qwengine_internal_includes(test_loop)
@@ -44,7 +40,6 @@ target_link_libraries(test_loop PRIVATE
   qwengine_kernels_linear
   qwengine_core
   CUDA::cudart)
-add_test(NAME loop COMMAND test_loop)
 
 add_executable(test_hybrid_moe test_hybrid_moe.cu)
 qwengine_internal_includes(test_hybrid_moe)
@@ -53,7 +48,6 @@ target_link_libraries(test_hybrid_moe PRIVATE
   qwengine_kernels_moe
   qwengine_core
   CUDA::cudart)
-add_test(NAME hybrid_moe COMMAND test_hybrid_moe)
 
 add_executable(test_vision_mrope test_vision_mrope.cu)
 qwengine_internal_includes(test_vision_mrope)
@@ -65,18 +59,105 @@ target_link_libraries(test_vision_mrope PRIVATE
   qwengine_kernels_linear
   qwengine_core
   CUDA::cudart)
-add_test(NAME vision_mrope COMMAND test_vision_mrope)
 
 # T00-V01: host-only F01/F02 defect reproducers (no CUDA, no model, no library links).
 add_executable(t00_repro test_t00_repro.cpp)
 qwengine_internal_includes(t00_repro)
+
+# ------------------------------------------------------------------------------------------------
+# QA01: phase classification, subcase registration and the required-test inventory.
+#
+# - The original seven suites keep their original test names. Suite-level tests
+#   dispatch all PRE_LIVE subcases by default; mixed suites also expose
+#   `--subcase NAME` / `--list-subcases` for independent model-free selection
+#   (tests/qa01_guards.h).
+# - FINAL_LIVE subcases (real model artifacts) are additionally registered under
+#   `suite.subcase` names with the FINAL_LIVE label. They load real artifacts
+#   only with QWENGINE_ALLOW_FINAL_LIVE=1 plus an explicit artifact env var;
+#   a path without the allow flag is refused (fail-closed).
+# - The machine-readable inventory of every registered test/subcase lives in
+#   tests/qa01_test_inventory.json and is verified against the live CTest
+#   registry by tests/qa01_inventory_check.py (qa01_inventory_check below).
+# ------------------------------------------------------------------------------------------------
+
+add_test(NAME nvfp4_moe COMMAND test_nvfp4_moe)
+add_test(NAME ple_and_kernels COMMAND test_ple_and_kernels)
+add_test(NAME text_and_spec COMMAND test_text_and_spec)
+add_test(NAME dflash2 COMMAND test_dflash2)
+add_test(NAME loop COMMAND test_loop)
+add_test(NAME hybrid_moe COMMAND test_hybrid_moe)
+add_test(NAME vision_mrope COMMAND test_vision_mrope)
 add_test(NAME t00_repro COMMAND t00_repro)
 
-# T00-R01 (R00-04): independent positive/negative host tests for the T00
-# manifest checker (stdlib Python; host-only, no CUDA, no model). Guarded so
-# hosts without a Python interpreter still build the rest of the suite.
+set_tests_properties(nvfp4_moe ple_and_kernels text_and_spec dflash2 loop
+                     hybrid_moe vision_mrope t00_repro
+  PROPERTIES LABELS "PRE_LIVE")
+
+# FINAL_LIVE subcases of the mixed suites (individually selectable; run only
+# after QA04 with the FINAL_LIVE allow flag and explicit artifact env vars).
+add_test(NAME text_and_spec.frontend COMMAND test_text_and_spec --subcase frontend)
+add_test(NAME loop.loop_weights_real COMMAND test_loop --subcase loop_weights_real)
+add_test(NAME vision_mrope.vision_weights COMMAND test_vision_mrope --subcase vision_weights)
+set_tests_properties(text_and_spec.frontend loop.loop_weights_real
+                     vision_mrope.vision_weights
+  PROPERTIES LABELS "FINAL_LIVE")
+
+# ------------------------------------------------------------------------------------------------
+# Python host tests. Required tests must NEVER silently disappear from the
+# registry (R01-04): when the Python interpreter is missing, the test is still
+# registered and runs an explicit BLOCKED stub that fails with a diagnostic,
+# so qualification on that host is explicitly BLOCKED/FAILED instead of
+# silently passing with the test absent.
+# ------------------------------------------------------------------------------------------------
 find_package(Python3 COMPONENTS Interpreter QUIET)
-if(Python3_Interpreter_FOUND)
-  add_test(NAME t00_manifest_selftest
-    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/t00_manifest_check_selftest.py")
+if(NOT Python3_Interpreter_FOUND)
+  message(WARNING
+    "Python3 interpreter not found: t00_manifest_selftest and the qa01_* "
+    "checks will be registered as explicit BLOCKED stub tests (R01-04). "
+    "Qualification on this host is BLOCKED until Python3 is provided.")
 endif()
+
+function(qa01_add_python_test name)
+  cmake_parse_arguments(PY "" "SCRIPT" "ARGS" ${ARGN})
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME ${name} COMMAND Python3::Interpreter
+      "${CMAKE_CURRENT_SOURCE_DIR}/${PY_SCRIPT}" ${PY_ARGS})
+  else()
+    add_test(NAME ${name} COMMAND ${CMAKE_COMMAND}
+      "-DQA01_BLOCKED_TEST=${name}"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/qa01_blocked_test.cmake")
+  endif()
+  # Python host tests are always PRE_LIVE (also when registered as a BLOCKED
+  # stub, so the qualification outcome is explicit rather than silent).
+  set_tests_properties(${name} PROPERTIES LABELS "PRE_LIVE")
+endfunction()
+
+# T00-R01 (R00-04): independent positive/negative host tests for the T00
+# manifest checker (stdlib Python; host-only, no CUDA, no model).
+qa01_add_python_test(t00_manifest_selftest SCRIPT t00_manifest_check_selftest.py)
+
+# QA01: negative guards — real artifact paths without the FINAL_LIVE allow
+# flag must be refused (fail-closed); malformed fixtures must fail; explicit
+# DEFERRED-LIVE skips must be visible. Model-free (temporary fake paths only).
+qa01_add_python_test(qa01_guard_selftest
+  SCRIPT qa01_guard_selftest.py
+  ARGS --tests-dir "$<TARGET_FILE_DIR:test_loop>")
+
+# QA01 (R01-04): verify the live CTest registry against the required-test
+# inventory; missing required tests, unclassified tests and label mismatches
+# fail closed.
+qa01_add_python_test(qa01_inventory_check
+  SCRIPT qa01_inventory_check.py
+  ARGS --build-dir "${CMAKE_BINARY_DIR}"
+       --inventory "${CMAKE_CURRENT_SOURCE_DIR}/qa01_test_inventory.json")
+qa01_add_python_test(qa01_inventory_selftest SCRIPT qa01_inventory_check_selftest.py)
+
+# QA01 (R01-01/R01-02): reference identity + reference-manifest checksum
+# verification with negative demonstrations (modified source / unexpected
+# checkpoint identity cannot pass). Model-free.
+qa01_add_python_test(qa01_reference_selftest SCRIPT qa01_reference_check_selftest.py)
+
+# QA01 (R01-06): artifact verification fails closed on missing or unhashable
+# required artifacts; negative demonstrations use temporary fixtures only —
+# never an unrelated tool failure as evidence.
+qa01_add_python_test(qa01_artifact_selftest SCRIPT qa01_artifact_check_selftest.py)

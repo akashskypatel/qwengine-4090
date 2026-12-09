@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# QA01 pre-live qualification runner — operationalizes the test execution
+# boundary from docs/roadmap/validation.md.
+#
+# Enforced order (fail-closed at every step; any failure aborts with a
+# nonzero exit and an explicit diagnostic):
+#   1. Required test infrastructure: python3 must exist, otherwise the run is
+#      explicitly BLOCKED (R01-04 — never a silent pass with tests absent).
+#   2. Env hygiene: every QWENGINE_* model/artifact env var is unset, so no
+#      real checkpoint/drafter/adapter/vision path is reachable during the run
+#      (QA01-V00). The in-binary guards (tests/qa01_guards.h) refuse anyway.
+#   3. Reference identity verification (R01-01/R01-02) when source/reference
+#      arguments are given: pinned source identity + reference-manifest
+#      checksums BEFORE any test execution.
+#   4. Required-test inventory vs the live CTest registry (R01-04).
+#   5. ONLY the filtered PRE_LIVE CTest command (validation.md):
+#        ctest --test-dir <build> -L '^PRE_LIVE' --output-on-failure
+#      Never unrestricted CTest before QA04.
+#
+# Usage:
+#   tests/qa01_pre_live.sh --build-dir DIR \
+#       [--source-repo DIR --expect-commit SHA [--require-clean] \
+#        | --source-archive FILE --expect-archive-sha256 SHA] \
+#       [--reference-manifest FILE --repo-root DIR] \
+#       [--ctest-exclude REGEX] [-- python3-exe PATH]
+#
+# Exit: 0 = pre-live qualification passed; 1 = a check/test failed;
+#       2 = BLOCKED (missing required infrastructure or invalid invocation).
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+BUILD_DIR=""
+SOURCE_REPO=""
+EXPECT_COMMIT=""
+REQUIRE_CLEAN=0
+SOURCE_ARCHIVE=""
+EXPECT_ARCHIVE_SHA=""
+REFERENCE_MANIFEST=""
+REPO_ROOT_ARG=""
+CTEST_EXCLUDE=""
+PYTHON3=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --build-dir) BUILD_DIR="$2"; shift 2 ;;
+    --source-repo) SOURCE_REPO="$2"; shift 2 ;;
+    --expect-commit) EXPECT_COMMIT="$2"; shift 2 ;;
+    --require-clean) REQUIRE_CLEAN=1; shift ;;
+    --source-archive) SOURCE_ARCHIVE="$2"; shift 2 ;;
+    --expect-archive-sha256) EXPECT_ARCHIVE_SHA="$2"; shift 2 ;;
+    --reference-manifest) REFERENCE_MANIFEST="$2"; shift 2 ;;
+    --repo-root) REPO_ROOT_ARG="$2"; shift 2 ;;
+    --ctest-exclude) CTEST_EXCLUDE="$2"; shift 2 ;;
+    --python3) PYTHON3="$2"; shift 2 ;;
+    *) echo "FAIL: unknown argument: $1 (see --help in the header)" >&2; exit 2 ;;
+  esac
+done
+
+[[ -n "$BUILD_DIR" ]] || { echo "FAIL: --build-dir is required" >&2; exit 2; }
+[[ -d "$BUILD_DIR" ]] || { echo "FAIL: --build-dir is not a directory: $BUILD_DIR" >&2; exit 2; }
+[[ -n "$PYTHON3" ]] || PYTHON3="$(command -v python3 || command -v python || true)"
+
+# ---- 1. required test infrastructure (R01-04) --------------------------------
+if [[ -z "$PYTHON3" ]]; then
+  echo "BLOCKED: python3 not found — the QA01 qualification tooling (inventory/reference/"
+  echo "artifact/guard checks) cannot run. Qualification on this host is BLOCKED until"
+  echo "Python 3 is provided (R01-04: missing required infrastructure is explicit)." >&2
+  exit 2
+fi
+echo "== 1. required test infrastructure: $PYTHON3 =="
+"$PYTHON3" --version
+
+# ---- 2. env hygiene (QA01-V00) ------------------------------------------------
+echo "== 2. env hygiene: unsetting every QWENGINE_* model/artifact env var =="
+for var in QWENGINE_ALLOW_FINAL_LIVE QWENGINE_MODEL_DIR QWENGINE_LOOP_ADAPTER_DIR \
+           QWENGINE_TOKENIZER_DIR QWENGINE_VISION_GOLDEN; do
+  if [[ -n "${!var:-}" ]]; then
+    echo "   unset $var (was set — refused for pre-live)"
+    unset "$var"
+  fi
+done
+
+# ---- 3. reference identity (R01-01/R01-02) ------------------------------------
+if [[ -n "$SOURCE_REPO" || -n "$SOURCE_ARCHIVE" || -n "$REFERENCE_MANIFEST" ]]; then
+  echo "== 3. reference identity verification =="
+  ref_args=(--mode all)
+  if [[ -n "$SOURCE_REPO" ]]; then
+    ref_args+=(--repo "$SOURCE_REPO")
+    [[ -n "$EXPECT_COMMIT" ]] || { echo "FAIL: --source-repo requires --expect-commit" >&2; exit 2; }
+    ref_args+=(--expect-commit "$EXPECT_COMMIT")
+    [[ $REQUIRE_CLEAN -eq 1 ]] && ref_args+=(--require-clean)
+  fi
+  if [[ -n "$SOURCE_ARCHIVE" ]]; then
+    [[ -n "$EXPECT_ARCHIVE_SHA" ]] || { echo "FAIL: --source-archive requires --expect-archive-sha256" >&2; exit 2; }
+    ref_args+=(--archive "$SOURCE_ARCHIVE" --expect-archive-sha256 "$EXPECT_ARCHIVE_SHA")
+  fi
+  if [[ -n "$REFERENCE_MANIFEST" ]]; then
+    [[ -n "$REPO_ROOT_ARG" ]] || { echo "FAIL: --reference-manifest requires --repo-root" >&2; exit 2; }
+    ref_args+=(--reference-manifest "$REFERENCE_MANIFEST" --repo-root "$REPO_ROOT_ARG")
+  fi
+  "$PYTHON3" "$SCRIPT_DIR/qa01_reference_check.py" "${ref_args[@]}"
+else
+  echo "== 3. reference identity: no source/reference arguments given — SKIPPED (record it) =="
+fi
+
+# ---- 4. required-test inventory (R01-04) --------------------------------------
+echo "== 4. required-test inventory vs CTest registry =="
+"$PYTHON3" "$SCRIPT_DIR/qa01_inventory_check.py" --build-dir "$BUILD_DIR" \
+  --inventory "$SCRIPT_DIR/qa01_test_inventory.json"
+
+# ---- 5. filtered PRE_LIVE CTest only (never unrestricted) ----------------------
+echo "== 5. PRE_LIVE allowlist run (ctest -L '^PRE_LIVE' --output-on-failure) =="
+ctest_args=(--test-dir "$BUILD_DIR" -L '^PRE_LIVE' --output-on-failure)
+if [[ -n "$CTEST_EXCLUDE" ]]; then
+  echo "   excluding per explicit audited filter: -E '$CTEST_EXCLUDE' (record the reason)"
+  ctest_args+=(-E "$CTEST_EXCLUDE")
+fi
+rc=0
+ctest "${ctest_args[@]}" || rc=$?
+echo "== pre-live runner exit: $rc =="
+exit "$rc"

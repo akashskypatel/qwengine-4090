@@ -12,6 +12,7 @@
 #include "kernels/vision/vision.h"
 #include "model/vision_runner.h"
 #include "model/vision_weights.h"
+#include "qa01_guards.h"
 
 #include <cuda_bf16.h>
 #include <cuda_runtime.h>
@@ -24,6 +25,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <vector>
 
@@ -311,32 +313,67 @@ void test_embed_inject(cudaStream_t stream) {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    static const std::vector<qa01::Subcase> kSubcases = {
+        {"embed_inject", qa01::Phase::kPreLive,
+         "exact embed_inject_vision residual writes across all 4 streams (synthetic)"},
+        {"mrope_parity", qa01::Phase::kPreLive,
+         "3D MRoPE QSA + decode rope_delta + indexer ring_mrope vs golden fixture "
+         "(fixture-gated via QWENGINE_VISION_GOLDEN)"},
+        {"vision_weights", qa01::Phase::kFinalLive,
+         "image/video ViT encode vs golden with real vision weights "
+         "(requires QWENGINE_MODEL_DIR + QWENGINE_VISION_GOLDEN)"},
+    };
+    const std::string sel = qa01::select_subcase(argc, argv, kSubcases);
+    const bool run_all    = sel.empty();
+    const auto want       = [&](const char* n) { return run_all || sel == n; };
+
     try {
+        // Host-only gating first: no CUDA context is created until a gated,
+        // fixture-validated subcase is actually going to run.
+        std::string golden_path;
+        if (want("mrope_parity")) {
+            golden_path = qa01::gate_fixture("mrope_parity", "QWENGINE_VISION_GOLDEN");
+        }
+        std::string model_dir;
+        if (want("vision_weights")) {
+            model_dir = qa01::gate_final_live("vision_weights", "QWENGINE_MODEL_DIR");
+            if (!model_dir.empty() && golden_path.empty()) {
+                // Explicitly selected with the allow flag but without the golden
+                // fixture: a misconfiguration must be loud, never a silent skip.
+                std::fprintf(stderr,
+                             "FAIL(fixture): vision_weights — QWENGINE_VISION_GOLDEN not provided; "
+                             "the golden fixture is required alongside the model dir\n");
+                return 1;
+            }
+        }
+
+        const bool run_embed  = want("embed_inject");
+        const bool run_mrope  = want("mrope_parity") && !golden_path.empty();
+        const bool run_vision = want("vision_weights") && !model_dir.empty();
+
+        std::printf("=== test_vision_mrope ===\n");
+        if (!run_embed && !run_mrope && !run_vision) {
+            std::printf("PASS test_vision_mrope (no subcase selected for execution; gated subcases "
+                        "reported above)\n");
+            return 0;
+        }
+
+        // Validate the golden fixture host-side BEFORE creating any CUDA context:
+        // a truncated/malformed fixture fails even on hosts without a GPU.
+        std::unique_ptr<GoldenFixture> golden;
+        if (run_mrope || run_vision) golden = std::make_unique<GoldenFixture>(load_golden(golden_path));
+
         cudaStream_t stream = nullptr, dma_stream = nullptr;
         CUDA_CHECK(cudaStreamCreate(&stream));
         CUDA_CHECK(cudaStreamCreate(&dma_stream));
 
-        const std::filesystem::path fixture_path =
-            "/srv/ssd-large/share/qwengine-ada/fixtures/vision_mrope_golden.bin";
-        const std::filesystem::path model_dir =
-            "/srv/ssd-large/share/models/Qwen4-35B-A3B-NVFP4-Abliterated";
+        if (run_embed) test_embed_inject(stream);
 
-        std::printf("=== test_vision_mrope ===\n");
-        test_embed_inject(stream);
+        if (run_mrope) test_3d_mrope(*golden, stream);
 
-        if (!std::filesystem::exists(fixture_path)) {
-            std::printf("Golden fixture not present at %s — skipping full PyTorch parity check.\n",
-                        fixture_path.c_str());
-            cudaStreamDestroy(dma_stream);
-            cudaStreamDestroy(stream);
-            return 0;
-        }
-
-        const GoldenFixture g = load_golden(fixture_path);
-        test_3d_mrope(g, stream);
-
-        if (std::filesystem::exists(model_dir / "model-00001-of-00003.safetensors")) {
+        if (run_vision) {
+            const GoldenFixture& g = *golden;
             SafetensorsModel sf(model_dir);
             VisionWeights vw = VisionWeights::load(sf, 8);
             require(vw.loaded(), "VisionWeights failed to load");
