@@ -66,3 +66,8 @@ target_link_libraries(test_vision_mrope PRIVATE
   qwengine_core
   CUDA::cudart)
 add_test(NAME vision_mrope COMMAND test_vision_mrope)
+
+# T00-V01: host-only F01/F02 defect reproducers (no CUDA, no model, no library links).
+add_executable(t00_repro test_t00_repro.cpp)
+qwengine_internal_includes(t00_repro)
+add_test(NAME t00_repro COMMAND t00_repro)
