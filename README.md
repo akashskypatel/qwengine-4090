@@ -42,7 +42,7 @@ qwengine update   # pull updates, rebuild, and delta-download only changed shard
 
 ### Requirements
 
-- **GPU:** NVIDIA Blackwell (`sm_120a`, >= 32 GB VRAM — e.g. RTX 5090 or RTX PRO 6000), driver >= 580
+- **GPU:** NVIDIA Blackwell (`sm_120a`, >= 32 GB VRAM — e.g. RTX 5090 or RTX PRO 6000), driver >= 580 OR NVIDIA Ada Lovelace (`sm_89`, >= 24 GB VRAM — e.g. RTX 4090), driver >= 560
 - **RAM:** >= 32 GB (64 GB recommended on 32 GB GPUs; 48–96+ GB GPUs automatically hold the 19.1 GiB PLE table in VRAM)
 - **OS:** Linux `x86_64`
 
