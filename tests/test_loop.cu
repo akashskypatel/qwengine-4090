@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -295,21 +296,26 @@ void test_state_multi_pass(cudaStream_t s) {
 
 // FINAL_LIVE subcase: loads the REAL loop-adapter safetensors sidecars. The
 // adapter directory comes only from QWENGINE_LOOP_ADAPTER_DIR and is gated by
-// qa01_guards.h (no hardcoded developer path; refused without the FINAL_LIVE
-// allow flag). Provided-but-missing sidecars are a hard failure, never a skip.
+// qa01_guards.h (explicit --subcase selection required; no hardcoded developer
+// path; refused without the FINAL_LIVE allow flag). Provided-but-missing
+// sidecars are a hard failure, never a skip.
 // This subcase owns its CUDA stream, created only AFTER the sidecar check
 // passes, so every guard/fixture failure path stays host-only (no CUDA
-// context is ever created for a refused or misconfigured request).
+// context is ever created for a refused or misconfigured request). Failures
+// throw so main can report them through the outcome ledger (QA01-R01A/R03).
 void test_loop_weights_real(const std::string& adapter_dir_str) {
     const std::filesystem::path adapter_dir = adapter_dir_str;
+    // Instrumented boundary (QA01-R01A): entering real artifact access. The
+    // guard selftest asserts its absence under a contaminated environment for
+    // default (PRE_LIVE) invocations, and its presence for explicitly
+    // authorized FINAL_LIVE selections.
+    qa01::note_boundary("loop_weights_real", "QWENGINE_LOOP_ADAPTER_DIR", adapter_dir_str);
     const std::filesystem::path mlx   = adapter_dir / "mlx/default_t3/loop_adapter_mlx.safetensors";
     const std::filesystem::path sushi = adapter_dir / "sushi/default_t3/loop_adapter_mlx.safetensors";
     if (!std::filesystem::exists(mlx) || !std::filesystem::exists(sushi)) {
-        std::fprintf(stderr,
-                     "FAIL: loop adapter sidecars missing under %s (expected mlx/default_t3/ and "
-                     "sushi/default_t3/ loop_adapter_mlx.safetensors)\n",
-                     adapter_dir_str.c_str());
-        std::exit(1);
+        throw std::runtime_error(
+            "loop adapter sidecars missing under " + adapter_dir_str +
+            " (expected mlx/default_t3/ and sushi/default_t3/ loop_adapter_mlx.safetensors)");
     }
     cudaStream_t s = nullptr;
     CUDA_CHECK(cudaStreamCreate(&s));
@@ -318,8 +324,8 @@ void test_loop_weights_real(const std::string& adapter_dir_str) {
     if (!w_mlx.loaded() || !w_sushi.loaded() || w_mlx.num_passes() != 3 ||
         w_mlx.config().entry_rank != 128 || !w_mlx.mixer_for_layer(15) ||
         !w_mlx.mixer_for_layer(27) || w_mlx.mixer_for_layer(14) != nullptr) {
-        std::fprintf(stderr, "FAIL LoopWeights load metadata\n");
-        std::exit(1);
+        CUDA_CHECK(cudaStreamDestroy(s));
+        throw std::runtime_error("LoopWeights load metadata invalid for the provided adapter dir");
     }
     // Check pre-folded gm_eff matches between mlx (gm_tanh) and sushi (folded gm).
     std::vector<float> a(dims::kStreamHidden), b(dims::kStreamHidden);
@@ -329,8 +335,7 @@ void test_loop_weights_real(const std::string& adapter_dir_str) {
     for (std::size_t i = 0; i < a.size(); ++i) max_diff = std::max(max_diff, std::abs(a[i] - b[i]));
     CUDA_CHECK(cudaStreamDestroy(s));
     if (max_diff > 1e-6f) {
-        std::fprintf(stderr, "FAIL mlx vs sushi gm_eff mismatch: %g\n", max_diff);
-        std::exit(1);
+        throw std::runtime_error("mlx vs sushi gm_eff mismatch: " + std::to_string(max_diff));
     }
     std::printf("PASS test_loop_weights_real_sidecar (mlx == sushi max_diff=%g)\n", max_diff);
 }
@@ -346,31 +351,70 @@ int main(int argc, char** argv) {
         {"state_multi_pass", qa01::Phase::kPreLive,
          "multi-pass ModelState QSA cache index / GDN pointer layout checks"},
         {"loop_weights_real", qa01::Phase::kFinalLive,
-         "real loop-adapter safetensors sidecars (mlx vs sushi gm_eff parity)"},
+         "real loop-adapter safetensors sidecars (mlx vs sushi gm_eff parity); FINAL_LIVE: "
+         "explicit --subcase + QWENGINE_ALLOW_FINAL_LIVE=1 + QWENGINE_LOOP_ADAPTER_DIR"},
     };
     const std::string sel = qa01::select_subcase(argc, argv, kSubcases);
-    const bool run_all    = sel.empty();
-    const auto want       = [&](const char* n) { return run_all || sel == n; };
+    // QA01-R01A (review finding R01): default dispatch is structurally
+    // PRE_LIVE-only. FINAL_LIVE subcases are reachable ONLY through explicit
+    // --subcase selection; default dispatch never calls gate_final_live and
+    // never reads the artifact env var, so a contaminated environment cannot
+    // cause a PRE_LIVE invocation to reach a real artifact loader.
+    const bool default_dispatch = sel.empty();
+    const auto want     = [&](const char* n) { return sel == n; };
+    const auto want_pre = [&](const char* n) { return default_dispatch || sel == n; };
 
-    // Gate the FINAL_LIVE subcase BEFORE creating any CUDA context: the skip
-    // and refusal paths are host-only and can never open a real artifact
-    // during pre-live.
-    std::string adapter_dir;
-    if (want("loop_weights_real")) {
-        adapter_dir = qa01::gate_final_live("loop_weights_real", "QWENGINE_LOOP_ADAPTER_DIR");
+    qa01::OutcomeLedger ledger;
+    if (default_dispatch) qa01::note_structural_deferrals(kSubcases, &ledger);
+
+    try {
+        // Gate the FINAL_LIVE subcase BEFORE creating any CUDA context: the
+        // defer/refuse/block paths are host-only and can never open a real
+        // artifact during pre-live.
+        std::string adapter_dir;
+        if (want("loop_weights_real")) {
+            const qa01::GateResult g =
+                qa01::gate_final_live("loop_weights_real", "QWENGINE_LOOP_ADAPTER_DIR");
+            if (g.decision == qa01::GateDecision::kRefused) {
+                ledger.record("loop_weights_real", qa01::Outcome::kFailed);
+                return ledger.finish("test_loop");
+            }
+            if (g.decision != qa01::GateDecision::kExecute) {
+                ledger.record("loop_weights_real",
+                              g.decision == qa01::GateDecision::kDeferredLive
+                                  ? qa01::Outcome::kDeferredLive
+                                  : qa01::Outcome::kBlocked);
+                return ledger.finish("test_loop");
+            }
+            adapter_dir = g.path;
+        }
+
+        const bool run_pre = want_pre("workspace_entry") || want_pre("mixer_cd") ||
+                             want_pre("state_multi_pass");
+        cudaStream_t s = nullptr;
+        if (run_pre) CUDA_CHECK(cudaStreamCreate(&s));
+        if (want_pre("workspace_entry")) {
+            test_workspace_entry(s);
+            ledger.record("workspace_entry", qa01::Outcome::kExecuted);
+        }
+        if (want_pre("mixer_cd")) {
+            test_mixer_and_cd(s);
+            ledger.record("mixer_cd", qa01::Outcome::kExecuted);
+        }
+        if (want_pre("state_multi_pass")) {
+            test_state_multi_pass(s);
+            ledger.record("state_multi_pass", qa01::Outcome::kExecuted);
+        }
+        if (run_pre) CUDA_CHECK(cudaStreamDestroy(s));
+        // The FINAL_LIVE subcase owns its stream (created only after its
+        // sidecar check passes), so every guard refusal path stays host-only.
+        if (!adapter_dir.empty()) {
+            test_loop_weights_real(adapter_dir);
+            ledger.record("loop_weights_real", qa01::Outcome::kExecuted);
+        }
+        return ledger.finish("test_loop");
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "FAIL test_loop: %s\n", e.what());
+        return 1;
     }
-
-    const bool run_pre = want("workspace_entry") || want("mixer_cd") || want("state_multi_pass");
-    cudaStream_t s     = nullptr;
-    if (run_pre) CUDA_CHECK(cudaStreamCreate(&s));
-    if (want("workspace_entry")) test_workspace_entry(s);
-    if (want("mixer_cd")) test_mixer_and_cd(s);
-    if (want("state_multi_pass")) test_state_multi_pass(s);
-    if (run_pre) CUDA_CHECK(cudaStreamDestroy(s));
-    // The FINAL_LIVE subcase owns its own stream (created only after its
-    // sidecar check passes), so every guard refusal path stays host-only.
-    if (!adapter_dir.empty()) test_loop_weights_real(adapter_dir);
-    std::printf("PASS test_loop%s\n",
-                run_all ? " (default: all PRE_LIVE subcases; FINAL_LIVE subcases gated)" : "");
-    return 0;
 }

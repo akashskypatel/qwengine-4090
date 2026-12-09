@@ -319,45 +319,95 @@ int main(int argc, char** argv) {
          "exact embed_inject_vision residual writes across all 4 streams (synthetic)"},
         {"mrope_parity", qa01::Phase::kPreLive,
          "3D MRoPE QSA + decode rope_delta + indexer ring_mrope vs golden fixture "
-         "(fixture-gated via QWENGINE_VISION_GOLDEN)"},
+         "(fixture-gated via QWENGINE_VISION_GOLDEN; a missing mandatory fixture is BLOCKED, "
+         "never PASS)"},
         {"vision_weights", qa01::Phase::kFinalLive,
-         "image/video ViT encode vs golden with real vision weights "
-         "(requires QWENGINE_MODEL_DIR + QWENGINE_VISION_GOLDEN)"},
+         "image/video ViT encode vs golden with real vision weights; FINAL_LIVE: explicit "
+         "--subcase + QWENGINE_ALLOW_FINAL_LIVE=1 + QWENGINE_MODEL_DIR + QWENGINE_VISION_GOLDEN"},
     };
     const std::string sel = qa01::select_subcase(argc, argv, kSubcases);
-    const bool run_all    = sel.empty();
-    const auto want       = [&](const char* n) { return run_all || sel == n; };
+    // QA01-R01A (review finding R01): default dispatch is structurally
+    // PRE_LIVE-only. FINAL_LIVE subcases are reachable ONLY through explicit
+    // --subcase selection; default dispatch never calls the FINAL_LIVE gate
+    // and never reads the artifact env vars, so a contaminated environment
+    // cannot cause a PRE_LIVE invocation to reach a real artifact loader.
+    const bool default_dispatch = sel.empty();
+    const auto want     = [&](const char* n) { return sel == n; };
+    const auto want_pre = [&](const char* n) { return default_dispatch || sel == n; };
+
+    std::printf("=== test_vision_mrope ===\n");
+    qa01::OutcomeLedger ledger;
+    if (default_dispatch) qa01::note_structural_deferrals(kSubcases, &ledger);
 
     try {
-        // Host-only gating first: no CUDA context is created until a gated,
-        // fixture-validated subcase is actually going to run.
+        // Resolve each selected subcase's fixture requirements INDEPENDENTLY
+        // (QA01-R01A review finding R02): golden-fixture resolution no longer
+        // depends on mrope_parity being selected, so an explicitly selected
+        // vision_weights with a valid QWENGINE_VISION_GOLDEN reaches execution.
+        // All gate work is host-only: no CUDA context is created until every
+        // gate has passed.
         std::string golden_path;
-        if (want("mrope_parity")) {
-            golden_path = qa01::gate_fixture("mrope_parity", "QWENGINE_VISION_GOLDEN");
-        }
-        std::string model_dir;
-        if (want("vision_weights")) {
-            model_dir = qa01::gate_final_live("vision_weights", "QWENGINE_MODEL_DIR");
-            if (!model_dir.empty() && golden_path.empty()) {
-                // Explicitly selected with the allow flag but without the golden
-                // fixture: a misconfiguration must be loud, never a silent skip.
-                std::fprintf(stderr,
-                             "FAIL(fixture): vision_weights — QWENGINE_VISION_GOLDEN not provided; "
-                             "the golden fixture is required alongside the model dir\n");
-                return 1;
+        bool golden_ok  = false;
+        bool stop_early = false;
+
+        if (want_pre("mrope_parity")) {
+            const qa01::FixtureResult f =
+                qa01::gate_fixture("mrope_parity", "QWENGINE_VISION_GOLDEN");
+            if (f.decision == qa01::FixtureDecision::kExecute) {
+                golden_path = f.path;
+                golden_ok   = true;
+            } else {
+                ledger.record("mrope_parity",
+                              f.decision == qa01::FixtureDecision::kFailedMissing
+                                  ? qa01::Outcome::kFailed
+                                  : qa01::Outcome::kBlocked);
+                stop_early = true;
             }
         }
 
-        const bool run_embed  = want("embed_inject");
-        const bool run_mrope  = want("mrope_parity") && !golden_path.empty();
-        const bool run_vision = want("vision_weights") && !model_dir.empty();
-
-        std::printf("=== test_vision_mrope ===\n");
-        if (!run_embed && !run_mrope && !run_vision) {
-            std::printf("PASS test_vision_mrope (no subcase selected for execution; gated subcases "
-                        "reported above)\n");
-            return 0;
+        std::string model_dir;
+        bool model_ok = false;
+        if (!stop_early && want("vision_weights")) {
+            const qa01::GateResult g =
+                qa01::gate_final_live("vision_weights", "QWENGINE_MODEL_DIR");
+            if (g.decision == qa01::GateDecision::kExecute) {
+                model_dir = g.path;
+                model_ok  = true;
+                // Instrumented boundary (QA01-R01A): entering artifact/fixture
+                // access. The guard selftest asserts its presence here for an
+                // explicitly authorized selection (mock paths only).
+                qa01::note_boundary("vision_weights", "QWENGINE_MODEL_DIR", model_dir);
+                // The golden fixture is required alongside the model dir and is
+                // resolved HERE, independently of mrope_parity (R02).
+                const qa01::FixtureResult f =
+                    qa01::gate_fixture("vision_weights", "QWENGINE_VISION_GOLDEN");
+                if (f.decision == qa01::FixtureDecision::kExecute) {
+                    golden_path = f.path;
+                    golden_ok   = true;
+                } else {
+                    ledger.record("vision_weights",
+                                  f.decision == qa01::FixtureDecision::kFailedMissing
+                                      ? qa01::Outcome::kFailed
+                                      : qa01::Outcome::kBlocked);
+                    stop_early = true;
+                }
+            } else if (g.decision == qa01::GateDecision::kRefused) {
+                ledger.record("vision_weights", qa01::Outcome::kFailed);
+                stop_early = true;
+            } else {
+                ledger.record("vision_weights",
+                              g.decision == qa01::GateDecision::kDeferredLive
+                                  ? qa01::Outcome::kDeferredLive
+                                  : qa01::Outcome::kBlocked);
+                stop_early = true;
+            }
         }
+
+        if (stop_early) return ledger.finish("test_vision_mrope");
+
+        const bool run_embed  = default_dispatch || want("embed_inject");
+        const bool run_mrope  = want_pre("mrope_parity") && golden_ok;
+        const bool run_vision = want("vision_weights") && model_ok && golden_ok;
 
         // Validate the golden fixture host-side BEFORE creating any CUDA context:
         // a truncated/malformed fixture fails even on hosts without a GPU.
@@ -368,9 +418,15 @@ int main(int argc, char** argv) {
         CUDA_CHECK(cudaStreamCreate(&stream));
         CUDA_CHECK(cudaStreamCreate(&dma_stream));
 
-        if (run_embed) test_embed_inject(stream);
+        if (run_embed) {
+            test_embed_inject(stream);
+            ledger.record("embed_inject", qa01::Outcome::kExecuted);
+        }
 
-        if (run_mrope) test_3d_mrope(*golden, stream);
+        if (run_mrope) {
+            test_3d_mrope(*golden, stream);
+            ledger.record("mrope_parity", qa01::Outcome::kExecuted);
+        }
 
         if (run_vision) {
             const GoldenFixture& g = *golden;
@@ -391,14 +447,14 @@ int main(int argc, char** argv) {
             const auto vid_got = runner.encode(g.vid_patches.data(), {&vid_grid, 1}, stage.p,
                                                stage.bytes, lin_ws.p, lin_ws.bytes);
             compare_bf16("Video ViT [2,6,8]->[24,2048]", vid_got, g.vid_merged, 0.04f, 0.999f);
+            ledger.record("vision_weights", qa01::Outcome::kExecuted);
         }
 
         cudaStreamDestroy(dma_stream);
         cudaStreamDestroy(stream);
-        std::printf("ALL test_vision_mrope CHECKS PASSED!\n");
-        return 0;
+        return ledger.finish("test_vision_mrope");
     } catch (const std::exception& e) {
-        std::fprintf(stderr, "test_vision_mrope ERROR: %s\n", e.what());
+        std::fprintf(stderr, "FAIL test_vision_mrope: %s\n", e.what());
         return 1;
     }
 }

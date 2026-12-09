@@ -377,25 +377,58 @@ int main(int argc, char** argv) {
          "OpenAI responses request parsing + sync/stream response encoding"},
         {"frontend", qa01::Phase::kFinalLive,
          "Qwen4 frontend/chat-template/output-session vs tokenizer fixture "
-         "(QWENGINE_TOKENIZER_DIR; model-repo fixture, FINAL_LIVE)"},
+         "(QWENGINE_TOKENIZER_DIR; model-repo fixture, FINAL_LIVE: explicit --subcase + "
+         "QWENGINE_ALLOW_FINAL_LIVE=1 + QWENGINE_TOKENIZER_DIR)"},
     };
     const std::string sel = qa01::select_subcase(argc, argv, kSubcases);
-    const bool run_all    = sel.empty();
-    const auto want       = [&](const char* n) { return run_all || sel == n; };
+    // QA01-R01A (review finding R01): default dispatch is structurally
+    // PRE_LIVE-only. FINAL_LIVE subcases are reachable ONLY through explicit
+    // --subcase selection; default dispatch never calls gate_final_live and
+    // never reads the artifact env var, so a contaminated environment cannot
+    // cause a PRE_LIVE invocation to reach a real artifact loader.
+    const bool default_dispatch = sel.empty();
+    const auto want     = [&](const char* n) { return sel == n; };
+    const auto want_pre = [&](const char* n) { return default_dispatch || sel == n; };
 
     std::cout << "[test_text_and_spec]\n";
+    qa01::OutcomeLedger ledger;
+    if (default_dispatch) qa01::note_structural_deferrals(kSubcases, &ledger);
 
-    // Host-only gate before any test work: refusal without the allow flag.
-    std::string tok_dir_str;
-    if (want("frontend")) tok_dir_str = qa01::gate_final_live("frontend", "QWENGINE_TOKENIZER_DIR");
+    try {
+        // Gate the FINAL_LIVE subcase host-only, before any test work.
+        if (want("frontend")) {
+            const qa01::GateResult g =
+                qa01::gate_final_live("frontend", "QWENGINE_TOKENIZER_DIR");
+            if (g.decision == qa01::GateDecision::kExecute) {
+                qa01::note_boundary("frontend", "QWENGINE_TOKENIZER_DIR", g.path);
+                test_qwen4_frontend(g.path);
+                ledger.record("frontend", qa01::Outcome::kExecuted);
+            } else if (g.decision == qa01::GateDecision::kRefused) {
+                ledger.record("frontend", qa01::Outcome::kFailed);
+            } else {
+                ledger.record("frontend",
+                              g.decision == qa01::GateDecision::kDeferredLive
+                                  ? qa01::Outcome::kDeferredLive
+                                  : qa01::Outcome::kBlocked);
+            }
+            return ledger.finish("test_text_and_spec");
+        }
 
-    if (want("reasoning_cli")) test_reasoning_effort_and_cli();
-    if (want("speculation_controller")) test_speculation_controller();
-    if (!tok_dir_str.empty()) test_qwen4_frontend(tok_dir_str);
-    if (want("responses_protocol")) test_openai_responses_protocol();
-
-    std::cout << "PASS test_text_and_spec"
-              << (run_all ? " (default: all PRE_LIVE subcases; FINAL_LIVE subcases gated)" : "")
-              << "\n";
-    return 0;
+        if (want_pre("reasoning_cli")) {
+            test_reasoning_effort_and_cli();
+            ledger.record("reasoning_cli", qa01::Outcome::kExecuted);
+        }
+        if (want_pre("speculation_controller")) {
+            test_speculation_controller();
+            ledger.record("speculation_controller", qa01::Outcome::kExecuted);
+        }
+        if (want_pre("responses_protocol")) {
+            test_openai_responses_protocol();
+            ledger.record("responses_protocol", qa01::Outcome::kExecuted);
+        }
+        return ledger.finish("test_text_and_spec");
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "FAIL test_text_and_spec: %s\n", e.what());
+        return 1;
+    }
 }

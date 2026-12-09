@@ -68,13 +68,22 @@ qwengine_internal_includes(t00_repro)
 # QA01: phase classification, subcase registration and the required-test inventory.
 #
 # - The original seven suites keep their original test names. Suite-level tests
-#   dispatch all PRE_LIVE subcases by default; mixed suites also expose
-#   `--subcase NAME` / `--list-subcases` for independent model-free selection
+#   invoke the executables WITHOUT arguments: default dispatch is STRUCTURALLY
+#   PRE_LIVE-only (QA01-R01A / review finding R01) — FINAL_LIVE subcases are
+#   never selected, gated or loaded by default, regardless of environment
+#   contamination. Mixed suites also expose `--subcase NAME` /
+#   `--list-subcases` for explicit independent selection
 #   (tests/qa01_guards.h).
 # - FINAL_LIVE subcases (real model artifacts) are additionally registered under
-#   `suite.subcase` names with the FINAL_LIVE label. They load real artifacts
-#   only with QWENGINE_ALLOW_FINAL_LIVE=1 plus an explicit artifact env var;
-#   a path without the allow flag is refused (fail-closed).
+#   `suite.subcase` names with the FINAL_LIVE label. They require an explicit
+#   --subcase selection AND QWENGINE_ALLOW_FINAL_LIVE=1 AND an explicit
+#   artifact env var; a path without the allow flag is refused (fail-closed);
+#   an unauthorized explicit selection is recorded DEFERRED-LIVE and the
+#   SKIP_REGULAR_EXPRESSION below makes CTest report Skipped — never Passed; an authorized
+#   selection with a missing mandatory path is BLOCKED (nonzero), never PASS
+#   (review finding R03).
+# - Suite outcomes are tracked per subcase (executed/failed/blocked/deferred)
+#   and the exit code distinguishes PASS (0) / FAIL (1) / BLOCKED (2).
 # - The machine-readable inventory of every registered test/subcase lives in
 #   tests/qa01_test_inventory.json and is verified against the live CTest
 #   registry by tests/qa01_inventory_check.py (qa01_inventory_check below).
@@ -95,12 +104,16 @@ set_tests_properties(nvfp4_moe ple_and_kernels text_and_spec dflash2 loop
 
 # FINAL_LIVE subcases of the mixed suites (individually selectable; run only
 # after QA04 with the FINAL_LIVE allow flag and explicit artifact env vars).
+# SKIP_REGULAR_EXPRESSION: an explicit FINAL_LIVE selection without authorization exits 0
+# with the QA01-DEFERRED-LIVE token; CTest then reports Skipped — a deferred
+# mandatory test can never be reported as Passed (QA01-R01A / R03).
 add_test(NAME text_and_spec.frontend COMMAND test_text_and_spec --subcase frontend)
 add_test(NAME loop.loop_weights_real COMMAND test_loop --subcase loop_weights_real)
 add_test(NAME vision_mrope.vision_weights COMMAND test_vision_mrope --subcase vision_weights)
 set_tests_properties(text_and_spec.frontend loop.loop_weights_real
                      vision_mrope.vision_weights
-  PROPERTIES LABELS "FINAL_LIVE")
+  PROPERTIES LABELS "FINAL_LIVE"
+             SKIP_REGULAR_EXPRESSION "QA01-DEFERRED-LIVE")
 
 # ------------------------------------------------------------------------------------------------
 # Python host tests. Required tests must NEVER silently disappear from the
@@ -136,9 +149,13 @@ endfunction()
 # manifest checker (stdlib Python; host-only, no CUDA, no model).
 qa01_add_python_test(t00_manifest_selftest SCRIPT t00_manifest_check_selftest.py)
 
-# QA01: negative guards — real artifact paths without the FINAL_LIVE allow
-# flag must be refused (fail-closed); malformed fixtures must fail; explicit
-# DEFERRED-LIVE skips must be visible. Model-free (temporary fake paths only).
+# QA01: negative guards + phase-isolation proofs — real artifact paths without
+# the FINAL_LIVE allow flag must be refused (fail-closed); a contaminated
+# environment must never make a default (PRE_LIVE) invocation reach a real
+# artifact loader (structural isolation, R01); explicitly authorized FINAL_LIVE
+# selections must reach the instrumented boundary (mock paths only); missing
+# mandatory fixtures must BLOCK, never PASS (R03). Model-free (temporary fake
+# paths only; no real model weights).
 qa01_add_python_test(qa01_guard_selftest
   SCRIPT qa01_guard_selftest.py
   ARGS --tests-dir "$<TARGET_FILE_DIR:test_loop>")

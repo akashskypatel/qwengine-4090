@@ -3,9 +3,9 @@
   "task": "QA01",
   "description": "Required-test inventory and phase classification for every registered CTest test in the qwengine-4090 dev build. Verified against the live CTest registry by tests/qa01_inventory_check.py (R01-04): a required test missing from the registry, a registry test absent from this inventory, or a label mismatch fails the qualification closed. Subcase detail documents the review requirement to inspect every executable and its reachable subcases.",
   "classification_rules": {
-    "PRE_LIVE": "Model-free: synthetic data or fixture mocks only. May run during implementation/build verification on any platform that can build it (synthetic CUDA kernel tests execute on the qualification GPU; a physical GPU is never a reason to defer a model-free test).",
-    "FINAL_LIVE": "Loads real model artifacts (checkpoint weights, drafters, loop adapters, vision weights) or model-repo fixture directories. DEFERRED-LIVE until QA04 PASS. In test binaries these subcases additionally require QWENGINE_ALLOW_FINAL_LIVE=1 plus an explicit artifact env var; an artifact path provided without the allow flag is refused with a nonzero exit (fail-closed, tests/qa01_guards.h).",
-    "fixture_gated": "PRE_LIVE subcases whose fixture may be absent on a host (e.g. golden tensors). Absent fixture => explicit visible SKIP (recorded); provided-but-missing or malformed fixture => nonzero FAIL. No hardcoded fallback paths."
+    "PRE_LIVE": "Model-free: synthetic data or fixture mocks only. May run during implementation/build verification on any platform that can build it (synthetic CUDA kernel tests execute on the qualification GPU; a physical GPU is never a reason to defer a model-free test). Default suite dispatch (no --subcase) is STRUCTURALLY PRE_LIVE-only (QA01-R01A / review finding R01): it never calls the FINAL_LIVE gate, never reads artifact env vars and never reaches a real artifact loader, regardless of environment contamination.",
+    "FINAL_LIVE": "Loads real model artifacts (checkpoint weights, drafters, loop adapters, vision weights) or model-repo fixture directories. DEFERRED-LIVE until QA04 PASS. In test binaries these subcases require an explicit --subcase selection AND QWENGINE_ALLOW_FINAL_LIVE=1 AND an explicit artifact env var. Explicit selection outcomes (QA01-R01A / review findings R01/R03): path + allow flag => QA01-BOUNDARY marker, then artifact access; path without allow flag => refused nonzero BEFORE any file opens (fail-closed); no path without flag => recorded DEFERRED-LIVE (exit 0 + QA01-DEFERRED-LIVE token; the registered CTest entry carries SKIP_REGULAR_EXPRESSION so CTest reports Skipped, never Passed); allow flag without path => BLOCKED (nonzero), never PASS.",
+    "fixture_gated": "PRE_LIVE subcases with a mandatory fixture (e.g. golden tensors). Absent mandatory fixture => BLOCKED (nonzero) — a missing mandatory fixture can never produce PASS (QA01-R01A / review finding R03); provided-but-missing or malformed fixture => FAIL (nonzero), validated before any allocation or CUDA context where feasible. No hardcoded fallback paths. Suite outcomes are tracked per subcase (executed/failed/blocked/deferred); exit codes: 0 = executed/deferred, 1 = FAIL, 2 = BLOCKED."
   },
   "artifact_env_vars": {
     "QWENGINE_MODEL_DIR": "real target-checkpoint directory (vision_weights subcase)",
@@ -111,7 +111,7 @@
         {"name": "embed_inject", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false,
          "notes": "exact embed_inject_vision residual writes across all 4 streams, synthetic"},
         {"name": "mrope_parity", "phase": "PRE_LIVE", "fixtures": ["QWENGINE_VISION_GOLDEN"], "real_artifacts": false,
-         "notes": "3D MRoPE QSA + decode rope_delta + indexer ring_mrope vs golden fixture; fixture-gated: absent => explicit SKIP (recorded), provided-but-missing/malformed => FAIL. The PyTorch-derived golden fixture is not present on the qualification hosts; do not fabricate a substitute (kernel-derived golden would be circular)"},
+         "notes": "3D MRoPE QSA + decode rope_delta + indexer ring_mrope vs golden fixture; fixture-gated: absent mandatory fixture => BLOCKED (nonzero, never PASS — QA01-R01A/R03), provided-but-missing/malformed => FAIL before GPU execution. The PyTorch-derived golden fixture is not present on the qualification hosts; do not fabricate a substitute (kernel-derived golden would be circular). The independent model-free MRoPE reference is QA01-R01B scope (review finding R04)"},
         {"name": "vision_weights", "phase": "FINAL_LIVE", "fixtures": ["QWENGINE_MODEL_DIR", "QWENGINE_VISION_GOLDEN"], "real_artifacts": true,
          "notes": "image/video ViT encode vs golden with real vision weights; registered as vision_mrope.vision_weights"}
       ]
@@ -170,7 +170,7 @@
       "phase": "PRE_LIVE",
       "labels": ["PRE_LIVE"],
       "subcases": [],
-      "notes": "QA01 negative guards: real artifact paths without QWENGINE_ALLOW_FINAL_LIVE are refused (nonzero); malformed golden fixture fails; explicit DEFERRED-LIVE skips visible. Model-free (temporary fake paths only)"
+      "notes": "QA01-R01A: structural phase-isolation + negative guards — contaminated env cannot make default (PRE_LIVE) dispatch reach a real artifact loader (QA01-BOUNDARY absent); unauthorized paths refused (fail-closed); explicit authorized selections reach the instrumented boundary (mock paths only); missing mandatory fixtures => BLOCKED (never PASS); deferred selections recorded QA01-DEFERRED-LIVE. Model-free (temporary fake paths only)"
     },
     {
       "name": "qa01_inventory_check",
