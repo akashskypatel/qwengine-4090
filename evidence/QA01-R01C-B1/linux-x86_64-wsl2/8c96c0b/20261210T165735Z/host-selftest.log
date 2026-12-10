@@ -1,0 +1,28 @@
+=== qa01_oracle_host_selftest full output (UBSan, required-case-set floor) ===
+captured_utc: 2026-12-10T16:57:59Z
+QA01-MOCK-CALLS=1
+  [ok] mock: the validated fixture yields exactly one mock callback
+  [ok] mock: an invalid fixture yields zero mock callbacks
+  [info] INT32_MIN/MAX delta + effective-position classes exercised (UB probe: clean exit on a UBSan build proves widen-before-negate)
+  [ok] boundary: the valid exact fixture passes the bounded read path
+  [ok] boundary: a directory fixture is rejected (not a regular file)
+  [ok] boundary: the gate probe rejects a directory
+  [ok] boundary: a FIFO is rejected by the bounded probe (no blocking open)
+  [ok] boundary: the FIFO rejection was BOUNDED (< 5 s, no blocking open)
+  [ok] boundary: a cap+1 SPARSE file is rejected before any read
+  [ok] boundary: an empty golden fixture is rejected as truncated
+  [ok] boundary: an empty oracle fixture is rejected as truncated
+  [ok] boundary: a short golden fixture is rejected as truncated
+  [ok] boundary: the valid source fixture is readable: golden_valid.bin
+  [ok] boundary: the trailing fixture materialized: /tmp/qa01_b1_boundary_5455104278304/trailing.bin
+  [ok] boundary: trailing bytes after a golden payload are rejected
+  [ok] boundary: the valid source fixture is readable: oracle_valid.bin
+  [ok] boundary: the trailing fixture materialized: /tmp/qa01_b1_boundary_5455104278304/oracle-trailing.bin
+  [ok] boundary: trailing bytes after the last oracle case are rejected
+  [ok] boundary: an unreadable fixture is rejected (cannot open)
+  [info] growth/replacement guard: post-read fstat re-check on the same fd (stat/consumed-byte desynchronization is structurally impossible — one file description; inspection guarantee, B1)
+PASS: qa01_oracle_host_test (80 checks)
+
+host test check count: 80 (required floor 64)
+PASS: qa01_oracle_host_selftest (valid controls carry the mandatory inventory, every malformed class rejected with its explicit diagnostic, mock boundary exactly-once on valid / zero callbacks on invalid)
+rc=0

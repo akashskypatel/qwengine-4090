@@ -1,0 +1,91 @@
+=== qa01_oracle_host_test direct run (full output incl. the B1 boundary section) ===
+captured_utc: 2026-12-10T16:57:54Z
+generated 44 fixtures from the sanctioned generator
+== qa01_oracle_host_test (host-only, model-free, CUDA-free) ==
+  [ok] valid oracle: exactly the six mandatory cases
+  [ok] valid oracle: all three MRoPE kinds present
+  [ok] valid oracle: the 62+2 and 63+1 straddle splits are present
+  [ok] valid oracle: the 0/-34/+5 decode deltas are present
+  [ok] oracle rejects 'bad-magic'
+  [ok] oracle rejects 'truncated'
+  [ok] oracle rejects 'trailing-bytes'
+  [ok] oracle rejects 'zero-seq'
+  [ok] oracle rejects 'short-seq'
+  [ok] oracle rejects 'rotary-dim'
+  [ok] oracle rejects 'grid-mismatch'
+  [ok] oracle rejects 'overflow-seq'
+  [ok] oracle rejects 'overflow-pos'
+  [ok] oracle rejects 'nonfinite-ref'
+  [ok] oracle rejects 'inv-freq-tamper'
+  [ok] oracle rejects 'delta-int32-min'
+  [ok] oracle rejects 'delta-int32-max'
+  [ok] oracle rejects 'eff-pos-negative'
+  [ok] oracle rejects 'eff-pos-oversize'
+  [ok] oracle rejects 'grid-zero'
+  [ok] oracle rejects 'grid-huge'
+  [ok] oracle rejects 'grid-overflow-product'
+  [ok] oracle rejects 'qsa-split-nonzero'
+  [ok] oracle rejects 'grid-logical-pos'
+  [ok] oracle rejects 'grid-rope-delta'
+  [ok] oracle rejects 'aligned-split'
+  [ok] oracle rejects 'delta-tamper'
+  [ok] oracle rejects 'missing-mandatory-id'
+  [ok] oracle rejects 'dup-case-id'
+  [ok] oracle rejects 'nonfinite-inf'
+  [ok] valid golden: typed validation passes
+  [ok] valid golden: geometry 96/24 patches/merged per modality
+  [ok] valid golden: seq_len 192, rotary_dim 64, rope_delta 0
+  [ok] valid golden: payload sizes match the schema
+  [ok] golden validator rejects 'g-partial-header'
+  [ok] golden validator rejects 'g-partial-header' (diagnostic)
+  [ok] golden validator rejects 'g-truncated-payload'
+  [ok] golden validator rejects 'g-truncated-payload' (diagnostic)
+  [ok] golden validator rejects 'g-trailing-bytes'
+  [ok] golden validator rejects 'g-trailing-bytes' (diagnostic)
+  [ok] golden validator rejects 'g-zero-counts'
+  [ok] golden validator rejects 'g-zero-counts' (diagnostic)
+  [ok] golden validator rejects 'g-huge-counts'
+  [ok] golden validator rejects 'g-huge-counts' (diagnostic)
+  [ok] golden validator rejects 'g-product-overflow'
+  [ok] golden validator rejects 'g-product-overflow' (diagnostic)
+  [ok] golden validator rejects 'g-patch-mismatch'
+  [ok] golden validator rejects 'g-patch-mismatch' (diagnostic)
+  [ok] golden validator rejects 'g-merge-mismatch'
+  [ok] golden validator rejects 'g-merge-mismatch' (diagnostic)
+  [ok] golden validator rejects 'g-odd-grid'
+  [ok] golden validator rejects 'g-odd-grid' (diagnostic)
+  [ok] golden validator rejects 'g-rotary-dim'
+  [ok] golden validator rejects 'g-rotary-dim' (diagnostic)
+  [ok] golden validator rejects 'g-rope-delta-oob'
+  [ok] golden validator rejects 'g-rope-delta-oob' (diagnostic)
+  [ok] golden validator rejects 'g-nan-bf16'
+  [ok] golden validator rejects 'g-nan-bf16' (diagnostic)
+  [ok] golden validator rejects 'g-inf-f32'
+  [ok] golden validator rejects 'g-inf-f32' (diagnostic)
+  [ok] golden validator rejects 'g-pos-oob'
+  [ok] golden validator rejects 'g-pos-oob' (diagnostic)
+QA01-MOCK-ASSERT:vision_fixture_mock:validated-before-callback
+QA01-MOCK-BOUNDARY: vision_fixture_mock — injected host mock reached with the validated synthetic golden fixture (/tmp/tmp.Hj8Mso1Iqq/golden_valid.bin, 96 img patches / 96 vid patches); the mock opens no file and no model artifact is touched
+QA01-MOCK-CALLS=1
+  [ok] mock: the validated fixture yields exactly one mock callback
+  [ok] mock: an invalid fixture yields zero mock callbacks
+  [info] INT32_MIN/MAX delta + effective-position classes exercised (UB probe: clean exit on a UBSan build proves widen-before-negate)
+  [ok] boundary: the valid exact fixture passes the bounded read path
+  [ok] boundary: a directory fixture is rejected (not a regular file)
+  [ok] boundary: the gate probe rejects a directory
+  [ok] boundary: a FIFO is rejected by the bounded probe (no blocking open)
+  [ok] boundary: the FIFO rejection was BOUNDED (< 5 s, no blocking open)
+  [ok] boundary: a cap+1 SPARSE file is rejected before any read
+  [ok] boundary: an empty golden fixture is rejected as truncated
+  [ok] boundary: an empty oracle fixture is rejected as truncated
+  [ok] boundary: a short golden fixture is rejected as truncated
+  [ok] boundary: the valid source fixture is readable: golden_valid.bin
+  [ok] boundary: the trailing fixture materialized: /tmp/qa01_b1_boundary_5450454483487/trailing.bin
+  [ok] boundary: trailing bytes after a golden payload are rejected
+  [ok] boundary: the valid source fixture is readable: oracle_valid.bin
+  [ok] boundary: the trailing fixture materialized: /tmp/qa01_b1_boundary_5450454483487/oracle-trailing.bin
+  [ok] boundary: trailing bytes after the last oracle case are rejected
+  [ok] boundary: an unreadable fixture is rejected (cannot open)
+  [info] growth/replacement guard: post-read fstat re-check on the same fd (stat/consumed-byte desynchronization is structurally impossible — one file description; inspection guarantee, B1)
+PASS: qa01_oracle_host_test (80 checks)
+rc=0

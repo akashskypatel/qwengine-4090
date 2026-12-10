@@ -33,10 +33,17 @@ import tempfile
 from pathlib import Path
 
 # QA01-R01C-A (finding B2-C03): required-case-set floor for the host binary's
-# check count (the binary's own summary). Current coverage: valid oracle
-# control (mandatory six-case inventory) + 26 QWMO classes + valid golden
-# control + 14 golden classes + mock-boundary ordering = 64 checks.
-MIN_REQUIRED_CHECKS = 64
+# check count (the binary's own summary). Coverage: valid oracle control
+# (mandatory six-case inventory) + 26 QWMO classes + valid golden control +
+# 14 golden classes + mock-boundary ordering = 64 checks; QA01-R01C-B1 adds
+# the bounded-file boundary section (valid exact fixture through the bounded
+# read path; directory / FIFO (bounded) / cap+1 sparse / empty / short /
+# trailing / unreadable rejections; source-readable + materialization guards)
+# = +16 checks -> 80 observed on the qualification host (WSL2 RTX 4090,
+# commit 8c96c0b). The floor is raised to the exact observed count — the
+# deliberate two-sided change B2-C03 requires (a silently dropped check class
+# would lower the count and fail this floor).
+MIN_REQUIRED_CHECKS = 80
 
 
 def main():

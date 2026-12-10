@@ -1,0 +1,9 @@
+total 936
+drwxr-xr-x 2 vscode vscode   4096 Dec 10 08:50 .
+drwxr-xr-x 9 vscode vscode   4096 Dec 10 08:50 ..
+-rw-r--r-- 1 vscode vscode 887092 Dec 10 08:50 qa01_legacy_golden.bin
+-rw-r--r-- 1 vscode vscode    823 Dec 10 08:50 qa01_legacy_golden.bin.provenance.json
+-rw-r--r-- 1 vscode vscode  52588 Dec 10 08:50 qa01_mrope_oracle_v1.bin
+-rw-r--r-- 1 vscode vscode   1963 Dec 10 08:50 qa01_mrope_oracle_v1.bin.provenance.json
+PASS: fixture identity verified — role 'oracle' (qa01_mrope_oracle_v1.bin), 52588 bytes, sha256 == the approved pin 426e1636d55a59955941713ce4b1ff6cde9f8db6dcf4686748fbf9f378436bc1, generator identity verified (/home/vscode/qwengine-qa01r01c-b1/tests/qa01_mrope_reference.py)
+PASS: fixture identity verified — role 'legacy_golden' (qa01_legacy_golden.bin), 887092 bytes, sha256 == the approved pin 6fbec0805c235bc89ecdc108147101f3434413d6b3199e9d3fb0de6b164a2c4a, generator identity verified (/home/vscode/qwengine-qa01r01c-b1/tests/qa01_mrope_reference.py)

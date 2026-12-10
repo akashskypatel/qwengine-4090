@@ -1,0 +1,3 @@
+ok  : cmake: configured=/home/vscode/qwengine-t00/.tools/venv/bin/cmake resolved=/home/vscode/qwengine-t00/.tools/venv/bin/cmake sha256=53749361c19ca74fb35b6f018fb7b53c93107e202f6a7f6c15a6628c6a453c4b
+ok  : ctest: configured=/home/vscode/qwengine-t00/.tools/venv/bin/ctest resolved=/home/vscode/qwengine-t00/.tools/venv/bin/ctest sha256=d751ff4868333011fee6128b61f1207732e01695fc29428b25fbaa4c8d34622c
+ok  : python_interpreter: configured=/home/vscode/qwengine-t00/.tools/venv/bin/python3.12 resolved=/opt/_internal/cpython-3.12.12/bin/python3.12 sha256=06cd895b155473a4b4a5d5fef217e21c6d8f153fe3b4adeaf3ecbd1ec34b762c

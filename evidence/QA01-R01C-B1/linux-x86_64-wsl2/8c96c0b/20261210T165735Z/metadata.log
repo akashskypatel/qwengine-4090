@@ -1,0 +1,26 @@
+=== QA01-R01C-B1 candidate build metadata ===
+Thu Dec 10 16:43:28 UTC 2026
+--- source ---
+commit: 8c96c0b8ab38616bb0adb1c79adbbbde4b4e7e80
+archive_sha256: 1a0ca2f6447e440a920f35b9cd95e419eb4c13eb9fe8b2c157007bdd1b1d4ee6
+tree: /home/vscode/qwengine-qa01r01c-b1 (pure git archive export; C-05 extraction binding verified)
+--- os ---
+Linux AKASH-DESKTOP 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+PRETTY_NAME="AlmaLinux 8.10 (Cerulean Leopard)"
+--- cpu ---
+model name	: AMD Ryzen 7 9800X3D 8-Core Processor
+6
+--- mem ---
+MemAvailable:   31206132 kB
+--- compilers ---
+cc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-11)
+g++ (GCC) 14.2.1 20250110 (Red Hat 14.2.1-11)
+Cuda compilation tools, release 13.4, V13.4.92
+Build cuda_13.4.r13.4/compiler.38855100_0
+--- cmake/ninja ---
+cmake version 4.4.4
+1.13.2.git.kitware.jobserver-pipe-1
+--- gpu (name, uuid, driver, memory.total, memory.free, compute_cap) ---
+name, uuid, driver_version, memory.total [MiB], memory.free [MiB], compute_cap
+NVIDIA GeForce RTX 4090, GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce, 617.42, 24564 MiB, 2072 MiB, 8.9
+NVIDIA GeForce RTX 3080, GPU-2281aef8-2cda-f4c2-4e51-88f25c7df107, 617.42, 12288 MiB, 8644 MiB, 8.6

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "source": "qa01_suite_plans.h via qa01_dispatch_host_test --export-plan (QA01-R01C-B1 / B-11c: the actual shared-source case plan; read-only export over the same tables the executables dispatch)",
+  "plans": {
+    "loop": [
+      {"name": "workspace_entry", "phase": "PRE_LIVE", "default_eligible": true},
+      {"name": "mixer_cd", "phase": "PRE_LIVE", "default_eligible": true},
+      {"name": "oracle_negative", "phase": "PRE_LIVE", "default_eligible": true},
+      {"name": "state_multi_pass", "phase": "PRE_LIVE", "default_eligible": true},
+      {"name": "loop_weights_real", "phase": "FINAL_LIVE", "default_eligible": false}
+    ],
+    "text_and_spec": [
+      {"name": "reasoning_cli", "phase": "PRE_LIVE", "default_eligible": true},
+      {"name": "speculation_controller", "phase": "PRE_LIVE", "default_eligible": true},
+      {"name": "responses_protocol", "phase": "PRE_LIVE", "default_eligible": true},
+      {"name": "frontend", "phase": "FINAL_LIVE", "default_eligible": false}
+    ],
+    "vision_mrope": [
+      {"name": "embed_inject", "phase": "PRE_LIVE", "default_eligible": true},
+      {"name": "mrope_parity", "phase": "PRE_LIVE", "default_eligible": true},
+      {"name": "vision_fixture_mock", "phase": "PRE_LIVE", "default_eligible": false},
+      {"name": "vision_weights", "phase": "FINAL_LIVE", "default_eligible": false}
+    ]
+  }
+}

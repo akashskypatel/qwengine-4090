@@ -1,0 +1,23 @@
+=== qa01_fixture_identity_selftest full output ===
+captured_utc: 2026-12-10T16:58:08Z
+ok   case 'valid exact fixture passes'
+ok   case 'generator identity verified'
+ok   case 'mutated generator rejected'
+ok   case 'wrong-digest fixture rejected'
+ok   case 'role-swapped fixture rejected'
+ok   case 'legacy role verifies against its own pin'
+ok   case 'legacy bytes rejected under the oracle pin'
+ok   case 'consistent sidecar accepted'
+ok   case 'jointly altered self-consistent sidecar rejected by the pin'
+ok   case 'inconsistent sidecar rejected'
+ok   case 'missing fixture rejected'
+ok   case 'missing pins file is an explicit rc=2'
+ok   case 'unknown role is an explicit rc=2'
+ok   case 'directory fixture rejected'
+ok   case 'oversized fixture rejected before any read'
+ok   case 'truncated-content fixture rejected by the pin'
+ok   case 'FIFO fixture rejected by the bounded probe'
+ok   case 'FIFO rejection was BOUNDED' (25 ms)
+ok   case 'unreadable fixture rejected'
+PASS: fixture identity selftest — 19/19 cases behaved as expected
+rc=0

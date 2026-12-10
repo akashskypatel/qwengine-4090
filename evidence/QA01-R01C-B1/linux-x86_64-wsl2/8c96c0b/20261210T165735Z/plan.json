@@ -1,0 +1,1295 @@
+{
+  "content_sha256": "40d1fdc334eeabf347cfbfa295042b537821f0170cbdd6e5cde5bb174e6343f3",
+  "description": "Normalized expected execution plan v4 validated against the live CTest registry, with the EXPECTED vs OBSERVED invocation identities of the actual invoked components (QA01-R01C-B1 / C-06 / B-11b). Consumed by the QA01-R01C-B runner as the approved expectation bound to an immutable snapshot (--verify-plan re-checks integrity + every recorded file identity); not a record of executed tests.",
+  "entry_count": 25,
+  "enumeration_tool": {
+    "file_type": "regular",
+    "path": "/home/vscode/qwengine-t00/.tools/venv/bin/ctest",
+    "resolved_path": "/home/vscode/qwengine-t00/.tools/venv/bin/ctest",
+    "sha256": "d751ff4868333011fee6128b61f1207732e01695fc29428b25fbaa4c8d34622c",
+    "symlink_resolved": false
+  },
+  "identity_pins": null,
+  "inventory_path": "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_test_inventory.json",
+  "inventory_sha256": "a598a08153180bff2591881649247f7cd224ba70fae95a375f969c6ac5f2fbbc",
+  "plan_export": {
+    "path": "/home/vscode/qa01r01c-b1-out/plan-export.json",
+    "sha256": "a6136122a9fda218f80f4db415b6bd9deb9971dd35c6e910e3b45d827210ab3c"
+  },
+  "registry_source": "live ctest enumeration",
+  "strict": false,
+  "task": "QA01-R01C-B1",
+  "tests": [
+    {
+      "args": [],
+      "executable": "test_dflash2",
+      "expected": {
+        "argv_template": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_dflash2"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "dflash2",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_dflash2"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "executable": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_dflash2",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_dflash2",
+            "sha256": "9d51ba0310646381c180c001768a79896ba96ff9755ccd9fc01627bc9e0cf5c4",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "topk16",
+        "conv_and_norm",
+        "swa_attention",
+        "selector",
+        "supplement_merge"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "test_hybrid_moe",
+      "expected": {
+        "argv_template": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_hybrid_moe"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "hybrid_moe",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_hybrid_moe"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "executable": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_hybrid_moe",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_hybrid_moe",
+            "sha256": "4a06119cebf3f108b8c4f3cc8b97c0b789827c03b70329c5ddf045b86555c3a5",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "hybrid_offload_modes"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "test_loop",
+      "expected": {
+        "argv_template": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_loop"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "loop",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_loop"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "executable": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_loop",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_loop",
+            "sha256": "5f1ff4705473e2d5b96b8fd0473b58a105adac5684620a78fe400fbd1c6c99f3",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "oracle_negative",
+        "workspace_entry",
+        "mixer_cd",
+        "state_multi_pass"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [
+        "--subcase",
+        "loop_weights_real"
+      ],
+      "executable": "test_loop",
+      "expected": {
+        "argv_template": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_loop",
+          "--subcase",
+          "loop_weights_real"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "FINAL_LIVE"
+      ],
+      "name": "loop.loop_weights_real",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_loop",
+          "--subcase",
+          "loop_weights_real"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "executable": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_loop",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_loop",
+            "sha256": "5f1ff4705473e2d5b96b8fd0473b58a105adac5684620a78fe400fbd1c6c99f3",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "FINAL_LIVE"
+          ],
+          "SKIP_RETURN_CODE": 3,
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "FINAL_LIVE",
+      "selected_subcases": [
+        "loop_weights_real"
+      ],
+      "skip_return_code": 3,
+      "subcase": "loop_weights_real"
+    },
+    {
+      "args": [
+        "--subcase",
+        "oracle_negative"
+      ],
+      "executable": "test_loop",
+      "expected": {
+        "argv_template": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_loop",
+          "--subcase",
+          "oracle_negative"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "loop.oracle_negative",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_loop",
+          "--subcase",
+          "oracle_negative"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "executable": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_loop",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_loop",
+            "sha256": "5f1ff4705473e2d5b96b8fd0473b58a105adac5684620a78fe400fbd1c6c99f3",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "oracle_negative"
+      ],
+      "skip_return_code": null,
+      "subcase": "oracle_negative"
+    },
+    {
+      "args": [],
+      "executable": "test_nvfp4_moe",
+      "expected": {
+        "argv_template": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_nvfp4_moe"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "nvfp4_moe",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_nvfp4_moe"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "executable": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_nvfp4_moe",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_nvfp4_moe",
+            "sha256": "821df553b5bd0aa7547a7cae0b78730495a18e0b9dd863e744f264a5b55886ec",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "moe_decode_and_prefill",
+        "quantizers"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "test_ple_and_kernels",
+      "expected": {
+        "argv_template": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_ple_and_kernels"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "ple_and_kernels",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_ple_and_kernels"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "executable": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_ple_and_kernels",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_ple_and_kernels",
+            "sha256": "a0cfe248c2b17825303a68d343ea32574ae54cd3fe6b3628401e3826c3d594be",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "ngram_hashing",
+        "ple_dequant",
+        "ple_gather_dequant_device",
+        "warp_bitonic_sampling",
+        "gr_norm_down_equivalence"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "python:qa01_artifact_check_selftest.py",
+      "expected": {
+        "argv_template": [
+          "<python interpreter>",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_artifact_check_selftest.py"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "qa01_artifact_selftest",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_artifact_check_selftest.py"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "interpreter": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+            "resolved_path": "/opt/_internal/cpython-3.12.12/bin/python3.12",
+            "sha256": "06cd895b155473a4b4a5d5fef217e21c6d8f153fe3b4adeaf3ecbd1ec34b762c",
+            "symlink_resolved": true
+          },
+          "script": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_artifact_check_selftest.py",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_artifact_check_selftest.py",
+            "sha256": "6b334ac14666501f4b6fe75c8c4d393fdab6689125cc69cbee2dcbccd8edb501",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "qa01_artifact_selftest"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "qa01_dispatch_host_test",
+      "expected": {
+        "argv_template": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/qa01_dispatch_host_test"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "qa01_dispatch_host_selftest",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/qa01_dispatch_host_test"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "executable": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/qa01_dispatch_host_test",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/qa01_dispatch_host_test",
+            "sha256": "874e3fd16ba537d8d02d91f5467b5383d13830627807525742e9d55d1dabadf6",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "qa01_dispatch_host_selftest"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [
+        "--selftest"
+      ],
+      "executable": "python:qa01_fixture_identity.py",
+      "expected": {
+        "argv_template": [
+          "<python interpreter>",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_fixture_identity.py",
+          "--selftest"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "qa01_fixture_identity_selftest",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_fixture_identity.py",
+          "--selftest"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "interpreter": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+            "resolved_path": "/opt/_internal/cpython-3.12.12/bin/python3.12",
+            "sha256": "06cd895b155473a4b4a5d5fef217e21c6d8f153fe3b4adeaf3ecbd1ec34b762c",
+            "symlink_resolved": true
+          },
+          "script": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_fixture_identity.py",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_fixture_identity.py",
+            "sha256": "fe2507bcf8808a7dd31b1be818038a6bc1e4f307ccee4adf5e073428c4c9b1fb",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "qa01_fixture_identity_selftest"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [
+        "--tests-dir",
+        "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "--generator",
+        "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_mrope_reference.py"
+      ],
+      "executable": "python:qa01_guard_selftest.py",
+      "expected": {
+        "argv_template": [
+          "<python interpreter>",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_guard_selftest.py",
+          "--tests-dir",
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+          "--generator",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_mrope_reference.py"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "qa01_guard_selftest",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_guard_selftest.py",
+          "--tests-dir",
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+          "--generator",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_mrope_reference.py"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "interpreter": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+            "resolved_path": "/opt/_internal/cpython-3.12.12/bin/python3.12",
+            "sha256": "06cd895b155473a4b4a5d5fef217e21c6d8f153fe3b4adeaf3ecbd1ec34b762c",
+            "symlink_resolved": true
+          },
+          "script": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_guard_selftest.py",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_guard_selftest.py",
+            "sha256": "fc4929629936718a27b8a2aad46f3e754f704ed211cc42795a92f8dca5bc1fd9",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "qa01_guard_selftest"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [
+        "--build-dir",
+        "/home/vscode/qwengine-qa01r01c-b1/build",
+        "--inventory",
+        "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_test_inventory.json"
+      ],
+      "executable": "python:qa01_inventory_check.py",
+      "expected": {
+        "argv_template": [
+          "<python interpreter>",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_inventory_check.py",
+          "--build-dir",
+          "/home/vscode/qwengine-qa01r01c-b1/build",
+          "--inventory",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_test_inventory.json"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "qa01_inventory_check",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_inventory_check.py",
+          "--build-dir",
+          "/home/vscode/qwengine-qa01r01c-b1/build",
+          "--inventory",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_test_inventory.json"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "interpreter": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+            "resolved_path": "/opt/_internal/cpython-3.12.12/bin/python3.12",
+            "sha256": "06cd895b155473a4b4a5d5fef217e21c6d8f153fe3b4adeaf3ecbd1ec34b762c",
+            "symlink_resolved": true
+          },
+          "script": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_inventory_check.py",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_inventory_check.py",
+            "sha256": "93648717690885f9b7e7a2d35038a39b56b57e9014bc04370b2cf21897f2e42b",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "qa01_inventory_check"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "python:qa01_inventory_check_selftest.py",
+      "expected": {
+        "argv_template": [
+          "<python interpreter>",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_inventory_check_selftest.py"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "qa01_inventory_selftest",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_inventory_check_selftest.py"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "interpreter": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+            "resolved_path": "/opt/_internal/cpython-3.12.12/bin/python3.12",
+            "sha256": "06cd895b155473a4b4a5d5fef217e21c6d8f153fe3b4adeaf3ecbd1ec34b762c",
+            "symlink_resolved": true
+          },
+          "script": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_inventory_check_selftest.py",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_inventory_check_selftest.py",
+            "sha256": "5bd9e705be0a5b84ec2c876bde7fc9c267a341319078777d6392e85399e32cee",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "qa01_inventory_selftest"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [
+        "--selftest"
+      ],
+      "executable": "python:qa01_mrope_reference.py",
+      "expected": {
+        "argv_template": [
+          "<python interpreter>",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_mrope_reference.py",
+          "--selftest"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "qa01_mrope_reference_selftest",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_mrope_reference.py",
+          "--selftest"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "interpreter": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+            "resolved_path": "/opt/_internal/cpython-3.12.12/bin/python3.12",
+            "sha256": "06cd895b155473a4b4a5d5fef217e21c6d8f153fe3b4adeaf3ecbd1ec34b762c",
+            "symlink_resolved": true
+          },
+          "script": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_mrope_reference.py",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_mrope_reference.py",
+            "sha256": "b6abfbb7ad24346d72cfd250ec7768ee0cc667c70faf9b66afc23e5a4bfc1d32",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "qa01_mrope_reference_selftest"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [
+        "--tests-dir",
+        "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "--generator",
+        "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_mrope_reference.py"
+      ],
+      "executable": "python:qa01_oracle_host_selftest.py",
+      "expected": {
+        "argv_template": [
+          "<python interpreter>",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_oracle_host_selftest.py",
+          "--tests-dir",
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+          "--generator",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_mrope_reference.py"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "qa01_oracle_host_selftest",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_oracle_host_selftest.py",
+          "--tests-dir",
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+          "--generator",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_mrope_reference.py"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "interpreter": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+            "resolved_path": "/opt/_internal/cpython-3.12.12/bin/python3.12",
+            "sha256": "06cd895b155473a4b4a5d5fef217e21c6d8f153fe3b4adeaf3ecbd1ec34b762c",
+            "symlink_resolved": true
+          },
+          "script": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_oracle_host_selftest.py",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_oracle_host_selftest.py",
+            "sha256": "122f144d76181448ae4cf5c923f3af2abbf9230f1d2c8f29737595cfb2cd03ba",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "qa01_oracle_host_selftest"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "python:qa01_reference_check_selftest.py",
+      "expected": {
+        "argv_template": [
+          "<python interpreter>",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_reference_check_selftest.py"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "qa01_reference_selftest",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_reference_check_selftest.py"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "interpreter": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+            "resolved_path": "/opt/_internal/cpython-3.12.12/bin/python3.12",
+            "sha256": "06cd895b155473a4b4a5d5fef217e21c6d8f153fe3b4adeaf3ecbd1ec34b762c",
+            "symlink_resolved": true
+          },
+          "script": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_reference_check_selftest.py",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/tests/qa01_reference_check_selftest.py",
+            "sha256": "2ecfcf510f9474feb7c0238f394e5e7a91a903c245b0f185397f0ff1d083bc8f",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "qa01_reference_selftest"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "python:t00_manifest_check_selftest.py",
+      "expected": {
+        "argv_template": [
+          "<python interpreter>",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/t00_manifest_check_selftest.py"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "t00_manifest_selftest",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+          "/home/vscode/qwengine-qa01r01c-b1/tests/t00_manifest_check_selftest.py"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "interpreter": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+            "resolved_path": "/opt/_internal/cpython-3.12.12/bin/python3.12",
+            "sha256": "06cd895b155473a4b4a5d5fef217e21c6d8f153fe3b4adeaf3ecbd1ec34b762c",
+            "symlink_resolved": true
+          },
+          "script": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/tests/t00_manifest_check_selftest.py",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/tests/t00_manifest_check_selftest.py",
+            "sha256": "b03885ed61488e0f1f102cc684c070753628161d49f77c32b42b094e394061ae",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "t00_manifest_selftest"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "t00_repro",
+      "expected": {
+        "argv_template": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/t00_repro"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "t00_repro",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/t00_repro"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "executable": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/t00_repro",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/t00_repro",
+            "sha256": "3a1caacd76cb7ef06606b051521653f7c25d24b43b1b0e3d0d5773fb0662ca2a",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "f01_f02_host_repro"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "test_text_and_spec",
+      "expected": {
+        "argv_template": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_text_and_spec"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "text_and_spec",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_text_and_spec"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "executable": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_text_and_spec",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_text_and_spec",
+            "sha256": "98787f32c36c0e21912ea258183cfe9b69e3bbebd89129684711f1cfbdd29916",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "reasoning_cli",
+        "speculation_controller",
+        "responses_protocol"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [
+        "--subcase",
+        "frontend"
+      ],
+      "executable": "test_text_and_spec",
+      "expected": {
+        "argv_template": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_text_and_spec",
+          "--subcase",
+          "frontend"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "FINAL_LIVE"
+      ],
+      "name": "text_and_spec.frontend",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_text_and_spec",
+          "--subcase",
+          "frontend"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "executable": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_text_and_spec",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_text_and_spec",
+            "sha256": "98787f32c36c0e21912ea258183cfe9b69e3bbebd89129684711f1cfbdd29916",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "FINAL_LIVE"
+          ],
+          "SKIP_RETURN_CODE": 3,
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "FINAL_LIVE",
+      "selected_subcases": [
+        "frontend"
+      ],
+      "skip_return_code": 3,
+      "subcase": "frontend"
+    },
+    {
+      "args": [],
+      "executable": "test_vision_mrope",
+      "expected": {
+        "argv_template": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "vision_mrope",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "executable": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope",
+            "sha256": "d057f473c25d4782c8cdb869517e112230208977de9d185fb6d6acd174cf6403",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "embed_inject",
+        "mrope_parity"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [
+        "--subcase",
+        "embed_inject"
+      ],
+      "executable": "test_vision_mrope",
+      "expected": {
+        "argv_template": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope",
+          "--subcase",
+          "embed_inject"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "vision_mrope.embed_inject",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope",
+          "--subcase",
+          "embed_inject"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "executable": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope",
+            "sha256": "d057f473c25d4782c8cdb869517e112230208977de9d185fb6d6acd174cf6403",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "embed_inject"
+      ],
+      "skip_return_code": null,
+      "subcase": "embed_inject"
+    },
+    {
+      "args": [
+        "--subcase",
+        "mrope_parity"
+      ],
+      "executable": "test_vision_mrope",
+      "expected": {
+        "argv_template": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope",
+          "--subcase",
+          "mrope_parity"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "vision_mrope.mrope_parity",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope",
+          "--subcase",
+          "mrope_parity"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "executable": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope",
+            "sha256": "d057f473c25d4782c8cdb869517e112230208977de9d185fb6d6acd174cf6403",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "mrope_parity"
+      ],
+      "skip_return_code": null,
+      "subcase": "mrope_parity"
+    },
+    {
+      "args": [
+        "--subcase",
+        "vision_fixture_mock"
+      ],
+      "executable": "test_vision_mrope",
+      "expected": {
+        "argv_template": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope",
+          "--subcase",
+          "vision_fixture_mock"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "vision_mrope.vision_fixture_mock",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope",
+          "--subcase",
+          "vision_fixture_mock"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "executable": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope",
+            "sha256": "d057f473c25d4782c8cdb869517e112230208977de9d185fb6d6acd174cf6403",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "PRE_LIVE"
+          ],
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "vision_fixture_mock"
+      ],
+      "skip_return_code": null,
+      "subcase": "vision_fixture_mock"
+    },
+    {
+      "args": [
+        "--subcase",
+        "vision_weights"
+      ],
+      "executable": "test_vision_mrope",
+      "expected": {
+        "argv_template": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope",
+          "--subcase",
+          "vision_weights"
+        ],
+        "cwd_template": "$TESTS_DIR"
+      },
+      "kind": "ctest",
+      "labels": [
+        "FINAL_LIVE"
+      ],
+      "name": "vision_mrope.vision_weights",
+      "observed": {
+        "command": [
+          "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope",
+          "--subcase",
+          "vision_weights"
+        ],
+        "cwd": "/home/vscode/qwengine-qa01r01c-b1/build/tests",
+        "identity": {
+          "executable": {
+            "file_type": "regular",
+            "path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope",
+            "resolved_path": "/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope",
+            "sha256": "d057f473c25d4782c8cdb869517e112230208977de9d185fb6d6acd174cf6403",
+            "symlink_resolved": false
+          }
+        },
+        "nonqualifying": null,
+        "properties": {
+          "LABELS": [
+            "FINAL_LIVE"
+          ],
+          "SKIP_RETURN_CODE": 3,
+          "WORKING_DIRECTORY": "/home/vscode/qwengine-qa01r01c-b1/build/tests"
+        }
+      },
+      "phase": "FINAL_LIVE",
+      "selected_subcases": [
+        "vision_weights"
+      ],
+      "skip_return_code": 3,
+      "subcase": "vision_weights"
+    }
+  ],
+  "version": 4
+}

@@ -1,0 +1,2 @@
+ok  : committed reference manifest sha256 == committed pin: 29abcc076da164f648f3f89844958b582611efe37b47da36b48d89072f1e254b
+note: the full --mode manifest check stays SKIPPED — the stock runtime-manifest is QA04 scope (not fetched)

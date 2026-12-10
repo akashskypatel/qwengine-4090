@@ -1,0 +1,23 @@
+=== QA01-R01C-B1 normalized plan v4 excerpt ===
+captured_utc: 2026-12-10T16:58:08Z
+version: 4, entry_count: 25, tasks: 25
+inventory_sha256: a598a08153180bff2591881649247f7cd224ba70fae95a375f969c6ac5f2fbbc
+content_sha256:   40d1fdc334eeabf347cfbfa295042b537821f0170cbdd6e5cde5bb174e6343f3
+registry_source:  live ctest enumeration
+strict:           False, identity_pins: None
+enumeration_tool:  /home/vscode/qwengine-t00/.tools/venv/bin/ctest sha256=d751ff4868333011fee6128b61f1207732e01695fc29428b25fbaa4c8d34622c
+loop: phase=PRE_LIVE selected=['oracle_negative', 'workspace_entry', 'mixer_cd', 'state_multi_pass'] nonqualifying=None
+    observed command: ['/home/vscode/qwengine-qa01r01c-b1/build/tests/test_loop']
+    observed identities: executable=/home/vscode/qwengine-qa01r01c-b1/build/tests/test_loop@5f1ff4705473
+qa01_fixture_identity_selftest: phase=PRE_LIVE selected=['qa01_fixture_identity_selftest'] nonqualifying=None
+    observed command: ['/home/vscode/qwengine-t00/.tools/venv/bin/python3.12', '/home/vscode/qwengine-qa01r01c-b1/tests/qa01_fixture_identity.py', '--selftest']
+    observed identities: interpreter=/opt/_internal/cpython-3.12.12/bin/python3.12@06cd895b1554; script=/home/vscode/qwengine-qa01r01c-b1/tests/qa01_fixture_identity.py@fe2507bcf880
+text_and_spec: phase=PRE_LIVE selected=['reasoning_cli', 'speculation_controller', 'responses_protocol'] nonqualifying=None
+    observed command: ['/home/vscode/qwengine-qa01r01c-b1/build/tests/test_text_and_spec']
+    observed identities: executable=/home/vscode/qwengine-qa01r01c-b1/build/tests/test_text_and_spec@98787f32c36c
+vision_mrope: phase=PRE_LIVE selected=['embed_inject', 'mrope_parity'] nonqualifying=None
+    observed command: ['/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope']
+    observed identities: executable=/home/vscode/qwengine-qa01r01c-b1/build/tests/test_vision_mrope@d057f473c25d
+
+--- strict diagnostic plan excerpt (the recorded NON-QUALIFYING strict run) ---
+strict: True, identity_pins: /home/vscode/qwengine-qa01r01c-b1/tests/qa01_b1_identity_pins.json, plan_export: {'path': '/home/vscode/qa01r01c-b1-out/plan-export.json', 'sha256': 'a6136122a9fda218f80f4db415b6bd9deb9971dd35c6e910e3b45d827210ab3c'}

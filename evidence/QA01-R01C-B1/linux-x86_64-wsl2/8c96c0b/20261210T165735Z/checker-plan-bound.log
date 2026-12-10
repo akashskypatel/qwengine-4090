@@ -1,0 +1,1 @@
+PASS: CTest registry matches the required-test inventory (25 tests: 22 PRE_LIVE, 3 FINAL_LIVE; exact names, labels, invocation templates, phases, selected-case plans, observed file identities and the closed property allow-list verified)

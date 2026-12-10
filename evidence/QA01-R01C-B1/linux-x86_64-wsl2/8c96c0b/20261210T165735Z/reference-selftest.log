@@ -1,0 +1,32 @@
+=== qa01_reference_check_selftest full output ===
+captured_utc: 2026-12-10T16:58:07Z
+ok   case 'git: pinned commit passes'
+ok   case 'git: wrong expected commit fails (modified source identity)'
+ok   case 'git: clean tree passes --require-clean'
+ok   case 'git: untracked files do not fail --require-clean (evidence semantics)'
+ok   case 'git: modified tree fails --require-clean (R01-01 negative)'
+ok   case 'archive: pinned digest passes'
+ok   case 'archive: wrong digest fails'
+ok   case 'archive: missing archive fails'
+ok   case 'archive: verified archive + matching extraction passes (C-05)'
+ok   case 'archive: modified extraction is rejected (C-05)'
+ok   case 'archive: extra file in the extraction is rejected (untracked build-affecting mutation, C-05)'
+ok   case 'archive: deleted file in the extraction is rejected (C-05)'
+ok   case 'archive: --bind-extract without a verified archive is an explicit rc=2'
+ok   case 'archive: wrong archive digest fails before any extraction binding (C-05)'
+ok   case 'manifest: valid synthetic pair passes'
+ok   case 'manifest: reference manifest pin verified before any inner identity'
+ok   case 'manifest: wrong recorded checksum fails (R01-02 negative)'
+ok   case 'manifest: unexpected checkpoint repo_id fails (R01-02 negative)'
+ok   case 'manifest: unexpected checkpoint revision fails (R01-02 negative)'
+ok   case 'manifest: swapped runtime-manifest fails checksum (R01-02 negative)'
+ok   case 'manifest: jointly altered self-consistent pair fails the pin (C-05)'
+ok   case 'manifest: approved pair passes again after restore'
+ok   case 'manifest: wrong pin fails closed'
+ok   case 'manifest: missing pin file is an explicit failure (reference identity REQUIRED)'
+ok   case 'manifest: malformed pin file fails closed'
+ok   case 'manifest: missing runtime-manifest fails'
+
+26 cases, 0 failed
+PASS: qa01_reference_check_selftest (positive and negative cases all behaved)
+rc=0
