@@ -1,0 +1,8 @@
+=== qa01_oracle_host_test UBSan instrumentation ===
+captured_utc: 2026-12-10T04:21:38Z
+qa01_oracle_host_test: UBSan-INSTRUMENTED (ubsan symbols/runtime present)
+                 U __ubsan_handle_add_overflow_abort
+                 U __ubsan_handle_builtin_unreachable
+                 U __ubsan_handle_divrem_overflow_abort
+                 U __ubsan_handle_dynamic_type_cache_miss_abort
+                 U __ubsan_handle_load_invalid_value_abort

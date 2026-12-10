@@ -1,0 +1,66 @@
+== 1. required test infrastructure: /home/vscode/qwengine-t00/.tools/venv/bin/python ==
+Python 3.12.12
+== 2. env hygiene: unsetting every QWENGINE_* model/artifact env var (incl. empty) ==
+== 3. synthetic MRoPE oracle fixture supply (QA01-R01B / B-01) ==
+PASS: wrote 52588 bytes to /home/vscode/qwengine-qa01r01c-a/build/qa01-fixtures/qa01_mrope_oracle_v1.bin (sha256=426e1636d55a59955941713ce4b1ff6cde9f8db6dcf4686748fbf9f378436bc1)
+PASS: wrote provenance sidecar /home/vscode/qwengine-qa01r01c-a/build/qa01-fixtures/qa01_mrope_oracle_v1.bin.provenance.json
+   oracle fixture: 52588 bytes sha256=426e1636d55a59955941713ce4b1ff6cde9f8db6dcf4686748fbf9f378436bc1
+   exported QWENGINE_VISION_MROPE_ORACLE=/home/vscode/qwengine-qa01r01c-a/build/qa01-fixtures/qa01_mrope_oracle_v1.bin
+== 3b. synthetic legacy golden fixture supply (QA01-R01B-R02 / B2-02) ==
+PASS: wrote synthetic legacy golden fixture 887092 bytes to /home/vscode/qwengine-qa01r01c-a/build/qa01-fixtures/qa01_legacy_golden.bin (sha256=6fbec0805c235bc89ecdc108147101f3434413d6b3199e9d3fb0de6b164a2c4a)
+PASS: wrote provenance sidecar /home/vscode/qwengine-qa01r01c-a/build/qa01-fixtures/qa01_legacy_golden.bin.provenance.json
+   golden fixture: 887092 bytes sha256=6fbec0805c235bc89ecdc108147101f3434413d6b3199e9d3fb0de6b164a2c4a
+   exported QWENGINE_VISION_MOCK_GOLDEN=/home/vscode/qwengine-qa01r01c-a/build/qa01-fixtures/qa01_legacy_golden.bin (synthetic MOCK role — model-free)
+== 4. reference identity: no source/reference arguments given — SKIPPED (record it) ==
+== 5. required-test inventory vs CTest registry ==
+PASS: CTest registry matches the required-test inventory (23 tests: 20 PRE_LIVE, 3 FINAL_LIVE; exact names, labels, commands, phases and skip properties verified)
+== 6. PRE_LIVE allowlist run (ctest -L '^PRE_LIVE$' --output-on-failure) ==
+Test project /home/vscode/qwengine-qa01r01c-a/build
+      Start  1: nvfp4_moe
+ 1/20 Test  #1: nvfp4_moe ..........................   Passed    3.44 sec
+      Start  2: ple_and_kernels
+ 2/20 Test  #2: ple_and_kernels ....................   Passed    0.53 sec
+      Start  3: text_and_spec
+ 3/20 Test  #3: text_and_spec ......................   Passed    0.00 sec
+      Start  4: dflash2
+ 4/20 Test  #4: dflash2 ............................   Passed    0.89 sec
+      Start  5: loop
+ 5/20 Test  #5: loop ...............................   Passed    0.52 sec
+      Start  6: hybrid_moe
+ 6/20 Test  #6: hybrid_moe .........................   Passed    1.88 sec
+      Start  7: vision_mrope
+ 7/20 Test  #7: vision_mrope .......................   Passed    0.43 sec
+      Start  8: t00_repro
+ 8/20 Test  #8: t00_repro ..........................   Passed    0.00 sec
+      Start 12: loop.oracle_negative
+ 9/20 Test #12: loop.oracle_negative ...............   Passed    0.06 sec
+      Start 13: vision_mrope.embed_inject
+10/20 Test #13: vision_mrope.embed_inject ..........   Passed    0.41 sec
+      Start 14: vision_mrope.mrope_parity
+11/20 Test #14: vision_mrope.mrope_parity ..........   Passed    0.44 sec
+      Start 15: vision_mrope.vision_fixture_mock
+12/20 Test #15: vision_mrope.vision_fixture_mock ...   Passed    0.06 sec
+      Start 16: t00_manifest_selftest
+13/20 Test #16: t00_manifest_selftest ..............   Passed    0.63 sec
+      Start 17: qa01_guard_selftest
+14/20 Test #17: qa01_guard_selftest ................   Passed   10.28 sec
+      Start 18: qa01_oracle_host_selftest
+15/20 Test #18: qa01_oracle_host_selftest ..........   Passed    4.66 sec
+      Start 19: qa01_mrope_reference_selftest
+16/20 Test #19: qa01_mrope_reference_selftest ......   Passed    2.97 sec
+      Start 20: qa01_inventory_check
+17/20 Test #20: qa01_inventory_check ...............   Passed    0.11 sec
+      Start 21: qa01_inventory_selftest
+18/20 Test #21: qa01_inventory_selftest ............   Passed    0.71 sec
+      Start 22: qa01_reference_selftest
+19/20 Test #22: qa01_reference_selftest ............   Passed    0.40 sec
+      Start 23: qa01_artifact_selftest
+20/20 Test #23: qa01_artifact_selftest .............   Passed    0.22 sec
+
+100% tests passed out of 20
+
+Label Time Summary:
+PRE_LIVE    =  28.66 sec*proc (20 tests)
+
+Total Test time (real) =  28.66 sec
+== pre-live runner exit: 0 ==

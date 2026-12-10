@@ -1,0 +1,34 @@
+=== qa01_inventory_check_selftest full output (28 cases) ===
+captured_utc: 2026-12-10T04:24:15Z
+ok   case 'consistent pair'
+ok   case 'required test missing'
+ok   case 'unclassified registry test'
+ok   case 'missing expected label'
+ok   case 'wrong phase label'
+ok   case 'inventory entry without phase label'
+ok   case 'inventory entry with two phase labels'
+ok   case 'malformed inventory JSON'
+ok   case 'empty inventory'
+ok   case 'malformed registry JSON'
+ok   case 'empty registry'
+ok   case 'duplicate registry names'
+ok   case 'registry dual label'
+ok   case 'registry prefix label'
+ok   case 'inventory phase/label mismatch'
+ok   case 'wrong subcase command'
+ok   case 'missing subcase in command'
+ok   case 'subcase on default entry'
+ok   case 'command does not bind to executable'
+ok   case 'disabled test'
+ok   case 'output-regex skip'
+ok   case 'skip code declared but missing'
+ok   case 'skip code present but undeclared'
+ok   case 'baked-in environment or dependency'
+ok   case 'selected FINAL_LIVE subcase'
+ok   case 'selected subcase not declared'
+ok   case 'FINAL_LIVE entry without skip code'
+ok   case 'repo inventory parses'
+
+28 cases, 0 failed
+PASS: qa01_inventory_check_selftest (positive and negative cases all behaved)
+rc=0

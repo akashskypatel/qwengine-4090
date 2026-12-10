@@ -1,0 +1,23 @@
+=== qa01_oracle_host_selftest full output (UBSan, required-case-set floor) ===
+captured_utc: 2026-12-10T04:24:08Z
+  [ok] golden validator rejects 'g-rotary-dim'
+  [ok] golden validator rejects 'g-rotary-dim' (diagnostic)
+  [ok] golden validator rejects 'g-rope-delta-oob'
+  [ok] golden validator rejects 'g-rope-delta-oob' (diagnostic)
+  [ok] golden validator rejects 'g-nan-bf16'
+  [ok] golden validator rejects 'g-nan-bf16' (diagnostic)
+  [ok] golden validator rejects 'g-inf-f32'
+  [ok] golden validator rejects 'g-inf-f32' (diagnostic)
+  [ok] golden validator rejects 'g-pos-oob'
+  [ok] golden validator rejects 'g-pos-oob' (diagnostic)
+QA01-MOCK-ASSERT:vision_fixture_mock:validated-before-callback
+QA01-MOCK-BOUNDARY: vision_fixture_mock — injected host mock reached with the validated synthetic golden fixture (/tmp/tmp43gv5duh/golden_valid.bin, 96 img patches / 96 vid patches); the mock opens no file and no model artifact is touched
+QA01-MOCK-CALLS=1
+  [ok] mock: the validated fixture yields exactly one mock callback
+  [ok] mock: an invalid fixture yields zero mock callbacks
+  [info] INT32_MIN/MAX delta + effective-position classes exercised (UB probe: clean exit on a UBSan build proves widen-before-negate)
+PASS: qa01_oracle_host_test (64 checks)
+
+host test check count: 64 (required floor 64)
+PASS: qa01_oracle_host_selftest (valid controls carry the mandatory inventory, every malformed class rejected with its explicit diagnostic, mock boundary exactly-once on valid / zero callbacks on invalid)
+rc=0

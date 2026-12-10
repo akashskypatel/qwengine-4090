@@ -1,0 +1,9 @@
+=== qa01_mrope_reference_selftest full output ===
+captured_utc: 2026-12-10T04:24:16Z
+  [ok] golden serialization is deterministic (byte-identical across runs)
+  [ok] golden pos3d canonical and inside [0, 2^24)
+  [ok] golden mrope tables finite and bounded (|v| <= 1+1e-6)
+  [ok] golden dummy bf16 values are finite (no NaN/Inf patterns)
+  [ok] all golden negative modes are registered and produce non-valid fixtures
+PASS: all MRoPE reference selftest checks passed
+rc=0

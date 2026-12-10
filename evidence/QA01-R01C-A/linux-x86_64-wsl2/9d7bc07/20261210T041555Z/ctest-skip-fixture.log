@@ -1,0 +1,21 @@
+=== QA01-R01C-A C-02 synthetic CTest fixture ===
+captured_utc: 2026-12-10T04:23:52Z
+25% tests passed, 3 tests failed out of 4
+
+Total Test time (real) =   0.03 sec
+
+The following tests did not run:
+	  4 - tokdefer (Skipped)
+
+The following tests FAILED:
+	  1 - tokfail_1 (Failed)
+	  2 - tokfail_2 (Failed)
+	  3 - tokfail_path (Failed)
+Errors while running CTest
+Output from these tests are in: /tmp/tmp.xKz840oUfN/build/Testing/Temporary/LastTest.log
+Use "--rerun-failed --output-on-failure" to re-run the failed cases verbosely.
+--- junit result lines ---
+tokfail_1: Failed
+tokfail_2: Failed
+tokfail_path: Failed
+tokdefer: Skipped

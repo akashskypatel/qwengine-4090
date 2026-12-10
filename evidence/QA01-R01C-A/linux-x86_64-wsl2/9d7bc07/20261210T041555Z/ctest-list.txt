@@ -1,0 +1,26 @@
+Test project /home/vscode/qwengine-qa01r01c-a/build
+  Test  #1: nvfp4_moe
+  Test  #2: ple_and_kernels
+  Test  #3: text_and_spec
+  Test  #4: dflash2
+  Test  #5: loop
+  Test  #6: hybrid_moe
+  Test  #7: vision_mrope
+  Test  #8: t00_repro
+  Test  #9: text_and_spec.frontend
+  Test #10: loop.loop_weights_real
+  Test #11: vision_mrope.vision_weights
+  Test #12: loop.oracle_negative
+  Test #13: vision_mrope.embed_inject
+  Test #14: vision_mrope.mrope_parity
+  Test #15: vision_mrope.vision_fixture_mock
+  Test #16: t00_manifest_selftest
+  Test #17: qa01_guard_selftest
+  Test #18: qa01_oracle_host_selftest
+  Test #19: qa01_mrope_reference_selftest
+  Test #20: qa01_inventory_check
+  Test #21: qa01_inventory_selftest
+  Test #22: qa01_reference_selftest
+  Test #23: qa01_artifact_selftest
+
+Total Tests: 23

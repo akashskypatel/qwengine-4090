@@ -1,0 +1,149 @@
+{
+  "task_id": "QA01-R01C-A",
+  "phase": "PRE-LIVE",
+  "platform": "linux-x86_64-wsl2",
+  "run_id": "20261210T041555Z",
+  "review_disposition": "The R01C handoff (9c50597, reviewer acceptance of B-R02) splits strict qualification remediation into three independently reviewable children — C-A (exact phase dispatch, registry, host-only guards, fixture role separation), C-B (strict execution/provenance/freeze authorization) and C-C (repeated-run/tool-verdict integrity) — with no monolithic patch. This run implements QA01-R01C-A only: C-01, C-02, C-03, C-09a/b and C-10a (B2-C01 structural). C-B (C-04..C-08, C-10b) and C-C (C-09c) are later turns; QA01 remains IN REVIEW and no consolidated PASS is claimed.",
+  "source": {
+    "repo": "qwengine-4090",
+    "commit": "9d7bc073e6516ced07c87a9f92931b4564ec1730",
+    "branch": "traycer/qwengine-4090-dapper-sparrow",
+    "parent": "9c50597 (R01B-R02 acceptance + R01C split; HEAD of the review branch before this turn)",
+    "tree": "/home/vscode/qwengine-qa01r01c-a (pure git archive export; NOT a git tree by design)",
+    "source_archive": {
+      "file": "qa01r01c-a-source.tar.gz (git archive of 9d7bc07, created on the Windows host with git -c core.autocrlf=false)",
+      "sha256": "53afd5a2e24ed743a35ca7092987da8f769db90c65a61c54c47e5dea0d04c54b",
+      "bytes": 1722123,
+      "verified_fail_closed_on_this_host": true,
+      "verification": "build script step 0 recomputes the archive sha256 and refuses to proceed on any mismatch; the WSL-side sha256sum was confirmed equal to the Windows-side value before the build. Pure-LF blob bytes (core.autocrlf=false)."
+    },
+    "changed_files": [
+      "tests/qa01_guards.h (C-03 full argv validation; C-02 reserved skip exit 3; C-10a kClosed gate + env_present; token docs)",
+      "tests/test_vision_mrope.cu (C-10a: mock-presence check first; MOCK-role fixture channel; closure handling; dormant kExecute branch documented)",
+      "tests/test_loop.cu (C-10a: kClosed handling; dormant kExecute documented)",
+      "tests/test_text_and_spec.cpp (C-10a: kClosed handling; dormant kExecute documented)",
+      "tests/qa01_oracle_host_test.cpp (C-03: strict --fixture-dir argv; usage errors rc=1)",
+      "tests/CMakeLists.txt (C-02: SKIP_RETURN_CODE 3 replaces SKIP_REGULAR_EXPRESSION; C-09b: loop.oracle_negative PRE_LIVE entry; comment updates)",
+      "tests/qa01_test_inventory.json (C-01: v2 schema — selected_subcases/subcase/skip_return_code; oracle_negative; MOCK-role env vars; updated rules)",
+      "tests/qa01_inventory_check.py (C-01: exact name/label/command/property validation; duplicate detection; forbidden properties)",
+      "tests/qa01_inventory_check_selftest.py (C-01: 28 cases incl. the new negative matrix)",
+      "tests/qa01_guard_selftest.py (C-A case matrix: 83 cases — deferral rc=3, closure, mock-presence, role separation, argv negatives, registry audit, C-02 synthetic CTest fixture, oracle_negative dispatch, loop exact-rc)",
+      "tests/qa01_oracle_host_selftest.py (B2-C03: required-case-set floor, checks >= 64)",
+      "tests/qa01_pre_live.sh (C-09a: unconditional hygiene incl. empty values; C-10a: MOCK-role export; C-01: anchored ^PRE_LIVE$ filter)"
+    ]
+  },
+  "host": {
+    "os": "AlmaLinux 8.10 (Cerulean Leopard) on WSL2, x86_64, kernel 6.18.58.1-microsoft-standard-WSL2",
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor (nproc=6)",
+    "mem_available_at_build": "31651580 kB",
+    "compilers": "GCC 14.2.1 (gcc-toolset-14) + CUDA 13.4 V13.4.92 (nvcc, build cuda_13.4.r13.4/compiler.38855100_0)",
+    "build_tools": "CMake 4.4.4, Ninja 1.13.2, ctest 4.3.2 (system) — SKIP_RETURN_CODE verified accepted at configure (CMake 4.4.4) and honored at run time (ctest), and exposed by ctest --show-only=json-v1 for auditing",
+    "toolchain_deviation": "The WSL build reuses the T00-R01 private CUDA 13.4 wheel toolkit (~/qwengine-t00/.cuda-toolkit/nvidia/cu13) and cmake/ninja venv instead of reinstalling; both re-verified fail-closed before use (build script step 2). Carried forward from R01A/R01B/R01D/R01B-R02.",
+    "gpu": {
+      "used": "NVIDIA GeForce RTX 4090 (CUDA_VISIBLE_DEVICES=0), compute capability 8.9 (sm_89), driver 617.42, UUID GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce",
+      "free_vram_before": "2072 MiB",
+      "free_vram_after": "2072 MiB (unchanged across the run)",
+      "note": "The second GPU (RTX 3080, SM 8.6) cannot execute sm_89 code and was never used."
+    }
+  },
+  "build": {
+    "preset": "dev",
+    "cuda_architectures": "89 (sm_89)",
+    "targets": "all (affected targets test_vision_mrope/test_loop/test_text_and_spec/qa01_oracle_host_test built first for fast feedback, then the full 57/57 registry)",
+    "logs": ["configure.log", "compile-check.log", "build-all.log", "config-dev.txt", "metadata.log"],
+    "artifact_sha256": {
+      "build/tests/test_vision_mrope": "10e274c40db1b06692229a9f21c135ccbf837952ff7dd62ab2afacaf1121236f",
+      "build/tests/qa01_oracle_host_test": "866c18e6a1edf6c90e5ec944a159bd1ddcfab1edf9b49f6fa33aa4c7600e4ce2",
+      "build/tests/test_loop": "17676f2e253f16078b67fc052eb344a335b08c6522938d96aedbdf3ba26a98b5",
+      "build/tests/test_text_and_spec": "6794d117faacbf4111a5a775e3544db980a5ace3865be27e6e088edba6ea2b1c",
+      "build/tests/t00_repro": "3a1caacd76cb7ef06606b051521653f7c25d24b43b1b0e3d0d5773fb0662ca2a (unchanged — no source change)"
+    },
+    "ubsan": {
+      "available": true,
+      "instrumented": "qa01_oracle_host_test built with -fsanitize=undefined -fno-sanitize-recover=all (UBSan-INSTRUMENTED, ubsan-check.txt); wrapper runs it with UBSAN_OPTIONS=halt_on_error=1",
+      "coverage": "64 checks clean — the accepted B-R02 widen-before-negate classes run abort-on-error clean",
+      "compute_sanitizer": "UNSUPPORTED in the pinned toolkit (unchanged from R01D, recorded)"
+    }
+  },
+  "fixtures": {
+    "oracle_qwmo": {
+      "file": "qa01_mrope_oracle_v1.bin (runner step 3; provenance sidecar in this directory)",
+      "bytes": 52588,
+      "sha256": "426e1636d55a59955941713ce4b1ff6cde9f8db6dcf4686748fbf9f378436bc1",
+      "byte_identical_to_R01B": true,
+      "note": "no numerical change this turn — six-case parity unchanged"
+    },
+    "golden_legacy_synth_mock_role": {
+      "file": "qa01_legacy_golden.bin (runner step 3b; provenance sidecar in this directory)",
+      "bytes": 887092,
+      "sha256": "6fbec0805c235bc89ecdc108147101f3434413d6b3199e9d3fb0de6b164a2c4a",
+      "synthetic": true,
+      "dummy_tensors_only": true,
+      "exported_as": "QWENGINE_VISION_MOCK_GOLDEN (the MOCK role channel; C-10a role separation)",
+      "note": "same bytes as B-R02 — only the channel name changed; the REAL-role QWENGINE_VISION_GOLDEN is never set by the runner; FINAL_LIVE must re-pin the real golden's semantics against the real file (C-08/C-B)"
+    },
+    "negative_classes": {
+      "qwmo_modes": 26,
+      "golden_modes": 14,
+      "generation": "ONLY via the sanctioned generator (tests/qa01_mrope_reference.py --negative / --golden-negative)"
+    }
+  },
+  "tests": {
+    "qualification": {
+      "runner": "tests/qa01_pre_live.sh (sanctioned; unconditional env hygiene incl. empty values + MOCK-role fixture supply + inventory check + anchored PRE_LIVE allowlist only)",
+      "ctest_filter": "-L '^PRE_LIVE$' (exactly anchored — ctest -L is a regex SEARCH; never unrestricted CTest, QA04 freeze)",
+      "result": "20/20 passed, exit 0 (28.66 s)",
+      "inventory": "23 tests registered: 20 PRE_LIVE + 3 FINAL_LIVE — registry matches the v2 inventory with exact names, labels, commands, phases and skip properties (qa01_inventory_check PASS)",
+      "reference_identity_step": "SKIPPED/recorded (--mode all additionally requires the T00 reference manifest — C-B/QA04 scope); source identity pinned by the build script's fail-closed archive sha256",
+      "log": "qual.log"
+    },
+    "guard_selftest": {
+      "cases": 83,
+      "failed": 0,
+      "delta_vs_R01B_R02": "+29: deferral rc=3 x3, freeze closure x3, mock-presence matrix x7, role separation x5 (net), argv negatives x19 + positives x2, loop exact-rc contamination + oracle_negative host-only dispatch, registry audit + C-02 synthetic CTest fixture; B-03 26-class matrix and fixture/BLOCKED cases carried over",
+      "log": "guard-selftest.log"
+    },
+    "inventory_selftest": {
+      "cases": 28,
+      "failed": 0,
+      "log": "inventory-selftest.log"
+    },
+    "host_parser_golden_mock_unit_test": {
+      "checks": 64,
+      "failed": 0,
+      "required_case_set_floor": 64,
+      "ubsan": "clean under halt_on_error=1 (UBSan-instrumented binary)",
+      "log": "host-selftest.log"
+    },
+    "generator_selftest": {
+      "checks": 24,
+      "failed": 0,
+      "log": "reference-selftest.log"
+    },
+    "dispatch_matrix": {
+      "A_explicit_deferral": "rc=3 (reserved skip code + record; was 0 + regex)",
+      "B_loop_closure": "allow+fake adapter => rc=1 QA01-FINAL-CLOSED, no boundary, no loader",
+      "C_text_closure": "allow+fake tokenizer => rc=1 QA01-FINAL-CLOSED",
+      "D_vision_closure": "allow+fake model => rc=1 QA01-FINAL-CLOSED before fixture resolution",
+      "E_empty_mock_flag": "QWENGINE_QA01_MOCK_LOADER='' => rc=1 refused (B2-C01 P0: never falls through to real mode)",
+      "F_mock_flag_with_valid_mock_fixture": "rc=1 refused (a mock fixture never authorizes the real identity)",
+      "G_role_separation_mock_ignores_real": "mock subcase + real-role golden only => rc=2 BLOCKED (MOCK channel absent), zero callbacks",
+      "H_role_separation_contaminated": "mock subcase + both roles => rc=0 exactly-once, MOCK channel only",
+      "I_argv_negatives": "unknown/duplicate/trailing/non-exclusive-help => rc=1 with exact diagnostics, no execution markers",
+      "J_host_test_argv": "duplicate/missing --fixture-dir => rc=1",
+      "K_oracle_negative_dispatch": "loop --subcase oracle_negative + full contamination => rc=0, zero callbacks (C-09b)",
+      "L_registry_audit": "SKIP_RETURN_CODE=3 on exactly the three FINAL_LIVE entries; no SKIP_REGULAR_EXPRESSION/DISABLED anywhere",
+      "log": "c-a-dispatch.log"
+    },
+    "ctest_skip_fixture": {
+      "tokfail_1_token_in_error_exit_1": "Failed (never Skipped)",
+      "tokfail_2_token_in_error_exit_2": "Failed (never Skipped)",
+      "tokfail_path_token_in_path_exit_1": "Failed (never Skipped)",
+      "tokdefer_exit_3_skip_return_code_3": "Skipped",
+      "mechanism": "real CTest run + JUnit report (ctest --output-junit), synthetic mini project",
+      "log": "ctest-skip-fixture.log"
+    }
+  },
+  "qa04_freeze": "Respected: no real model/artifact/inference; FINAL_LIVE exercised negative-only (refused 1 / blocked 2 / deferred 3 / closed 1); the runner supplies synthetic model-free fixtures through the MOCK-role channel only; the historical unsafe R01D script is marked UNSAFE-DO-NOT-RERUN and was not rerun.",
+  "evidence_summary": "../summary.md"
+}

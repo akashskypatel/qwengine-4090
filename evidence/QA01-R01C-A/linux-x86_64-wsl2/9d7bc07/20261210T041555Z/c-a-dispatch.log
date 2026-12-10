@@ -1,0 +1,83 @@
+=== QA01-R01C-A dispatch capture (C-02/C-03/C-09/C-10a behaviors) ===
+captured_utc: 2026-12-10T04:23:51Z
+source: commit 9d7bc073e6516ced07c87a9f92931b4564ec1730 (archive sha256 53afd5a2...)
+binaries: sha256 in hashes-dev-tests.txt
+
+--- A. explicit FINAL_LIVE deferral => RESERVED skip exit 3 (C-02; was 0 + regex) ---
+=== test_vision_mrope ===
+QA01-DEFERRED-LIVE: vision_weights — no artifact path requested via the explicit env var (real artifacts load only in FINAL_LIVE after QA04, with an explicit --subcase selection, QWENGINE_ALLOW_FINAL_LIVE=1 and the explicit artifact env var)
+QA01-DEFERRED-LIVE: test_vision_mrope — no subcase executed in this invocation (recorded deferred: vision_weights); reserved skip exit code 3 — the registered FINAL_LIVE CTest entry carries SKIP_RETURN_CODE 3, so CTest reports Skipped, never Passed; exit 1/2 is never skipped even if this token appears in output (QA01-R01C-A / C-02)
+rc=3
+
+--- B. loop freeze closure: allow + fake adapter dir => refused before any artifact access (C-10a) ---
+QA01-FINAL-CLOSED: loop_weights_real — real FINAL_LIVE execution is CLOSED pending the QA04 freeze authorization contract (QA01-R01C-B / C-07); QWENGINE_ALLOW_FINAL_LIVE=1 plus QWENGINE_LOOP_ADAPTER_DIR is env-only authorization and is NOT authorization; no fixture, artifact or loader was accessed
+FAIL test_loop: failed subcase(s): loop_weights_real
+rc=1
+
+--- C. text freeze closure: allow + fake tokenizer dir => refused (C-10a) ---
+[test_text_and_spec]
+QA01-FINAL-CLOSED: frontend — real FINAL_LIVE execution is CLOSED pending the QA04 freeze authorization contract (QA01-R01C-B / C-07); QWENGINE_ALLOW_FINAL_LIVE=1 plus QWENGINE_TOKENIZER_DIR is env-only authorization and is NOT authorization; no fixture, artifact or loader was accessed
+FAIL test_text_and_spec: failed subcase(s): frontend
+rc=1
+
+--- D. vision freeze closure: allow + fake model dir => refused before fixture resolution (C-10a) ---
+=== test_vision_mrope ===
+QA01-FINAL-CLOSED: vision_weights — real FINAL_LIVE execution is CLOSED pending the QA04 freeze authorization contract (QA01-R01C-B / C-07); QWENGINE_ALLOW_FINAL_LIVE=1 plus QWENGINE_MODEL_DIR is env-only authorization and is NOT authorization; no fixture, artifact or loader was accessed
+FAIL test_vision_mrope: failed subcase(s): vision_weights
+rc=1
+
+--- E. B2-C01 P0: EMPTY mock flag under real selection => refused (never falls through to real mode) ---
+FAIL(guard): vision_weights — QWENGINE_QA01_MOCK_LOADER is set ((empty)): mock substitution is refused under the FINAL_LIVE identity for ANY value including empty/whitespace/malformed (a real qualification may never PASS on a mock callback alone, and a malformed mock option must never fall back to real mode; mock qualification belongs to the PRE_LIVE vision_fixture_mock subcase). Zero mock callbacks, no fixture resolved, no loader invoked.
+=== test_vision_mrope ===
+FAIL test_vision_mrope: failed subcase(s): vision_weights
+rc=1
+
+--- F. mock flag '1' + VALID mock-role golden => still refused (a mock fixture never authorizes the real identity) ---
+FAIL(guard): vision_weights — QWENGINE_QA01_MOCK_LOADER is set (1): mock substitution is refused under the FINAL_LIVE identity for ANY value including empty/whitespace/malformed (a real qualification may never PASS on a mock callback alone, and a malformed mock option must never fall back to real mode; mock qualification belongs to the PRE_LIVE vision_fixture_mock subcase). Zero mock callbacks, no fixture resolved, no loader invoked.
+=== test_vision_mrope ===
+FAIL test_vision_mrope: failed subcase(s): vision_weights
+rc=1
+
+--- G. role separation: mock subcase with ONLY the real-role golden => BLOCKED (mock channel absent) ---
+=== test_vision_mrope ===
+BLOCKED(fixture): vision_fixture_mock — QWENGINE_VISION_MOCK_GOLDEN not provided; the mandatory fixture is unavailable on this host (explicit, recorded; no hardcoded fallback path; a missing mandatory fixture can never produce PASS)
+BLOCKED test_vision_mrope: blocked subcase(s): vision_fixture_mock — a mandatory fixture or infrastructure was unavailable; no assertions executed for it (a missing mandatory fixture can never produce PASS)
+rc=2
+
+--- H. role separation: mock subcase + MOCK-role golden + real-role golden (contaminated) => exactly-once, MOCK channel only ---
+=== test_vision_mrope ===
+QA01-MOCK-ASSERT:vision_fixture_mock:validated-before-callback
+QA01-MOCK-BOUNDARY: vision_fixture_mock — injected host mock reached with the validated synthetic golden fixture (/home/vscode/qwengine-qa01r01c-a/build/qa01-fixtures/qa01_legacy_golden.bin, 96 img patches / 96 vid patches); the mock opens no file and no model artifact is touched
+QA01-MOCK-CALLS=1
+QA01-MOCK-ASSERT:vision_fixture_mock:callback-exactly-once
+PASS test_vision_mrope (executed: vision_fixture_mock; recorded deferred: none)
+rc=0
+
+--- I. argv negatives (C-03): unknown / duplicate / trailing / non-exclusive help => rc=1 before any callback ---
+FAIL: unrecognized argument '--bogus' (see --help)
+rc=1
+FAIL: duplicate --subcase — only one subcase may be selected (see --help)
+rc=1
+FAIL: trailing argument 'embed_inject' after --subcase NAME — exactly one invocation form is valid (see --help)
+rc=1
+FAIL: --help is exclusive — it must be the only argument (got 2 arguments; see --help)
+rc=1
+
+--- J. host-test argv negatives (C-03): duplicate + missing --fixture-dir => rc=1 ---
+FAIL: duplicate --fixture-dir — exactly one is allowed; usage: /home/vscode/qwengine-qa01r01c-a/build/tests/qa01_oracle_host_test --fixture-dir DIR
+rc=1
+FAIL: --fixture-dir is required; usage: /home/vscode/qwengine-qa01r01c-a/build/tests/qa01_oracle_host_test --fixture-dir DIR
+rc=1
+
+--- K. loop oracle_negative host-only dispatch under contamination => exact rc=0 (C-09b) ---
+PASS test_oracle_negative_controls
+PASS test_loop (executed: oracle_negative; recorded deferred: none)
+rc=0
+
+--- L. live-registry property audit (C-02): SKIP_RETURN_CODE on the FINAL_LIVE entries, no output-regex skips ---
+text_and_spec.frontend: labels=['FINAL_LIVE'] SKIP_RETURN_CODE=3 SKIP_REGULAR_EXPRESSION=None
+loop.loop_weights_real: labels=['FINAL_LIVE'] SKIP_RETURN_CODE=3 SKIP_REGULAR_EXPRESSION=None
+vision_mrope.vision_weights: labels=['FINAL_LIVE'] SKIP_RETURN_CODE=3 SKIP_REGULAR_EXPRESSION=None
+entries with SKIP_REGULAR_EXPRESSION: none
+entries with DISABLED: none
+

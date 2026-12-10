@@ -1,0 +1,4 @@
+=== live inventory check: v2 inventory vs live CTest registry ===
+captured_utc: 2026-12-10T04:24:21Z
+PASS: CTest registry matches the required-test inventory (23 tests: 20 PRE_LIVE, 3 FINAL_LIVE; exact names, labels, commands, phases and skip properties verified)
+rc=0
