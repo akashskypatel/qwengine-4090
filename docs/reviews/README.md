@@ -14,7 +14,9 @@ This directory is the durable review authority for the RTX 4090 roadmap. Every s
 | [QA01-R01D review](QA01-R01D-review.md) | Production reduction/alias repair accepted; 200 fixed trials, zero failures; strict runner follow-ups in C |
 | [R01D follow-up criteria](QA01-R01D-next-handoff.md) | C-09a..c remain normative; production repair accepted |
 | [QA01-R01B-R02 review](QA01-R01B-R02-review.md) | Checked fixture arithmetic, bounded parser, distinct mock identity accepted; residual C obligations |
-| [Current implementation handoff](QA01-R01C-handoff.md) | R01C-A next, then C-B and C-C, consolidated QA01 only after all pass |
+| [Original R01C child criteria](QA01-R01C-handoff.md) | C-01..10 remain normative; C-B/C-C unchanged |
+| [QA01-R01C-A review](QA01-R01C-A-review.md) | Core freeze closure, parser, skip mechanism accepted; exact registry/ledger/default host dispatch incomplete |
+| [Current implementation handoff](QA01-R01C-A-R02-handoff.md) | C-A-R02 next (CA2-01..04), then C-B, C-C and consolidated QA01 |
 
 [Carry-forward findings register](carry-forward.md) | [Roadmap backlog](../roadmap/backlog.md) | [Execution policy](../roadmap/execution.md).
 
