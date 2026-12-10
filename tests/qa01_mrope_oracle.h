@@ -36,13 +36,31 @@
 //   1 <= n_cases <= 64
 //   qsa_grid / indexer_split: 62 <= seq_len <= 4096 (sequences below the
 //     documented minimum 62 cannot exercise the mandatory block-boundary
-//     assertions and are rejected, never silently accepted), grid product ==
-//     seq_len, positions in [0, 2^24); indexer_split additionally requires
-//     1 <= split < seq_len
+//     assertions and are rejected, never silently accepted); EVERY grid
+//     extent is individually bounded by [1, seq_len] BEFORE any product is
+//     formed (B-R02-01: three arbitrary uint32 factors multiplied first can
+//     overflow uint64 — with each factor <= 4096 the product cannot), the
+//     grid product == seq_len, positions in [0, 2^24) AND the canonical grid
+//     coordinate for the token index (w fastest, then h, then t);
+//     indexer_split additionally requires 1 <= split < seq_len
+//   canonical irrelevant fields (B-R02-01): split is indexer_split-only
+//     (qsa_grid carries the canonical 0); logical_pos and rope_delta are
+//     decode_delta-only and must be the canonical 0 on grid kinds
 //   decode_delta: seq_len == 1, grid == 1x1x1, split == 0, logical_pos in
-//     [1, 2^24), |rope_delta| < 2^24
+//     [1, 2^24), |rope_delta| < 2^24 — checked by WIDENING to int64 before
+//     any negation (B-R02-01: int32 negation of INT32_MIN is UB), and the
+//     effective rotation position logical_pos + rope_delta must stay inside
+//     the documented position domain [0, 2^24)
 //   all reference values finite with |v| <= 1 + 1e-5
 //   case_id >= 1 and unique across the fixture
+//   MANDATORY CASE INVENTORY (B-R02-01 / B2-01): the fixture must carry
+//     EXACTLY the six mandatory signatures — qsa_grid id=1 (64, 2x4x8),
+//     indexer_split id=2 (64, 4x4x4, split=62, the "62+2" straddle),
+//     indexer_split id=3 (64, 2x4x8, split=63, the "63+1" alternate),
+//     decode_delta ids 4/5/6 (logical_pos=64, deltas 0/-34/+5). A fixture
+//     that omits, duplicates or alters any of them cannot PASS the parity
+//     subcase honestly; extending the inventory is a deliberate two-sided
+//     change (generator + this parser), never a silent fixture edit.
 #pragma once
 
 #include <cmath>
@@ -163,6 +181,76 @@ inline float documented_inv_freq(std::uint32_t i) {
 }
 
 }  // namespace mrope_oracle_detail
+
+// B-R02-01 (B2-01): one mandatory case signature of the v1 inventory.
+struct MandatoryOracleCase {
+    std::uint32_t kind;
+    std::uint32_t case_id;
+    std::uint32_t seq_len;
+    std::uint32_t split;
+    std::uint32_t logical_pos;
+    std::int32_t rope_delta;
+    std::uint32_t grid[3];
+};
+
+// B-R02-01 (B2-01): enforce the EXACT mandatory six-case inventory. The
+// pre-R02 parser only required "at least one of each kind" at the call site,
+// so an aligned-only split and a single zero-delta case passed. The straddle
+// geometry (62+2 and 63+1), all three decode deltas (0/-34/+5) and the
+// canonical grid geometry are the qualification contract: missing, duplicate
+// or altered mandatory cases are rejected here, for EVERY consumer of the
+// parser (parity subcase, mock subcase, host tests).
+inline void verify_mandatory_inventory(const MropeOracleFixture& fx) {
+    static constexpr MandatoryOracleCase kMandatory[] = {
+        // qsa_grid id=1: plain 3D MRoPE rotation, grid 2x4x8, canonical fields
+        {kOracleQsaGrid, 1, 64, 0, 0, 0, {2, 4, 8}},
+        // indexer_split id=2: "62+2" — 62 % 4 == 2, block 15 starts at token
+        // 60 inside chunk 0 and straddles into chunk 1 (mandatory unaligned)
+        {kOracleIndexerSplit, 2, 64, 62, 0, 0, {4, 4, 4}},
+        // indexer_split id=3: "63+1" — the alternate unaligned split
+        {kOracleIndexerSplit, 3, 64, 63, 0, 0, {2, 4, 8}},
+        // decode_delta ids 4/5/6: zero, negative (-34) and positive (+5)
+        {kOracleDecodeDelta, 4, 1, 0, 64, 0, {1, 1, 1}},
+        {kOracleDecodeDelta, 5, 1, 0, 64, -34, {1, 1, 1}},
+        {kOracleDecodeDelta, 6, 1, 0, 64, 5, {1, 1, 1}},
+    };
+    constexpr std::size_t kMandatoryCount = sizeof(kMandatory) / sizeof(kMandatory[0]);
+    if (fx.cases.size() != kMandatoryCount) {
+        throw std::runtime_error("mandatory case inventory: the fixture carries " +
+                                 std::to_string(fx.cases.size()) + " cases; the v1 contract "
+                                 "requires exactly the six mandatory signatures (qsa_grid id=1, "
+                                 "indexer_split id=2 split=62, indexer_split id=3 split=63, "
+                                 "decode_delta ids 4/5/6 with deltas 0/-34/+5) — missing, "
+                                 "duplicate or altered cases cannot PASS the parity subcase "
+                                 "honestly");
+    }
+    for (const MandatoryOracleCase& m : kMandatory) {
+        bool found = false;
+        for (const MropeOracleCase& c : fx.cases) {
+            if (c.kind == m.kind && c.case_id == m.case_id && c.seq_len == m.seq_len &&
+                c.split == m.split && c.logical_pos == m.logical_pos &&
+                c.rope_delta == m.rope_delta && c.grid[0] == m.grid[0] &&
+                c.grid[1] == m.grid[1] && c.grid[2] == m.grid[2]) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            throw std::runtime_error(std::string("mandatory case inventory: ") +
+                                     oracle_kind_name(m.kind) + " id=" +
+                                     std::to_string(m.case_id) + " (seq_len=" +
+                                     std::to_string(m.seq_len) + ", split=" +
+                                     std::to_string(m.split) + ", logical_pos=" +
+                                     std::to_string(m.logical_pos) + ", rope_delta=" +
+                                     std::to_string(m.rope_delta) + ", grid=" +
+                                     std::to_string(m.grid[0]) + "x" + std::to_string(m.grid[1]) +
+                                     "x" + std::to_string(m.grid[2]) +
+                                     ") is missing or altered (the exact mandatory signature is "
+                                     "required; the 62/63 straddle splits and the 0/-34/+5 "
+                                     "decode deltas must not disappear)");
+        }
+    }
+}
 
 // Parses and validates the fixture at `path`. Throws std::runtime_error with
 // an explicit diagnostic for EVERY rejected input class (see the header
@@ -292,17 +380,59 @@ inline MropeOracleFixture parse_mrope_oracle(const std::string& path) {
                                          std::to_string(F::kMaxSeqLen) +
                                          " (bounded memory; overflow values are rejected)");
             }
-            const std::uint64_t grid_product =
-                std::uint64_t(c.grid[0]) * c.grid[1] * c.grid[2];
+            // B-R02-01 (B2-01): bound EVERY grid factor BEFORE any product is
+            // formed. The pre-R02 parser multiplied three arbitrary uint32
+            // dimensions into uint64 first — three 2^32-scale factors can
+            // overflow uint64 before any bound is applied. With each extent
+            // individually bounded by [1, seq_len] (seq_len <= kMaxSeqLen =
+            // 4096, checked above), the product is <= 4096^3 < 2^37 and
+            // overflow is impossible; a zero extent (empty axis) or an extent
+            // above seq_len (cannot divide into seq_len) is rejected here,
+            // never via a wrapped product.
+            for (int a = 0; a < 3; ++a) {
+                if (c.grid[a] < 1 || c.grid[a] > c.seq_len) {
+                    throw std::runtime_error(where + "grid dimension " + std::to_string(a) +
+                                             " = " + std::to_string(c.grid[a]) +
+                                             " outside [1, seq_len] (per-factor bound before "
+                                             "the product; zero/oversized extents and "
+                                             "multiplication-overflow attempts are rejected)");
+                }
+            }
+            const std::uint64_t grid_product = std::uint64_t(c.grid[0]) *
+                                               std::uint64_t(c.grid[1]) *
+                                               std::uint64_t(c.grid[2]);
             if (grid_product != std::uint64_t(c.seq_len)) {
                 throw std::runtime_error(where + "grid product " +
                                          std::to_string(grid_product) + " != seq_len " +
                                          std::to_string(c.seq_len));
             }
+            // B-R02-01 (B2-01): canonical irrelevant fields. split is
+            // indexer_split-only (qsa_grid must carry the canonical 0 — the
+            // pre-R02 parser ignored it, so an aligned split=4 passed);
+            // logical_pos/rope_delta are decode_delta-only and must be the
+            // canonical 0 on grid kinds (they were ignored before).
+            if (c.kind == kOracleQsaGrid && c.split != 0) {
+                throw std::runtime_error(where + "qsa_grid split must be the canonical 0, got " +
+                                         std::to_string(c.split) +
+                                         " (split is indexer_split-only; non-canonical fields "
+                                         "are inconsistent fixtures)");
+            }
             if (c.kind == kOracleIndexerSplit &&
                 (c.split < 1 || c.split >= c.seq_len)) {
                 throw std::runtime_error(where + "split " + std::to_string(c.split) +
                                          " outside [1, seq_len) for indexer_split");
+            }
+            if (c.logical_pos != 0) {
+                throw std::runtime_error(where + "grid-kind logical_pos must be the canonical 0, "
+                                         "got " + std::to_string(c.logical_pos) +
+                                         " (logical_pos is decode_delta-only; non-canonical "
+                                         "fields are inconsistent fixtures)");
+            }
+            if (c.rope_delta != 0) {
+                throw std::runtime_error(where + "grid-kind rope_delta must be the canonical 0, "
+                                         "got " + std::to_string(c.rope_delta) +
+                                         " (rope_delta is decode_delta-only; non-canonical "
+                                         "fields are inconsistent fixtures)");
             }
             c.expected_rows = c.seq_len;
             // Payload: pos3d i32[3*seq_len] + cos f32[seq_len*32] + sin f32[...].
@@ -316,6 +446,25 @@ inline MropeOracleFixture parse_mrope_oracle(const std::string& path) {
                     throw std::runtime_error(where + "position value " +
                                              std::to_string(c.pos3d[i]) +
                                              " outside [0, 2^24)");
+                }
+            }
+            // B-R02-01 (B2-01): "actually valid 3D coordinates" — every token
+            // must carry the canonical grid coordinate for its index (w
+            // fastest, then h, then t; the documented Qwen2-VL 3D order the
+            // generator emits and the kernels consume; pos3d is axis-major,
+            // [3][seq_len]). In-range but permuted or non-canonical coordinates
+            // are inconsistent with the grid contract and are rejected.
+            for (std::size_t i = 0; i < c.seq_len; ++i) {
+                const std::uint64_t w = i % c.grid[2];
+                const std::uint64_t h = (i / c.grid[2]) % c.grid[1];
+                const std::uint64_t t = i / (std::uint64_t(c.grid[2]) * c.grid[1]);
+                if (std::uint64_t(c.pos3d[i]) != t ||
+                    std::uint64_t(c.pos3d[c.seq_len + i]) != h ||
+                    std::uint64_t(c.pos3d[2 * c.seq_len + i]) != w) {
+                    throw std::runtime_error(where + "pos3d at token " + std::to_string(i) +
+                                             " is not the canonical grid coordinate (expected " +
+                                             std::to_string(t) + "," + std::to_string(h) + "," +
+                                             std::to_string(w) + ")");
                 }
             }
             c.cos_exp.resize(std::size_t(c.seq_len) * F::kNPairs);
@@ -353,11 +502,30 @@ inline MropeOracleFixture parse_mrope_oracle(const std::string& path) {
                                          std::to_string(c.logical_pos) +
                                          " outside [1, 2^24)");
             }
-            if (c.rope_delta < 0 ? std::int64_t(-c.rope_delta) >= F::kMaxPosition
-                                 : std::int64_t(c.rope_delta) >= F::kMaxPosition) {
+            // B-R02-01 (B2-01): WIDEN BEFORE NEGATING. The pre-R02 parser
+            // computed std::int64_t(-c.rope_delta): the sign inversion happens
+            // in signed int32 BEFORE the conversion, which is UB for
+            // INT32_MIN. Every bound check below runs in int64 (delta64 is in
+            // [INT32_MIN, INT32_MAX], so -delta64 cannot overflow int64); no
+            // value is ever narrowed back to int32.
+            const std::int64_t delta64   = std::int64_t(c.rope_delta);
+            const std::int64_t abs_delta = delta64 < 0 ? -delta64 : delta64;
+            if (abs_delta >= F::kMaxPosition) {
                 throw std::runtime_error(where + "rope_delta " +
                                          std::to_string(c.rope_delta) +
                                          " outside (-2^24, 2^24)");
+            }
+            // The effective rotation position is logical_pos + rope_delta
+            // (int64; both operands are bounded by 2^24, so the sum cannot
+            // overflow). It must stay inside the documented position domain
+            // [0, 2^24) — the same domain every other fixture position is
+            // validated against; an effective position outside it (e.g. a
+            // negative one from a large negative delta) is rejected.
+            const std::int64_t rope_pos = std::int64_t(c.logical_pos) + delta64;
+            if (rope_pos < 0 || rope_pos >= F::kMaxPosition) {
+                throw std::runtime_error(where + "effective rotation position (logical_pos + "
+                                         "rope_delta) = " + std::to_string(rope_pos) +
+                                         " outside [0, 2^24)");
             }
             c.expected_rows = 1;
             const std::size_t ref_bytes = std::size_t(F::kNPairs) * 4;
@@ -382,6 +550,12 @@ inline MropeOracleFixture parse_mrope_oracle(const std::string& path) {
             }
         }
     }
+
+    // B-R02-01 (B2-01): the exact mandatory six-case inventory is enforced by
+    // the parser itself, so EVERY consumer (parity subcase, mock subcase,
+    // host tests) gets the strict contract — not just a call site that asks
+    // for "at least one of each kind".
+    verify_mandatory_inventory(fx);
 
     if (r.remaining() != 0) {
         throw std::runtime_error("trailing bytes after the last case: " +

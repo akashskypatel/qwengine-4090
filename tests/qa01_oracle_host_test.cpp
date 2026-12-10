@@ -1,0 +1,294 @@
+// QA01-R01B-R02 (review findings B-R02-01/02/03; requirements B2-01/B2-02/
+// B2-03): host-only UNIT coverage for the three fixture-boundary components:
+//
+//   1. the bounded QWMO parser (tests/qa01_mrope_oracle.h) — the valid
+//      six-case control plus EVERY malformed class (bad magic, truncation,
+//      trailing bytes, INT32_MIN/MAX deltas, effective positions outside the
+//      documented domain, zero/oversized grid extents, multiplication-
+//      overflow attempts, inconsistent canonical fields, mandatory-inventory
+//      violations, duplicate ids, non-finite payloads);
+//   2. the typed legacy-golden validator (tests/qa01_golden_fixture.h) — the
+//      valid synthetic control plus every malformed class (partial header,
+//      zero/huge counts, product-overflow attempts, patch/merge mismatches,
+//      odd grids, rotary/rope fields, NaN/Inf tensors, trailing/truncated
+//      bytes);
+//   3. the injected host-mock boundary — exactly one callback on the valid
+//      fixture and ZERO callbacks when validation fails (the fail-closed
+//      subcase flow: the mock is only ever handed a validated fixture).
+//
+// MODEL-FREE and CUDA-FREE by construction (the t00_repro pattern: no CUDA
+// includes, no library links). This binary never fabricates its own fixtures:
+// every fixture comes from the sanctioned independent generator
+// (tests/qa01_mrope_reference.py) via the Python wrapper
+// (tests/qa01_oracle_host_selftest.py), which passes the directory in via
+// --fixture-dir. A missing fixture file is an explicit failure — never a
+// silent pass.
+//
+// UBSan note (B2-01 "no signed UB under host UBSan if available"): the CMake
+// target compiles this binary with -fsanitize=undefined when the compiler
+// supports it, and the wrapper runs it with UBSAN_OPTIONS=halt_on_error=1.
+// The INT32_MIN/MAX delta fixtures below are the UB-triggering inputs: on a
+// UBSan build, a clean run (exit 0) proves the widen-before-negate fix — the
+// pre-R02 parser's int32 negation of INT32_MIN would abort the run.
+
+#include "qa01_golden_fixture.h"  // pulls in qa01_mrope_oracle.h
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace {
+
+int g_checks = 0;
+int g_failures = 0;
+
+void check(bool ok, const std::string& name, const std::string& detail = "") {
+    ++g_checks;
+    if (ok) {
+        std::printf("  [ok] %s\n", name.c_str());
+    } else {
+        ++g_failures;
+        std::printf("  [FAIL] %s — %s\n", name.c_str(), detail.c_str());
+    }
+}
+
+// One malformed-fixture class: the generator's negative-mode name and the
+// diagnostic substring the bounded parser/validator must produce for it.
+// These lists MUST stay in sync with NEGATIVE_MODES / NEGATIVE_MODES_GOLDEN
+// in tests/qa01_mrope_reference.py (the generator selftest pins the exact
+// sets; a divergence here fails loudly as a missing fixture file).
+struct NegClass {
+    const char* mode;
+    const char* diag;
+};
+
+const NegClass kOracleNegClasses[] = {
+    {"bad-magic",             "bad magic"},
+    {"truncated",             "truncated fixture"},
+    {"trailing-bytes",        "trailing bytes"},
+    {"zero-seq",              "below the documented minimum"},
+    {"short-seq",             "below the documented minimum"},
+    {"rotary-dim",            "rotary_dim"},
+    {"grid-mismatch",         "grid product"},
+    {"overflow-seq",          "exceeds the documented v1 bound"},
+    {"overflow-pos",          "outside [0, 2^24)"},
+    {"nonfinite-ref",         "non-finite"},
+    {"inv-freq-tamper",       "deviates from the documented formula"},
+    // QA01-R01B-R02 (B2-01) classes:
+    {"delta-int32-min",       "outside (-2^24, 2^24)"},   // the UB class (widen-before-negate)
+    {"delta-int32-max",       "outside (-2^24, 2^24)"},
+    {"eff-pos-negative",      "effective rotation position"},
+    {"eff-pos-oversize",      "effective rotation position"},
+    {"grid-zero",             "grid dimension"},
+    {"grid-huge",             "grid dimension"},
+    {"grid-overflow-product", "grid dimension"},          // per-factor bound fires before any product
+    {"qsa-split-nonzero",     "canonical"},
+    {"grid-logical-pos",      "canonical"},
+    {"grid-rope-delta",       "canonical"},
+    {"aligned-split",         "mandatory case inventory"},
+    {"delta-tamper",          "mandatory case inventory"},
+    {"missing-mandatory-id",  "mandatory case inventory"},
+    {"dup-case-id",           "duplicate case_id"},
+    {"nonfinite-inf",         "non-finite"},
+};
+
+const NegClass kGoldenNegClasses[] = {
+    {"g-partial-header",    "truncated golden header"},
+    {"g-truncated-payload", "truncated golden payload"},
+    {"g-trailing-bytes",    "trailing bytes after the golden payload"},
+    {"g-zero-counts",       "bounded positive value"},
+    {"g-huge-counts",       "bounded positive value"},
+    {"g-product-overflow",  "bounded positive value"},
+    {"g-patch-mismatch",    "grid product"},
+    {"g-merge-mismatch",    "merge mismatch"},
+    {"g-odd-grid",          "odd grid"},
+    {"g-rotary-dim",        "rotary_dim"},
+    {"g-rope-delta-oob",    "rope_delta"},
+    {"g-nan-bf16",          "non-finite bf16"},
+    {"g-inf-f32",           "non-finite or out-of-range mrope_cos"},
+    {"g-pos-oob",           "outside [0, 2^24)"},
+};
+
+std::string fixture_path(const std::string& dir, const std::string& name) {
+    return dir + "/" + name;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::string fixture_dir;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--fixture-dir") == 0 && i + 1 < argc) {
+            fixture_dir = argv[++i];
+        } else {
+            std::fprintf(stderr, "FAIL: usage: %s --fixture-dir DIR\n", argv[0]);
+            return 2;
+        }
+    }
+    if (fixture_dir.empty()) {
+        std::fprintf(stderr, "FAIL: --fixture-dir is required\n");
+        return 2;
+    }
+
+    std::printf("== qa01_oracle_host_test (host-only, model-free, CUDA-free) ==\n");
+
+    // ---- 0. sync guard: every negative fixture in the directory must be
+    //         covered by this binary's class lists — an unhandled file means
+    //         the generator gained a negative mode this binary does not test
+    //         (fail loud; never a silent coverage gap). ----
+    {
+        std::vector<std::string> known_oracle, known_golden;
+        for (const NegClass& nc : kOracleNegClasses)
+            known_oracle.push_back(std::string("oracle_neg_") + nc.mode + ".bin");
+        for (const NegClass& nc : kGoldenNegClasses)
+            known_golden.push_back(std::string("golden_neg_") + nc.mode + ".bin");
+        std::error_code ec;
+        for (const auto& entry : std::filesystem::directory_iterator(fixture_dir, ec)) {
+            if (!entry.is_regular_file()) continue;
+            const std::string name = entry.path().filename().string();
+            const bool is_oracle = name.rfind("oracle_neg_", 0) == 0;
+            const bool is_golden = name.rfind("golden_neg_", 0) == 0;
+            if (!is_oracle && !is_golden) continue;
+            const std::vector<std::string>& known = is_oracle ? known_oracle : known_golden;
+            bool found = false;
+            for (const std::string& k : known) {
+                if (k == name) { found = true; break; }
+            }
+            if (!found) {
+                check(false, "fixture-dir sync",
+                      "unhandled negative fixture '" + name +
+                          "' — sync the class lists with the generator's negative modes");
+            }
+        }
+    }
+
+    // ---- 1. valid QWMO control: parses, carries the exact mandatory inventory ----
+    {
+        const std::string path = fixture_path(fixture_dir, "oracle_valid.bin");
+        try {
+            const qa01::MropeOracleFixture fx = qa01::parse_mrope_oracle(path);
+            check(fx.cases.size() == 6, "valid oracle: exactly the six mandatory cases",
+                  "case count " + std::to_string(fx.cases.size()));
+            bool has_qsa = false, has_split = false, has_decode = false;
+            bool has_62 = false, has_63 = false;
+            bool has_d0 = false, has_dneg = false, has_dpos = false;
+            for (const auto& c : fx.cases) {
+                if (c.kind == qa01::kOracleQsaGrid)          has_qsa = true;
+                else if (c.kind == qa01::kOracleIndexerSplit) has_split = true;
+                else                                          has_decode = true;
+                if (c.kind == qa01::kOracleIndexerSplit && c.split == 62) has_62 = true;
+                if (c.kind == qa01::kOracleIndexerSplit && c.split == 63) has_63 = true;
+                if (c.kind == qa01::kOracleDecodeDelta) {
+                    if (c.rope_delta == 0)   has_d0 = true;
+                    if (c.rope_delta == -34) has_dneg = true;
+                    if (c.rope_delta == 5)   has_dpos = true;
+                }
+            }
+            check(has_qsa && has_split && has_decode,
+                  "valid oracle: all three MRoPE kinds present");
+            check(has_62 && has_63,
+                  "valid oracle: the 62+2 and 63+1 straddle splits are present");
+            check(has_d0 && has_dneg && has_dpos,
+                  "valid oracle: the 0/-34/+5 decode deltas are present");
+        } catch (const std::exception& e) {
+            check(false, "valid oracle: parses", e.what());
+        }
+    }
+
+    // ---- 2. every malformed QWMO class: explicit rejection with its diagnostic ----
+    for (const NegClass& nc : kOracleNegClasses) {
+        const std::string path =
+            fixture_path(fixture_dir, std::string("oracle_neg_") + nc.mode + ".bin");
+        std::string name = std::string("oracle rejects '") + nc.mode + "'";
+        try {
+            (void)qa01::parse_mrope_oracle(path);
+            check(false, name, "fixture was ACCEPTED (must be rejected)");
+        } catch (const std::exception& e) {
+            const std::string msg = e.what();
+            check(msg.find(nc.diag) != std::string::npos, name,
+                  "diagnostic lacks '" + std::string(nc.diag) + "': " + msg);
+        }
+    }
+
+    // ---- 3. valid synthetic legacy golden: typed validation passes -------------
+    qa01::GoldenValidation golden_valid;
+    {
+        const std::string path = fixture_path(fixture_dir, "golden_valid.bin");
+        golden_valid = qa01::validate_golden_fixture(path);
+        check(golden_valid.ok, "valid golden: typed validation passes", golden_valid.error);
+        if (golden_valid.ok) {
+            const qa01::GoldenFixture& g = golden_valid.fixture;
+            check(g.img_patches_n == 96 && g.img_merged_n == 24 &&
+                      g.vid_patches_n == 96 && g.vid_merged_n == 24,
+                  "valid golden: geometry 96/24 patches/merged per modality");
+            check(g.seq_len == 192 && g.rotary_dim == 64 && g.rope_delta == 0,
+                  "valid golden: seq_len 192, rotary_dim 64, rope_delta 0");
+            check(g.img_patches.size() == std::size_t(96) * 1536 &&
+                      g.img_merged.size() == std::size_t(24) * 2048 &&
+                      g.vid_patches.size() == std::size_t(96) * 1536 &&
+                      g.vid_merged.size() == std::size_t(24) * 2048 &&
+                      g.pos3d.size() == std::size_t(3) * 192 &&
+                      g.mrope_cos.size() == std::size_t(192) * 64 &&
+                      g.mrope_sin.size() == std::size_t(192) * 64,
+                  "valid golden: payload sizes match the schema");
+        }
+    }
+
+    // ---- 4. every malformed golden class: typed rejection with its diagnostic --
+    for (const NegClass& nc : kGoldenNegClasses) {
+        const std::string path =
+            fixture_path(fixture_dir, std::string("golden_neg_") + nc.mode + ".bin");
+        std::string name = std::string("golden validator rejects '") + nc.mode + "'";
+        const qa01::GoldenValidation v = qa01::validate_golden_fixture(path);
+        check(!v.ok, name, "fixture was ACCEPTED (must be rejected)");
+        if (!v.ok) {
+            check(v.error.find(nc.diag) != std::string::npos, name + " (diagnostic)",
+                  "diagnostic lacks '" + std::string(nc.diag) + "': " + v.error);
+        }
+    }
+
+    // ---- 5. the injected mock boundary: one callback on valid, ZERO on invalid --
+    {
+        qa01::MockLoaderBoundary boundary;
+        if (golden_valid.ok) {
+            qa01::run_validated_mock(golden_valid.fixture, "vision_fixture_mock",
+                                     fixture_path(fixture_dir, "golden_valid.bin"), &boundary);
+        }
+        check(boundary.load_calls == 1,
+              "mock: the validated fixture yields exactly one mock callback",
+              "load_calls=" + std::to_string(boundary.load_calls));
+    }
+    {
+        // The fail-closed subcase flow: the mock is handed NOTHING unless the
+        // typed validation passed. Model the flow over a rejected fixture —
+        // zero callbacks must result.
+        const std::string path =
+            fixture_path(fixture_dir, "golden_neg_g-nan-bf16.bin");
+        const qa01::GoldenValidation v = qa01::validate_golden_fixture(path);
+        qa01::MockLoaderBoundary boundary;
+        if (v.ok) {  // never taken for a correctly rejected fixture
+            qa01::run_validated_mock(v.fixture, "vision_fixture_mock", path, &boundary);
+        }
+        check(!v.ok && boundary.load_calls == 0,
+              "mock: an invalid fixture yields zero mock callbacks",
+              v.ok ? "invalid fixture was accepted"
+                   : "load_calls=" + std::to_string(boundary.load_calls));
+    }
+
+    // ---- 6. UB probe note (B2-01): the INT32_MIN/MAX classes above are the
+    //         UB-triggering inputs; on a UBSan build (halt_on_error=1) a clean
+    //         run proves the widen-before-negate fix. ----
+    std::printf("  [info] INT32_MIN/MAX delta + effective-position classes exercised "
+                "(UB probe: clean exit on a UBSan build proves widen-before-negate)\n");
+
+    if (g_failures != 0) {
+        std::printf("FAIL: qa01_oracle_host_test — %d of %d checks failed\n", g_failures,
+                    g_checks);
+        return 1;
+    }
+    std::printf("PASS: qa01_oracle_host_test (%d checks)\n", g_checks);
+    return 0;
+}

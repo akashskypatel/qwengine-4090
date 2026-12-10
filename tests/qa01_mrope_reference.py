@@ -57,11 +57,18 @@ sha256/byte count (requirement B-01 provenance).
 
 Modes:
   --out PATH                    generate the valid fixture + provenance sidecar
-  --out PATH --negative MODE    generate a deliberately malformed fixture
+  --out PATH --negative MODE    generate a deliberately malformed QWMO fixture
                                 (parser-rejection test material; see below)
+  --golden --out PATH           generate the synthetic LEGACY golden fixture
+                                (QA01-R01B-R02 / B2-02: same binary schema as
+                                the real encoder golden, dummy finite tensors
+                                only) + provenance sidecar
+  --golden --golden-negative MODE
+                                generate a deliberately malformed legacy golden
+                                fixture (validator-rejection test material)
   --selftest                    host-only reference/format checks; no output
 
-Negative modes — each a targeted mutation of the valid fixture applied at
+QWMO negative modes — each a targeted mutation of the valid fixture applied at
 serialization time (the layout is known to this module only):
   bad-magic         wrong magic bytes
   truncated         file cut mid-payload
@@ -74,6 +81,41 @@ serialization time (the layout is known to this module only):
   overflow-pos      case 0 first position = 2^24 (outside [0, 2^24))
   nonfinite-ref     case 0 first cos_exp value = NaN
   inv-freq-tamper   header inv_freq[0] = 2.0 (deviates from the formula)
+  -- QA01-R01B-R02 (B2-01) additions --
+  delta-int32-min   case 4 rope_delta = INT32_MIN (widen-before-negate class)
+  delta-int32-max   case 4 rope_delta = INT32_MAX
+  eff-pos-negative  case 4 effective position 1 + (-34) = -33 (outside [0,2^24))
+  eff-pos-oversize  case 5 effective position (2^24-1) + 5 (outside [0,2^24))
+  grid-zero         case 0 grid_t = 0 (empty axis)
+  grid-huge         case 0 grid_w = 0xFFFFFFFF (extent above seq_len)
+  grid-overflow-product
+                    case 0 grid 0xFFFFFFFF x 0xFFFFFFFF x 2 (multiplication
+                    overflow attempt — rejected per-factor before any product)
+  qsa-split-nonzero case 0 split = 4 (non-canonical; split is indexer-only)
+  grid-logical-pos  case 0 logical_pos = 64 (non-canonical on a grid kind)
+  grid-rope-delta   case 1 rope_delta = 5 (non-canonical on a grid kind)
+  aligned-split     case 1 split = 60 (aligned; the 62 straddle is mandatory)
+  delta-tamper      case 4 rope_delta = -35 (the -34 decode is mandatory)
+  missing-mandatory-id
+                    case 5 case_id = 7 (the mandatory id 6 disappears)
+  dup-case-id       case 1 case_id = 1 (duplicate id)
+  nonfinite-inf     case 0 first cos_exp value = +Inf
+
+Legacy golden negative modes (--golden-negative):
+  g-partial-header    file cut to 30 bytes (header incomplete)
+  g-truncated-payload file cut mid-payload
+  g-trailing-bytes    extra bytes after the last payload
+  g-zero-counts       img_patches_n = 0
+  g-huge-counts       img_patches_n = 0x7FFFFFFF
+  g-product-overflow  img grid 4096x4096x4096 (above the per-axis bound)
+  g-patch-mismatch    img_patches_n = 1 vs grid 1x8x12
+  g-merge-mismatch    img_merged_n = 25 (!= 96 / 4)
+  g-odd-grid          img grid 1x3x32 (96 patches, odd spatial dim)
+  g-rotary-dim        rotary_dim = 32 (!= 64)
+  g-rope-delta-oob    rope_delta = 2^24 (outside (-2^24, 2^24))
+  g-nan-bf16          img_patches[100] = bf16 NaN pattern
+  g-inf-f32           mrope_cos[7] = +Inf
+  g-pos-oob           pos3d[5] = 2^24 (outside [0, 2^24))
 
 Stdlib only; host-only (no CUDA, no model). Exit 0 = success, 1 = failure.
 """
@@ -206,6 +248,37 @@ NEGATIVE_MODES = {
     "overflow-pos": {"case:0:pos3d:0:0": MAX_POSITION},
     "nonfinite-ref": {"case:0:cos:0:0": float("nan")},
     "inv-freq-tamper": {"header:inv_freq:0": 2.0},
+    # ---- QA01-R01B-R02 (B-R02-01 / B2-01): the new parser-contract classes --
+    # INT32_MIN / INT32_MAX rope_delta — the widen-before-negate UB class
+    # (the pre-R02 parser negated in int32 before converting to int64).
+    "delta-int32-min": {"case:4:rope_delta": -2147483648},
+    "delta-int32-max": {"case:4:rope_delta": 2147483647},
+    # effective rotation position (logical_pos + rope_delta) outside the
+    # documented [0, 2^24) position domain.
+    "eff-pos-negative": {"case:4:logical_pos": 1, "case:4:rope_delta": -34},
+    "eff-pos-oversize": {"case:5:logical_pos": MAX_POSITION - 1, "case:5:rope_delta": 5},
+    # zero / oversized grid extents and multiplication-overflow attempts
+    # (the pre-R02 parser multiplied three arbitrary uint32 factors into
+    # uint64 before bounding them).
+    "grid-zero": {"case:0:grid_t": 0},
+    "grid-huge": {"case:0:grid_w": 0xFFFFFFFF},
+    "grid-overflow-product": {"case:0:grid_t": 0xFFFFFFFF, "case:0:grid_h": 0xFFFFFFFF,
+                              "case:0:grid_w": 2},
+    # inconsistent canonical (irrelevant) fields — the pre-R02 parser ignored
+    # grid-kind split/logical_pos/rope_delta entirely.
+    "qsa-split-nonzero": {"case:0:split": 4},
+    "grid-logical-pos": {"case:0:logical_pos": 64},
+    "grid-rope-delta": {"case:1:rope_delta": 5},
+    # mandatory-inventory violations: aligned-only split (the 62/63 straddle
+    # is mandatory), altered delta, missing mandatory case id.
+    "aligned-split": {"case:1:split": 60},
+    "delta-tamper": {"case:4:rope_delta": -35},
+    "missing-mandatory-id": {"case:5:case_id": 7},
+    # duplicate case ids (a signature includes the id, so a duplicate
+    # signature is necessarily a duplicate id).
+    "dup-case-id": {"case:1:case_id": 1},
+    # non-finite payload: positive-infinity variant of nonfinite-ref.
+    "nonfinite-inf": {"case:0:cos:0:0": float("inf")},
 }
 
 
@@ -326,6 +399,237 @@ def generate(out_path, negative=None):
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(data)
     print(f"wrote deliberately malformed fixture '{negative}' "
+          f"({len(data)} bytes) to {out_path}")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# QA01-R01B-R02 (B-R02-02; B2-02): the synthetic LEGACY golden fixture — the
+# same binary schema as the real encoder golden, with DUMMY finite tensors
+# only, never real encoder output. This is the ONLY sanctioned way to produce
+# legacy-golden fixtures (positive or malformed) for the bounded typed
+# validator (tests/qa01_golden_fixture.h) and the PRE_LIVE mock subcase.
+#
+# Geometry mirrors the documented FINAL_LIVE vision shapes (img 1x8x12 -> 96
+# patches / 24 merged; vid 2x6x8 -> 96 / 24; seq_len = 96 + 96 = 192) — the
+# relationships the bounded validator enforces (t*h*w == patches, merged ==
+# patches / merge_unit, even spatial dims for the 2x2 spatial merge).
+# mrope values use the documented 32-pair reference row, zero-padded to the
+# 64-column legacy width; the legacy mrope table is NOT consumed by the
+# current runner — FINAL_LIVE must re-pin its semantics against the real
+# golden (this fixture proves schema/bounds validation only).
+#
+# Schema (little-endian):
+#   header 52 B: u32 img_patches_n, img_merged_n, img_t, img_h, img_w,
+#                vid_patches_n, vid_merged_n, vid_t, vid_h, vid_w, seq_len,
+#                rotary_dim; i32 rope_delta
+#   payload:     u16 img_patches[img_patches_n*1536], u16 img_merged
+#                [img_merged_n*2048], u16 vid_patches[vid_patches_n*1536],
+#                u16 vid_merged[vid_merged_n*2048], i32 pos3d[3*seq_len],
+#                f32 mrope_cos[seq_len*64], f32 mrope_sin[seq_len*64]
+# ---------------------------------------------------------------------------
+GOLDEN_HEADER_BYTES = 52
+GOLDEN_PATCH_ROW = 1536     # u16 (bf16) per patch row
+GOLDEN_MERGED_ROW = 2048    # u16 (bf16) per merged row
+GOLDEN_MERGE_UNIT = 4       # 2x2 spatial patch merge
+GOLDEN_IMG_GRID = (1, 8, 12)
+GOLDEN_VID_GRID = (2, 6, 8)
+GOLDEN_ROTARY_DIM = 64
+GOLDEN_SEQ_LEN = 1 * 8 * 12 + 2 * 6 * 8  # 96 + 96 = 192
+
+# The malformed legacy-golden classes (B2-02). `patches` maps a dotted key to
+# a replacement applied at write time — header fields ("golden:<field>") or
+# individual payload elements ("golden:<array>:<flat_index>"). The payload is
+# ALWAYS generated from the valid geometry: count-corrupting modes are
+# rejected by the validator's bound/relationship checks before the size check,
+# so no mode needs (or may have) a payload that matches a corrupted count.
+NEGATIVE_MODES_GOLDEN = {
+    "g-partial-header": None,     # truncated to 30 bytes (header incomplete)
+    "g-truncated-payload": None,  # cut mid-payload
+    "g-trailing-bytes": None,     # handled by appending bytes
+    "g-zero-counts": {"golden:img_patches_n": 0},
+    "g-huge-counts": {"golden:img_patches_n": 0x7FFFFFFF},
+    "g-product-overflow": {"golden:img_t": 4096, "golden:img_h": 4096, "golden:img_w": 4096},
+    "g-patch-mismatch": {"golden:img_patches_n": 1},  # patches=1 vs grid 1x8x12
+    "g-merge-mismatch": {"golden:img_merged_n": 25},
+    "g-odd-grid": {"golden:img_h": 3, "golden:img_w": 32},  # 1x3x32=96 patches, h odd
+    "g-rotary-dim": {"golden:rotary_dim": 32},
+    "g-rope-delta-oob": {"golden:rope_delta": 1 << 24},
+    "g-nan-bf16": {"golden:img_patches:100": 0x7FC0},      # bf16 NaN pattern
+    "g-inf-f32": {"golden:mrope_cos:7": float("inf")},
+    "g-pos-oob": {"golden:pos3d:5": 1 << 24},
+}
+
+
+def f32_to_bf16_bits(x):
+    """Round-to-nearest-even f32 -> bf16 bits (mirrors the test helper)."""
+    u = struct.unpack("<I", struct.pack("<f", x))[0]
+    lsb = (u >> 16) & 1
+    bits = (u + 0x7FFF + lsb) >> 16
+    assert bits & 0x7F80 != 0x7F80, "dummy value must stay finite"
+    return bits
+
+
+def dummy_bf16(i):
+    """Deterministic finite dummy bf16 value (never real encoder data)."""
+    return f32_to_bf16_bits(((i * 37) % 2003) / 1000.0 - 1.0)
+
+
+def golden_positions():
+    """Canonical pos3d [3][seq_len]: img-grid tokens then vid-grid tokens."""
+    img_axes = grid_positions(*GOLDEN_IMG_GRID)
+    vid_axes = grid_positions(*GOLDEN_VID_GRID)
+    return [img_axes[a] + vid_axes[a] for a in range(3)]
+
+
+def golden_mrope_tables(pos3d):
+    """Documented 32-pair reference rows, zero-padded to the 64-column width."""
+    inv_freq = inv_freq_table()
+    cos_t, sin_t = [], []
+    for i in range(GOLDEN_SEQ_LEN):
+        c, s = reference_row(pos3d[0][i], pos3d[1][i], pos3d[2][i], inv_freq)
+        cos_t.extend(c + [0.0] * (GOLDEN_ROTARY_DIM - N_PAIRS))
+        sin_t.extend(s + [0.0] * (GOLDEN_ROTARY_DIM - N_PAIRS))
+    return cos_t, sin_t
+
+
+def expected_golden_size():
+    """The legacy golden layout size computed independently of the serializer."""
+    img_p = GOLDEN_IMG_GRID[0] * GOLDEN_IMG_GRID[1] * GOLDEN_IMG_GRID[2]
+    img_m = img_p // GOLDEN_MERGE_UNIT
+    vid_p = GOLDEN_VID_GRID[0] * GOLDEN_VID_GRID[1] * GOLDEN_VID_GRID[2]
+    vid_m = vid_p // GOLDEN_MERGE_UNIT
+    return (GOLDEN_HEADER_BYTES
+            + img_p * GOLDEN_PATCH_ROW * 2 + img_m * GOLDEN_MERGED_ROW * 2
+            + vid_p * GOLDEN_PATCH_ROW * 2 + vid_m * GOLDEN_MERGED_ROW * 2
+            + 3 * GOLDEN_SEQ_LEN * 4
+            + 2 * GOLDEN_SEQ_LEN * GOLDEN_ROTARY_DIM * 4)
+
+
+def serialize_golden(patches=None):
+    patches = patches or {}
+    img_t, img_h, img_w = GOLDEN_IMG_GRID
+    vid_t, vid_h, vid_w = GOLDEN_VID_GRID
+    img_patches_n = img_t * img_h * img_w
+    img_merged_n = img_patches_n // GOLDEN_MERGE_UNIT
+    vid_patches_n = vid_t * vid_h * vid_w
+    vid_merged_n = vid_patches_n // GOLDEN_MERGE_UNIT
+    pos3d = golden_positions()
+    mcos, msin = golden_mrope_tables(pos3d)
+
+    out = bytearray()
+
+    def put(kind, value, key):
+        nonlocal out
+        if key in patches:
+            value = patches[key]
+        if kind == "u32":
+            out.extend(struct.pack("<I", int(value) & 0xFFFFFFFF))
+        elif kind == "i32":
+            out.extend(struct.pack("<i", int(value)))
+        elif kind == "u16":
+            out.extend(struct.pack("<H", int(value) & 0xFFFF))
+        else:
+            out.extend(struct.pack("<f", float(value)))
+
+    put("u32", img_patches_n, "golden:img_patches_n")
+    put("u32", img_merged_n, "golden:img_merged_n")
+    put("u32", img_t, "golden:img_t")
+    put("u32", img_h, "golden:img_h")
+    put("u32", img_w, "golden:img_w")
+    put("u32", vid_patches_n, "golden:vid_patches_n")
+    put("u32", vid_merged_n, "golden:vid_merged_n")
+    put("u32", vid_t, "golden:vid_t")
+    put("u32", vid_h, "golden:vid_h")
+    put("u32", vid_w, "golden:vid_w")
+    put("u32", GOLDEN_SEQ_LEN, "golden:seq_len")
+    put("u32", GOLDEN_ROTARY_DIM, "golden:rotary_dim")
+    put("i32", 0, "golden:rope_delta")
+    for i in range(img_patches_n):
+        for j in range(GOLDEN_PATCH_ROW):
+            k = i * GOLDEN_PATCH_ROW + j
+            put("u16", dummy_bf16(k), f"golden:img_patches:{k}")
+    for i in range(img_merged_n):
+        for j in range(GOLDEN_MERGED_ROW):
+            k = i * GOLDEN_MERGED_ROW + j
+            put("u16", dummy_bf16(k + 1), f"golden:img_merged:{k}")
+    for i in range(vid_patches_n):
+        for j in range(GOLDEN_PATCH_ROW):
+            k = i * GOLDEN_PATCH_ROW + j
+            put("u16", dummy_bf16(k + 2), f"golden:vid_patches:{k}")
+    for i in range(vid_merged_n):
+        for j in range(GOLDEN_MERGED_ROW):
+            k = i * GOLDEN_MERGED_ROW + j
+            put("u16", dummy_bf16(k + 3), f"golden:vid_merged:{k}")
+    for axis in range(3):
+        for t in range(GOLDEN_SEQ_LEN):
+            put("i32", pos3d[axis][t], f"golden:pos3d:{axis * GOLDEN_SEQ_LEN + t}")
+    for t in range(GOLDEN_SEQ_LEN):
+        for f in range(GOLDEN_ROTARY_DIM):
+            put("f32", mcos[t * GOLDEN_ROTARY_DIM + f], f"golden:mrope_cos:{t * GOLDEN_ROTARY_DIM + f}")
+    for t in range(GOLDEN_SEQ_LEN):
+        for f in range(GOLDEN_ROTARY_DIM):
+            put("f32", msin[t * GOLDEN_ROTARY_DIM + f], f"golden:mrope_sin:{t * GOLDEN_ROTARY_DIM + f}")
+    return bytes(out)
+
+
+def write_golden_provenance(out_path, data):
+    generator = Path(__file__).resolve()
+    prov = {
+        "format": "LEGACY-GOLDEN-SYNTH",
+        "generator": str(generator),
+        "generator_sha256": hashlib.sha256(generator.read_bytes()).hexdigest(),
+        "seed": "none (deterministic dummy tensors; no RNG)",
+        "schema": {
+            "header_bytes": GOLDEN_HEADER_BYTES,
+            "img_grid": list(GOLDEN_IMG_GRID),
+            "vid_grid": list(GOLDEN_VID_GRID),
+            "img_patches": 1 * 8 * 12,
+            "img_merged": (1 * 8 * 12) // GOLDEN_MERGE_UNIT,
+            "vid_patches": 2 * 6 * 8,
+            "vid_merged": (2 * 6 * 8) // GOLDEN_MERGE_UNIT,
+            "seq_len": GOLDEN_SEQ_LEN,
+            "rotary_dim": GOLDEN_ROTARY_DIM,
+            "rope_delta": 0,
+            "merge_unit": GOLDEN_MERGE_UNIT,
+            "patch_row_u16": GOLDEN_PATCH_ROW,
+            "merged_row_u16": GOLDEN_MERGED_ROW,
+            "note": "dummy finite tensors only; never real encoder output",
+        },
+        "fixture_sha256": hashlib.sha256(data).hexdigest(),
+        "fixture_bytes": len(data),
+    }
+    sidecar = out_path.parent / (out_path.name + ".provenance.json")
+    sidecar.write_text(json.dumps(prov, indent=2) + "\n", encoding="utf-8")
+    return sidecar
+
+
+def generate_golden(out_path, golden_negative=None):
+    out_path = Path(out_path)
+    if golden_negative is None:
+        data = serialize_golden()
+        assert len(data) == expected_golden_size(), "golden serializer/layout disagreement"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(data)
+        sidecar = write_golden_provenance(out_path, data)
+        print(f"PASS: wrote synthetic legacy golden fixture {len(data)} bytes to {out_path} "
+              f"(sha256={hashlib.sha256(data).hexdigest()})")
+        print(f"PASS: wrote provenance sidecar {sidecar}")
+        return 0
+    # Negative mode: deliberately malformed golden fixture (validator-rejection
+    # material). Header/payload-value patches only; the payload geometry stays
+    # valid so each mode is rejected at its intended check.
+    patches = NEGATIVE_MODES_GOLDEN[golden_negative]
+    data = serialize_golden(patches)
+    if golden_negative == "g-partial-header":
+        data = data[:30]
+    elif golden_negative == "g-truncated-payload":
+        data = data[: len(data) // 2]
+    elif golden_negative == "g-trailing-bytes":
+        data = data + b"\xde\xad\xbe\xef"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(data)
+    print(f"wrote deliberately malformed golden fixture '{golden_negative}' "
           f"({len(data)} bytes) to {out_path}")
     return 0
 
@@ -463,7 +767,61 @@ def selftest():
           neg_ok and set(NEGATIVE_MODES) == {
               "bad-magic", "truncated", "trailing-bytes", "zero-seq", "short-seq",
               "rotary-dim", "grid-mismatch", "overflow-seq", "overflow-pos",
-              "nonfinite-ref", "inv-freq-tamper"})
+              "nonfinite-ref", "inv-freq-tamper",
+              # QA01-R01B-R02 (B2-01) additions:
+              "delta-int32-min", "delta-int32-max", "eff-pos-negative",
+              "eff-pos-oversize", "grid-zero", "grid-huge", "grid-overflow-product",
+              "qsa-split-nonzero", "grid-logical-pos", "grid-rope-delta",
+              "aligned-split", "delta-tamper", "missing-mandatory-id",
+              "dup-case-id", "nonfinite-inf"})
+
+    # 12. Legacy golden schema invariants (QA01-R01B-R02 / B2-02): the
+    #     synthetic fixture obeys exactly the relationships the bounded typed
+    #     validator (tests/qa01_golden_fixture.h) enforces.
+    img_p = GOLDEN_IMG_GRID[0] * GOLDEN_IMG_GRID[1] * GOLDEN_IMG_GRID[2]
+    img_m = img_p // GOLDEN_MERGE_UNIT
+    vid_p = GOLDEN_VID_GRID[0] * GOLDEN_VID_GRID[1] * GOLDEN_VID_GRID[2]
+    vid_m = vid_p // GOLDEN_MERGE_UNIT
+    check("golden geometry: t*h*w == patches and merged == patches/merge_unit",
+          (img_p, img_m, vid_p, vid_m) == (96, 24, 96, 24),
+          f"img {img_p}/{img_m}, vid {vid_p}/{vid_m}")
+    check("golden spatial grid dims are even (the 2x2 merge tiles h/w)",
+          GOLDEN_IMG_GRID[1] % 2 == 0 and GOLDEN_IMG_GRID[2] % 2 == 0
+          and GOLDEN_VID_GRID[1] % 2 == 0 and GOLDEN_VID_GRID[2] % 2 == 0)
+    gd = serialize_golden()
+    check("golden serialized size matches the independently computed layout",
+          len(gd) == expected_golden_size(), f"{len(gd)} vs {expected_golden_size()}")
+    check("golden serialization is deterministic (byte-identical across runs)",
+          gd == serialize_golden())
+    gpos = golden_positions()
+    check("golden pos3d canonical and inside [0, 2^24)",
+          len(gpos) == 3 and all(len(a) == GOLDEN_SEQ_LEN for a in gpos)
+          and all(0 <= v < MAX_POSITION for axis in gpos for v in axis))
+    gcos, gsin = golden_mrope_tables(gpos)
+    check("golden mrope tables finite and bounded (|v| <= 1+1e-6)",
+          len(gcos) == len(gsin) == GOLDEN_SEQ_LEN * GOLDEN_ROTARY_DIM
+          and all(math.isfinite(v) and abs(v) <= 1.0 + 1e-6 for v in gcos + gsin))
+    check("golden dummy bf16 values are finite (no NaN/Inf patterns)",
+          all((dummy_bf16(i) & 0x7F80) != 0x7F80 for i in range(4096)))
+
+    # 13. Every golden negative mode exists and deviates from the valid golden.
+    gneg_ok = True
+    for mode, gpatches in NEGATIVE_MODES_GOLDEN.items():
+        if gpatches is None:
+            gneg = (gd[:30] if mode == "g-partial-header"
+                    else gd[: len(gd) // 2] if mode == "g-truncated-payload"
+                    else gd + b"\xde\xad\xbe\xef")
+        else:
+            gneg = serialize_golden(gpatches)
+        if gneg == gd:
+            gneg_ok = False
+            break
+    check("all golden negative modes are registered and produce non-valid fixtures",
+          gneg_ok and set(NEGATIVE_MODES_GOLDEN) == {
+              "g-partial-header", "g-truncated-payload", "g-trailing-bytes",
+              "g-zero-counts", "g-huge-counts", "g-product-overflow",
+              "g-patch-mismatch", "g-merge-mismatch", "g-odd-grid", "g-rotary-dim",
+              "g-rope-delta-oob", "g-nan-bf16", "g-inf-f32", "g-pos-oob"})
 
     if failures:
         print(f"FAIL: {len(failures)} check(s) failed: {', '.join(failures)}")
@@ -478,8 +836,15 @@ def main(argv=None):
                     "fixture generator (deterministic, model-free)")
     ap.add_argument("--out", help="output fixture path (required unless --selftest)")
     ap.add_argument("--negative", choices=sorted(NEGATIVE_MODES),
-                    help="emit a deliberately malformed fixture (parser-rejection "
-                         "test material; requires --out)")
+                    help="emit a deliberately malformed QWMO oracle fixture "
+                         "(parser-rejection test material; requires --out)")
+    ap.add_argument("--golden", action="store_true",
+                    help="emit the synthetic LEGACY golden fixture (same binary "
+                         "schema as the real encoder golden, dummy finite tensors "
+                         "only) instead of the QWMO oracle (QA01-R01B-R02 / B2-02)")
+    ap.add_argument("--golden-negative", choices=sorted(NEGATIVE_MODES_GOLDEN),
+                    help="emit a deliberately malformed legacy golden fixture "
+                         "(validator-rejection test material; requires --golden and --out)")
     ap.add_argument("--selftest", action="store_true",
                     help="run host-only reference/format checks; no output file")
     args = ap.parse_args(argv)
@@ -488,6 +853,10 @@ def main(argv=None):
         return selftest()
     if not args.out:
         ap.error("--out is required unless --selftest")
+    if args.golden_negative and not args.golden:
+        ap.error("--golden-negative requires --golden")
+    if args.golden:
+        return generate_golden(Path(args.out), golden_negative=args.golden_negative)
     return generate(Path(args.out), negative=args.negative)
 
 

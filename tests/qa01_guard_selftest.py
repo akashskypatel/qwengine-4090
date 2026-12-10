@@ -44,31 +44,51 @@ Review requirements covered (QA01-R01B — findings R04/R08; B-01..B-05):
     tests/qa01_mrope_oracle.h validates before any CUDA allocation): bad magic,
     truncation, trailing bytes, zero/short sequence (< 62), rotary_dim != 64,
     grid/count mismatch, overflow values, non-finite references, and inv_freq
-    deviation from the documented formula.
+    deviation from the documented formula. QA01-R01B-R02 (B-R02-01 / B2-01)
+    extends the classes: INT32_MIN/MAX rope_delta (widen-before-negate),
+    effective rotation positions outside [0, 2^24), zero/oversized grid extents
+    and multiplication-overflow attempts (per-factor bounds), inconsistent
+    canonical fields (qsa split / grid logical_pos / grid rope_delta), and the
+    exact mandatory six-case inventory violations (aligned-only split, altered
+    delta, missing mandatory id, duplicate id).
 
-  B-04 (injectable mock loader boundary): the vision_weights artifact boundary
-    is reached EXACTLY ONCE and only AFTER the mandatory fixture is validated
-    (QA01-MOCK-BOUNDARY + QA01-MOCK-CALLS=1) in mock mode; an invalid or
-    unauthorized selection produces ZERO mock callbacks and never opens a file.
+  B-04 (mock boundary) — SUPERSEDED by QA01-R01B-R02 (B-R02-03 / B2-03): mock
+    substitution under the FINAL_LIVE vision_weights identity is REFUSED. Any
+    QWENGINE_QA01_MOCK_LOADER value fails closed (zero mock callbacks, no
+    fixture resolved, no loader invoked, never PASS); a mock request without
+    the allow flag is still refused by the gate first. Mock qualification lives
+    in the DISTINCT PRE_LIVE vision_fixture_mock subcase: the synthetic legacy
+    golden fixture is validated by the shared typed boundary
+    (tests/qa01_golden_fixture.h) and handed to the injected host mock exactly
+    once (QA01-MOCK-ASSERT:* individual assertion IDs + QA01-MOCK-CALLS=1);
+    invalid or absent fixtures yield ZERO callbacks; structural PRE_LIVE has no
+    model access even under a contaminated environment.
+
+  B-R02-02 (bounded typed golden boundary, QA01-R01B-R02): the legacy golden
+    fixture is validated by ONE shared pure-host typed routine (header
+    completeness, bounded counts, grid/merge relationships, exact payload size,
+    finite values) before any resize, GPU use or loader; the real-path case
+    below proves a malformed golden fails before GPU execution.
 
   B-05 (independent dispatch): embed_inject and mrope_parity are independently
     selectable; a valid oracle under a contaminated environment still PASSes the
     PRE_LIVE subcases with zero FINAL_LIVE callbacks; embed_inject alone PASSes
     with no fixture at all.
 
-GPU note: every guard/refusal/blocked/deferred/parse case is host-only (no CUDA
-context is created before the gates pass; the B-03 parser rejections and the
-B-04 mock cases never reach a CUDA call). Two default-dispatch
-structural-isolation cases execute the suites' model-free PRE_LIVE subcases
-(synthetic CUDA kernels) on the qualification GPU so the FINAL_LIVE loader's
-unreachability is proven from real default-dispatch output: loop (its PRE_LIVE
-subcases) and vision_mrope (embed_inject). The vision case stays exit-code
-robust: with a GPU, embed executes while mrope_parity stays BLOCKED (no oracle
-in that case's env) => exit 2; without a GPU both are BLOCKED => exit 2. They
-touch no real artifact; the loop case asserts isolation without asserting the
-suite's exit code (a pre-existing loop workspace_entry GPU transient is tracked
-by the loop CTest entry, R01C scope), and the vision case asserts exit 2 which
-holds with or without a GPU.
+GPU note: every guard/refusal/blocked/deferred/parse/mock case is host-only (no
+CUDA context is created before the gates pass; the parser rejections, the golden
+validation rejections and the mock-boundary cases never reach a CUDA call — the
+vision_fixture_mock subcase completes entirely in the host-only phase). Two
+default-dispatch structural-isolation cases execute the suites' model-free
+PRE_LIVE subcases (synthetic CUDA kernels) on the qualification GPU so the
+FINAL_LIVE loader's unreachability is proven from real default-dispatch output:
+loop (its PRE_LIVE subcases) and vision_mrope (embed_inject). The vision case
+stays exit-code robust: with a GPU, embed executes while mrope_parity stays
+BLOCKED (no oracle in that case's env) => exit 2; without a GPU both are
+BLOCKED => exit 2. They touch no real artifact; the loop case asserts isolation
+without asserting the suite's exit code (a pre-existing loop workspace_entry
+GPU transient is tracked by the loop CTest entry, R01C scope), and the vision
+case asserts exit 2 which holds with or without a GPU.
 
 Usage (registered by tests/CMakeLists.txt with --tests-dir pointing at the
 build's test-executable directory and --generator pointing at the independent
@@ -104,8 +124,9 @@ GUARD_ENV_VARS = (
     "QWENGINE_QA01_MOCK_LOADER",
 )
 
-# The 11 deliberately malformed oracle fixtures (tests/qa01_mrope_reference.py
-# --negative MODE) and the parser diagnostic each must produce (B-03).
+# The deliberately malformed oracle fixtures (tests/qa01_mrope_reference.py
+# --negative MODE) and the parser diagnostic each must produce (B-03; the
+# B2-01 additions are QA01-R01B-R02 / B-R02-01).
 B03_NEGATIVE_MODES = (
     ("bad-magic", "bad magic"),
     ("truncated", "truncated"),
@@ -118,6 +139,22 @@ B03_NEGATIVE_MODES = (
     ("overflow-pos", "outside [0, 2^24)"),
     ("nonfinite-ref", "non-finite"),
     ("inv-freq-tamper", "deviates from the documented formula"),
+    # QA01-R01B-R02 (B-R02-01 / B2-01):
+    ("delta-int32-min", "outside (-2^24, 2^24)"),
+    ("delta-int32-max", "outside (-2^24, 2^24)"),
+    ("eff-pos-negative", "effective rotation position"),
+    ("eff-pos-oversize", "effective rotation position"),
+    ("grid-zero", "grid dimension"),
+    ("grid-huge", "grid dimension"),
+    ("grid-overflow-product", "grid dimension"),
+    ("qsa-split-nonzero", "canonical"),
+    ("grid-logical-pos", "canonical"),
+    ("grid-rope-delta", "canonical"),
+    ("aligned-split", "mandatory case inventory"),
+    ("delta-tamper", "mandatory case inventory"),
+    ("missing-mandatory-id", "mandatory case inventory"),
+    ("dup-case-id", "duplicate case_id"),
+    ("nonfinite-inf", "non-finite"),
 )
 
 
@@ -175,16 +212,23 @@ def case(name, exe_args, env_extra, expect_rc, expect_substr=None, expect_absent
         print(f"ok   case {name!r}")
 
 
-def gen_fixture(generator, out_path, negative=None):
-    """Run the independent MRoPE reference generator to produce a fixture.
-    Returns True on success. Fixture supply failure is an explicit selftest
-    failure (missing required infrastructure is never a silent pass)."""
+def gen_fixture(generator, out_path, negative=None, golden=False, golden_negative=None):
+    """Run the independent MRoPE reference generator to produce a fixture
+    (QWMO oracle by default; the synthetic LEGACY golden with golden=True —
+    QA01-R01B-R02 / B2-02). Returns True on success. Fixture supply failure is
+    an explicit selftest failure (missing required infrastructure is never a
+    silent pass)."""
     args = [sys.executable, str(generator), "--out", str(out_path)]
+    if golden:
+        args.append("--golden")
     if negative is not None:
         args += ["--negative", negative]
-    proc = subprocess.run(args, capture_output=True, text=True, timeout=120)
+    if golden_negative is not None:
+        args += ["--golden-negative", golden_negative]
+    proc = subprocess.run(args, capture_output=True, text=True, timeout=300)
     if proc.returncode != 0:
-        print(f"FAIL: fixture generation failed for {negative or 'valid oracle'} "
+        print(f"FAIL: fixture generation failed for "
+              f"{golden_negative or negative or ('valid golden' if golden else 'valid oracle')} "
               f"({out_path}):\n{proc.stdout}\n{proc.stderr}")
         return False
     return True
@@ -220,8 +264,9 @@ def main():
         bad_golden = td / "malformed_golden.bin"
         bad_golden.write_bytes(b"\x00\x01\x02")  # truncated: header incomplete
 
-        # Synthetic oracle fixtures (QA01-R01B): one valid + the 11 malformed
-        # classes, all produced by the independent reference generator.
+        # Synthetic oracle fixtures (QA01-R01B; QA01-R01B-R02 extends the
+        # classes): one valid + every malformed class, all produced by the
+        # independent reference generator.
         valid_oracle = td / "qa01_mrope_oracle_v1.bin"
         if not gen_fixture(args.generator, valid_oracle):
             return 1
@@ -231,6 +276,19 @@ def main():
             if not gen_fixture(args.generator, p, negative=mode):
                 return 1
             neg_paths[mode] = p
+
+        # Synthetic legacy golden fixtures (QA01-R01B-R02 / B2-02): one valid +
+        # representative malformed classes for the typed-boundary integration
+        # cases (the full class matrix is the host test binary's job).
+        valid_golden = td / "qa01_legacy_golden.bin"
+        if not gen_fixture(args.generator, valid_golden, golden=True):
+            return 1
+        neg_golden_paths = {}
+        for gmode in ("g-partial-header", "g-nan-bf16", "g-merge-mismatch"):
+            p = td / f"golden_neg_{gmode}.bin"
+            if not gen_fixture(args.generator, p, golden=True, golden_negative=gmode):
+                return 1
+            neg_golden_paths[gmode] = p
 
         # ---- A. refusal: artifact path WITHOUT the allow flag (fail-closed) ----
         case("loop: adapter path without allow flag is refused",
@@ -322,11 +380,13 @@ def main():
              expect_rc=2, expect_substr=["QA01-BOUNDARY", "BLOCKED"],
              expect_absent="refusing")
         case("vision: explicit subcase + allow flag + fake model dir + malformed golden => "
-             "boundary reached, malformed fixture fails before GPU execution",
+             "boundary reached, the typed golden boundary rejects it before GPU execution "
+             "(B-R02-02)",
              [exes["test_vision_mrope"], "--subcase", "vision_weights"],
              {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_MODEL_DIR": str(fake_model),
               "QWENGINE_VISION_GOLDEN": str(bad_golden)},
-             expect_rc="nonzero", expect_substr=["QA01-BOUNDARY", "FAIL test_vision_mrope"],
+             expect_rc="nonzero",
+             expect_substr=["QA01-BOUNDARY", "FAIL test_vision_mrope", "truncated golden header"],
              expect_absent="refusing")
 
         # ---- E. authorized selection with a missing mandatory artifact path =>
@@ -374,36 +434,75 @@ def main():
                  expect_rc=1, expect_substr=[diag, "FAIL test_vision_mrope"],
                  expect_absent="PASS test_vision_mrope")
 
-        # ---- B-04. injectable mock loader boundary: reached exactly once and
-        #      only AFTER fixture validation; invalid/unauthorized => ZERO
-        #      callbacks and no file opened. ----
-        case("vision: mock loader reached exactly once after fixture validation (B-04)",
+        # ---- B-04 (QA01-R01B-R02 / B-R02-03): mock substitution is REFUSED
+        #      under the FINAL_LIVE vision_weights identity — ANY
+        #      QWENGINE_QA01_MOCK_LOADER value fails closed (zero mock
+        #      callbacks, no fixture resolved, no loader invoked, never PASS).
+        #      Mock qualification lives in the DISTINCT PRE_LIVE
+        #      vision_fixture_mock subcase (separate result ID). ----
+        case("vision: mock substitution refused under FINAL_LIVE (B-R02-03: never PASS on "
+             "a mock callback alone)",
              [exes["test_vision_mrope"], "--subcase", "vision_weights"],
              {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_MODEL_DIR": str(fake_model),
               "QWENGINE_VISION_MROPE_ORACLE": str(valid_oracle),
+              "QWENGINE_VISION_GOLDEN": str(valid_golden),
               "QWENGINE_QA01_MOCK_LOADER": "1"},
-             expect_rc=0,
-             expect_substr=["QA01-MOCK-BOUNDARY", "QA01-MOCK-CALLS=1\n",
-                            "PASS test_vision_mrope"],
-             expect_absent="refusing")
-        case("vision: mock loader NOT called on malformed oracle (B-04, zero callbacks)",
+             expect_rc=1,
+             expect_substr=["FAIL(guard): vision_weights", "mock substitution is refused",
+                            "FAIL test_vision_mrope"],
+             expect_absent=["QA01-MOCK-CALLS", "QA01-MOCK-BOUNDARY", "PASS test_vision_mrope"])
+        case("vision: malformed mock option fails closed under FINAL_LIVE (never a fallback "
+             "to real mode; no fixture resolved either)",
              [exes["test_vision_mrope"], "--subcase", "vision_weights"],
              {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_MODEL_DIR": str(fake_model),
-              "QWENGINE_VISION_MROPE_ORACLE": str(neg_paths["truncated"]),
-              "QWENGINE_QA01_MOCK_LOADER": "1"},
-             expect_rc=1, expect_substr="FAIL test_vision_mrope",
-             expect_absent="QA01-MOCK-CALLS")
-        case("vision: mock loader NOT called when oracle absent (B-04, BLOCKED, zero callbacks)",
-             [exes["test_vision_mrope"], "--subcase", "vision_weights"],
-             {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_MODEL_DIR": str(fake_model),
-              "QWENGINE_QA01_MOCK_LOADER": "1"},
-             expect_rc=2, expect_substr=["BLOCKED(fixture)", "BLOCKED test_vision_mrope"],
-             expect_absent="QA01-MOCK-CALLS")
+              "QWENGINE_QA01_MOCK_LOADER": "2"},
+             expect_rc=1,
+             expect_substr=["FAIL(guard): vision_weights", "malformed mock option"],
+             expect_absent=["QA01-MOCK-CALLS", "QA01-BOUNDARY", "PASS test_vision_mrope",
+                            "BLOCKED(fixture)"])
         case("vision: mock loader refused without the allow flag (B-04, zero callbacks)",
              [exes["test_vision_mrope"], "--subcase", "vision_weights"],
              {"QWENGINE_MODEL_DIR": str(fake_model), "QWENGINE_QA01_MOCK_LOADER": "1"},
              expect_rc="nonzero", expect_substr="refusing",
              expect_absent=["QA01-MOCK-CALLS", "QA01-BOUNDARY"])
+
+        # ---- B-R02-03 (B2-03): the PRE_LIVE mock subcase (distinct ID) — the
+        #      synthetic legacy golden is validated by the shared typed
+        #      boundary and handed to the injected host mock exactly once;
+        #      invalid/absent fixtures => ZERO callbacks; structural PRE_LIVE
+        #      has no model access even under contamination. ----
+        case("vision: vision_fixture_mock + valid synthetic golden => exactly one mock "
+             "callback with individual assertion IDs (B2-03)",
+             [exes["test_vision_mrope"], "--subcase", "vision_fixture_mock"],
+             {"QWENGINE_VISION_GOLDEN": str(valid_golden)},
+             expect_rc=0,
+             expect_substr=["QA01-MOCK-ASSERT:vision_fixture_mock:validated-before-callback",
+                            "QA01-MOCK-BOUNDARY: vision_fixture_mock",
+                            "QA01-MOCK-CALLS=1\n",
+                            "QA01-MOCK-ASSERT:vision_fixture_mock:callback-exactly-once",
+                            "PASS test_vision_mrope"],
+             expect_absent=["QA01-BOUNDARY", "refusing"])
+        case("vision: vision_fixture_mock + golden absent => BLOCKED, zero callbacks (B2-03)",
+             [exes["test_vision_mrope"], "--subcase", "vision_fixture_mock"],
+             None,
+             expect_rc=2, expect_substr=["BLOCKED(fixture)", "BLOCKED test_vision_mrope"],
+             expect_absent=["QA01-MOCK-CALLS", "PASS test_vision_mrope"])
+        case("vision: vision_fixture_mock + malformed golden => FAIL before any callback, "
+             "zero callbacks (B2-03)",
+             [exes["test_vision_mrope"], "--subcase", "vision_fixture_mock"],
+             {"QWENGINE_VISION_GOLDEN": str(neg_golden_paths["g-nan-bf16"])},
+             expect_rc=1,
+             expect_substr=["FAIL test_vision_mrope", "golden fixture validation failed",
+                            "zero mock callbacks"],
+             expect_absent=["QA01-MOCK-CALLS", "PASS test_vision_mrope"])
+        case("vision: vision_fixture_mock under contaminated env => still PRE_LIVE mock "
+             "boundary only, no model access (B2-03)",
+             [exes["test_vision_mrope"], "--subcase", "vision_fixture_mock"],
+             {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_MODEL_DIR": str(fake_model),
+              "QWENGINE_VISION_GOLDEN": str(valid_golden)},
+             expect_rc=0,
+             expect_substr=["QA01-MOCK-CALLS=1\n", "PASS test_vision_mrope"],
+             expect_absent=["QA01-BOUNDARY", "refusing"])
 
         # ---- B-05. independent dispatch: a valid oracle under a contaminated
         #      environment still PASSes the PRE_LIVE subcases with zero

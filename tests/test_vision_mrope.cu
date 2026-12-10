@@ -11,13 +11,27 @@
 //                              (QA01-R01B / review finding R04: no self-derived golden).
 //                              Fixture-gated via QWENGINE_VISION_MROPE_ORACLE: a missing
 //                              mandatory fixture is BLOCKED, never PASS.
+//   vision_fixture_mock
+//   (PRE_LIVE)   QA01-R01B-R02 (B-R02-03 / B2-03): the PRE_LIVE mock
+//                              qualification subcase. The synthetic legacy
+//                              golden fixture (QWENGINE_VISION_GOLDEN) is
+//                              validated by the shared typed boundary
+//                              (tests/qa01_golden_fixture.h) and handed to an
+//                              INJECTED host mock exactly once — no model
+//                              artifact is opened, the FINAL_LIVE gate is
+//                              never called and QWENGINE_MODEL_DIR is never
+//                              read. Mock substitution under the FINAL_LIVE
+//                              vision_weights identity is REFUSED (fail
+//                              closed), so a mock callback alone can never
+//                              produce a FINAL_LIVE PASS.
 //   vision_weights (FINAL_LIVE) image/video ViT encode vs golden with real vision weights.
 //                              Requires explicit --subcase + QWENGINE_ALLOW_FINAL_LIVE=1 +
-//                              QWENGINE_MODEL_DIR (+ QWENGINE_VISION_GOLDEN in real mode).
-//                              Mock loader mode (QWENGINE_QA01_MOCK_LOADER=1, host-only) proves
-//                              the instrumented artifact boundary is reached exactly once and
-//                              only AFTER fixture validation, without opening any file
-//                              (QA01-R01B / B-04, A-02).
+//                              QWENGINE_MODEL_DIR + QWENGINE_VISION_GOLDEN. The golden is
+//                              validated host-side by the shared typed boundary BEFORE any
+//                              CUDA context (QA01-R01B-R02 / B-R02-02). Mock substitution
+//                              (QWENGINE_QA01_MOCK_LOADER, any value) is REFUSED under this
+//                              identity: zero callbacks, no fixture resolved, no loader
+//                              invoked, never PASS (QA01-R01B-R02 / B-R02-03).
 //
 // QA01-R01B structure:
 //   * The mrope_parity fixture is parsed and validated by the pure-host, bounded parser
@@ -39,6 +53,7 @@
 #include "model/vision_runner.h"
 #include "model/vision_weights.h"
 #include "qa01_guards.h"
+#include "qa01_golden_fixture.h"
 #include "qa01_mrope_oracle.h"
 
 #include <cuda_bf16.h>
@@ -92,66 +107,15 @@ void require_all_finite(const std::vector<std::uint16_t>& bits, const char* what
     }
 }
 
-struct GoldenFixture {
-    std::uint32_t img_patches_n = 0, img_merged_n = 0;
-    std::uint32_t img_t = 0, img_h = 0, img_w = 0;
-    std::uint32_t vid_patches_n = 0, vid_merged_n = 0;
-    std::uint32_t vid_t = 0, vid_h = 0, vid_w = 0;
-    std::uint32_t seq_len = 0, rotary_dim = 0;
-    std::int32_t rope_delta = 0;
-    std::vector<std::uint16_t> img_patches;
-    std::vector<std::uint16_t> img_merged;
-    std::vector<std::uint16_t> vid_patches;
-    std::vector<std::uint16_t> vid_merged;
-    std::vector<std::int32_t> pos3d;      // [3][seq_len]
-    std::vector<float> mrope_cos;         // [seq_len][64]
-    std::vector<float> mrope_sin;         // [seq_len][64]
-};
-
-// NOTE (QA01-R01B): the legacy golden-fixture parser below is used ONLY by the FINAL_LIVE
-// vision_weights subcase (real-mode golden tensors). Hardening it to the bounded, diagnostic
-// style of tests/qa01_mrope_oracle.h is deferred; the model-free mrope_parity path never
-// touches it.
-GoldenFixture load_golden(const std::filesystem::path& path) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) throw std::runtime_error("cannot open golden fixture: " + path.string());
-    GoldenFixture g;
-    std::uint32_t h1[8]{};
-    f.read(reinterpret_cast<char*>(h1), sizeof(h1));
-    g.img_patches_n = h1[0];
-    g.img_merged_n  = h1[1];
-    g.img_t         = h1[2];
-    g.img_h         = h1[3];
-    g.img_w         = h1[4];
-    g.vid_patches_n = h1[5];
-    g.vid_merged_n  = h1[6];
-    g.vid_t         = h1[7];
-    std::uint32_t h2[4]{};
-    f.read(reinterpret_cast<char*>(h2), sizeof(h2));
-    g.vid_h      = h2[0];
-    g.vid_w      = h2[1];
-    g.seq_len    = h2[2];
-    g.rotary_dim = h2[3];
-    f.read(reinterpret_cast<char*>(&g.rope_delta), sizeof(g.rope_delta));
-
-    g.img_patches.resize(std::size_t(g.img_patches_n) * 1536);
-    g.img_merged.resize(std::size_t(g.img_merged_n) * 2048);
-    g.vid_patches.resize(std::size_t(g.vid_patches_n) * 1536);
-    g.vid_merged.resize(std::size_t(g.vid_merged_n) * 2048);
-    g.pos3d.resize(std::size_t(3) * g.seq_len);
-    g.mrope_cos.resize(std::size_t(g.seq_len) * g.rotary_dim);
-    g.mrope_sin.resize(std::size_t(g.seq_len) * g.rotary_dim);
-
-    f.read(reinterpret_cast<char*>(g.img_patches.data()), g.img_patches.size() * 2);
-    f.read(reinterpret_cast<char*>(g.img_merged.data()), g.img_merged.size() * 2);
-    f.read(reinterpret_cast<char*>(g.vid_patches.data()), g.vid_patches.size() * 2);
-    f.read(reinterpret_cast<char*>(g.vid_merged.data()), g.vid_merged.size() * 2);
-    f.read(reinterpret_cast<char*>(g.pos3d.data()), g.pos3d.size() * 4);
-    f.read(reinterpret_cast<char*>(g.mrope_cos.data()), g.mrope_cos.size() * 4);
-    f.read(reinterpret_cast<char*>(g.mrope_sin.data()), g.mrope_sin.size() * 4);
-    require(bool(f), "truncated golden fixture");
-    return g;
-}
+// QA01-R01B-R02 (B-R02-02 / B2-02): the legacy golden fixture and its bounded
+// validation now live in the shared pure-host typed boundary
+// (tests/qa01_golden_fixture.h: qa01::GoldenFixture + qa01::validate_golden_
+// fixture). The pre-R02 load_golden here read counts/dimensions from the raw
+// header and resized seven vectors BEFORE checking header completeness, file
+// length, caps or shape relationships; that parser is REMOVED. Both the
+// vision_weights real path and the PRE_LIVE vision_fixture_mock subcase — and
+// the host-only test binary — share the one typed validator, so there is a
+// single fail-closed fixture resolution/validation routine.
 
 void compare_bf16(const char* label, const std::vector<std::uint16_t>& got,
                   const std::vector<std::uint16_t>& ref, float max_err_limit, float min_cos) {
@@ -177,14 +141,17 @@ void compare_bf16(const char* label, const std::vector<std::uint16_t>& got,
 }
 
 // ---------------------------------------------------------------------------
-// QA01-R01B (B-04 / A-02): the ONLY artifact access point of the vision_weights
-// subcase. Real mode loads safetensors + vision weights from `model_dir`.
-// Mock mode (QWENGINE_QA01_MOCK_LOADER=1 — host-only, requires full FINAL_LIVE
-// authorization enforced by the caller) increments the call counter, prints the
-// instrumented mock markers and NEVER opens a file: it proves the boundary is
-// reached exactly once and only after fixture validation, without touching real
-// weights. `fixture_validated` is fail-closed: artifact access is refused before
-// the mandatory fixture has been validated.
+// QA01-R01B-R02 (B-R02-03 / B2-03): the ONLY artifact access point of the
+// vision_weights subcase — and it is REAL-MODE ONLY now. It takes the fully
+// validated golden fixture OBJECT from the shared typed boundary
+// (qa01::validate_golden_fixture), so the fail-closed ordering is carried by
+// the type instead of a caller-supplied `fixture_validated` boolean (the
+// pre-R02 mock path passed that boolean as a literal). There is NO mock mode
+// here: mock qualification lives exclusively in the PRE_LIVE
+// vision_fixture_mock subcase (qa01::run_validated_mock in
+// tests/qa01_golden_fixture.h), which never opens a file and is structurally
+// separated from this FINAL_LIVE path. Mock substitution under this identity
+// is refused by the caller before any fixture is resolved.
 // ---------------------------------------------------------------------------
 struct VisionArtifactBoundary {
     int load_calls = 0;
@@ -195,19 +162,16 @@ struct VisionArtifacts {
     std::unique_ptr<VisionWeights> weights;
 };
 
-void load_vision_artifacts(const std::string& model_dir, bool mock_mode, bool fixture_validated,
+void load_vision_artifacts(const std::string& model_dir,
+                           const qa01::GoldenFixture& validated_golden,
                            VisionArtifactBoundary* boundary, VisionArtifacts* out) {
     require(boundary != nullptr && out != nullptr, "load_vision_artifacts: null out param");
-    require(fixture_validated,
-            "load_vision_artifacts: refused before fixture validation (fail-closed ordering)");
+    // Fail-closed ordering guard: a default-constructed fixture (never through
+    // the typed validator) carries zero patches and is refused here.
+    require(validated_golden.img_patches_n >= 1 && validated_golden.vid_patches_n >= 1,
+            "load_vision_artifacts: refused without a validated golden fixture "
+            "(fail-closed ordering)");
     boundary->load_calls += 1;
-    if (mock_mode) {
-        std::printf("QA01-MOCK-BOUNDARY: vision_weights — mock loader boundary reached after "
-                    "fixture validation; model dir %s never opened\n",
-                    model_dir.c_str());
-        std::printf("QA01-MOCK-CALLS=%d\n", boundary->load_calls);
-        return;  // out stays empty: the mock proves the callback ordering, not the encoder
-    }
     out->model   = std::make_unique<SafetensorsModel>(std::filesystem::path(model_dir));
     out->weights = std::make_unique<VisionWeights>(VisionWeights::load(*out->model, 8));
 }
@@ -461,12 +425,19 @@ int main(int argc, char** argv) {
         {"mrope_parity", qa01::Phase::kPreLive,
          "3D MRoPE QSA + decode rope_delta + indexer ring_mrope vs the independent synthetic "
          "oracle fixture (fixture-gated via QWENGINE_VISION_MROPE_ORACLE; a missing mandatory "
-         "fixture is BLOCKED, never PASS)"},
+         "fixture is BLOCKED, never PASS; the parser enforces the exact mandatory six-case "
+         "inventory — QA01-R01B-R02 / B-R02-01)"},
+        {"vision_fixture_mock", qa01::Phase::kPreLive,
+         "PRE_LIVE mock qualification (QA01-R01B-R02 / B-R02-03): the synthetic legacy golden "
+         "fixture (QWENGINE_VISION_GOLDEN) is validated by the shared typed boundary and handed "
+         "to an injected host mock exactly once; no model artifact is opened, the FINAL_LIVE "
+         "gate is never called and QWENGINE_MODEL_DIR is never read"},
         {"vision_weights", qa01::Phase::kFinalLive,
          "image/video ViT encode vs golden with real vision weights; FINAL_LIVE: explicit "
-         "--subcase + QWENGINE_ALLOW_FINAL_LIVE=1 + QWENGINE_MODEL_DIR (+ QWENGINE_VISION_GOLDEN "
-         "real mode; mock loader mode QWENGINE_QA01_MOCK_LOADER=1 uses the synthetic oracle and "
-         "never opens a file)"},
+         "--subcase + QWENGINE_ALLOW_FINAL_LIVE=1 + QWENGINE_MODEL_DIR + QWENGINE_VISION_GOLDEN "
+         "(golden validated host-side by the shared typed boundary before any CUDA context). "
+         "Mock substitution (QWENGINE_QA01_MOCK_LOADER, any value) is REFUSED under this "
+         "identity — mock qualification belongs to the PRE_LIVE vision_fixture_mock subcase"},
     };
     const std::string sel = qa01::select_subcase(argc, argv, kSubcases);
     // QA01-R01A (review finding R01): default dispatch is structurally
@@ -483,19 +454,25 @@ int main(int argc, char** argv) {
     if (default_dispatch) qa01::note_structural_deferrals(kSubcases, &ledger);
 
     // -----------------------------------------------------------------------
-    // HOST-ONLY PHASE (QA01-R01B / B-03): every gate, fixture resolution and
-    // fixture validation happens before any CUDA context, stream or device
-    // buffer exists. A malformed fixture fails even on hosts without a GPU, and
-    // the bounded parser (tests/qa01_mrope_oracle.h) rejects bad magic /
-    // truncation / trailing bytes / overflow values / non-finite references /
-    // formula deviations with explicit diagnostics BEFORE any large allocation.
-    // Each subcase resolves its own fixture independently (R02) and records its
-    // own outcome (R03) — one subcase's failure never short-circuits another.
+    // HOST-ONLY PHASE (QA01-R01B / B-03; QA01-R01B-R02 / B-R02-01..03): every
+    // gate, fixture resolution and fixture validation happens before any CUDA
+    // context, stream or device buffer exists. A malformed fixture fails even
+    // on hosts without a GPU: the bounded parser (tests/qa01_mrope_oracle.h)
+    // rejects bad magic / truncation / trailing bytes / overflow values /
+    // non-finite references / formula deviations / non-canonical fields /
+    // inventory violations with explicit diagnostics BEFORE any large
+    // allocation, and the shared typed golden boundary
+    // (tests/qa01_golden_fixture.h) rejects truncated headers / unbounded
+    // counts / grid-merge mismatches / odd grids / non-finite tensors before
+    // any resize, GPU use or loader. Each subcase resolves its own fixture
+    // independently (R02) and records its own outcome (R03) — one subcase's
+    // failure never short-circuits another.
     // -----------------------------------------------------------------------
-    bool oracle_ready = false;  // mrope_parity: fixture parsed + all three kinds present
-    bool golden_ready = false;  // vision_weights real mode: golden parsed host-side
+    bool oracle_ready = false;  // mrope_parity: fixture parsed (parser enforces the exact
+                                // mandatory six-case inventory — QA01-R01B-R02 / B-R02-01)
+    bool golden_ready = false;  // vision_weights real mode: golden typed-validated host-side
     std::string model_dir;      // vision_weights authorized artifact dir
-    std::unique_ptr<GoldenFixture> golden;
+    std::unique_ptr<qa01::GoldenFixture> golden;
     std::unique_ptr<qa01::MropeOracleFixture> oracle;
 
     if (want_pre("mrope_parity")) {
@@ -503,21 +480,14 @@ int main(int argc, char** argv) {
             qa01::gate_fixture("mrope_parity", "QWENGINE_VISION_MROPE_ORACLE");
         if (f.decision == qa01::FixtureDecision::kExecute) {
             try {
+                // QA01-R01B-R02 (B-R02-01): the parser itself enforces the exact
+                // mandatory six-case inventory (62/63 straddle splits, 0/-34/+5
+                // decode deltas, canonical fields, bounded checked arithmetic),
+                // so the old call-site "at least one of each kind" check is
+                // subsumed and removed — a fixture that omits, duplicates or
+                // alters a mandatory case can never reach execution.
                 oracle = std::make_unique<qa01::MropeOracleFixture>(
                     qa01::parse_mrope_oracle(f.path));
-                // Semantic completeness: all three MRoPE paths must be exercised by
-                // the supplied fixture, otherwise the subcase cannot PASS honestly.
-                bool has_qsa = false, has_split = false, has_decode = false;
-                for (const auto& c : oracle->cases) {
-                    if (c.kind == qa01::kOracleQsaGrid)            has_qsa    = true;
-                    else if (c.kind == qa01::kOracleIndexerSplit)  has_split  = true;
-                    else                                           has_decode = true;
-                }
-                if (!has_qsa || !has_split || !has_decode) {
-                    throw std::runtime_error("oracle fixture must contain at least one case of "
-                                             "each kind (qsa_grid, indexer_split, decode_delta) "
-                                             "so that all three MRoPE paths are exercised");
-                }
                 oracle_ready = true;
             } catch (const std::exception& e) {
                 std::fprintf(stderr, "FAIL test_vision_mrope: %s\n", e.what());
@@ -525,6 +495,44 @@ int main(int argc, char** argv) {
             }
         } else {
             ledger.record("mrope_parity",
+                          f.decision == qa01::FixtureDecision::kFailedMissing
+                              ? qa01::Outcome::kFailed
+                              : qa01::Outcome::kBlocked);
+        }
+    }
+
+    // QA01-R01B-R02 (B-R02-03 / B2-03): the PRE_LIVE mock subcase. Pure host
+    // and structurally model-free: the synthetic legacy golden fixture is
+    // resolved through the fixture gate, validated by the shared typed
+    // boundary and handed to the injected host mock exactly once. This block
+    // never reads QWENGINE_MODEL_DIR, never calls the FINAL_LIVE gate and
+    // never reaches a real loader — even under a contaminated environment —
+    // and an invalid fixture yields ZERO mock callbacks.
+    if (want("vision_fixture_mock")) {
+        const qa01::FixtureResult f =
+            qa01::gate_fixture("vision_fixture_mock", "QWENGINE_VISION_GOLDEN");
+        if (f.decision == qa01::FixtureDecision::kExecute) {
+            const qa01::GoldenValidation v = qa01::validate_golden_fixture(f.path);
+            if (!v.ok) {
+                std::fprintf(stderr,
+                             "FAIL test_vision_mrope: golden fixture validation failed (zero "
+                             "mock callbacks): %s\n", v.error.c_str());
+                ledger.record("vision_fixture_mock", qa01::Outcome::kFailed);
+            } else {
+                try {
+                    qa01::MockLoaderBoundary boundary;
+                    qa01::run_validated_mock(v.fixture, "vision_fixture_mock", f.path, &boundary);
+                    require(boundary.load_calls == 1,
+                            "mock loader must be invoked exactly once");
+                    qa01::mock_assert("vision_fixture_mock", "callback-exactly-once");
+                    ledger.record("vision_fixture_mock", qa01::Outcome::kExecuted);
+                } catch (const std::exception& e) {
+                    std::fprintf(stderr, "FAIL test_vision_mrope: %s\n", e.what());
+                    ledger.record("vision_fixture_mock", qa01::Outcome::kFailed);
+                }
+            }
+        } else {
+            ledger.record("vision_fixture_mock",
                           f.decision == qa01::FixtureDecision::kFailedMissing
                               ? qa01::Outcome::kFailed
                               : qa01::Outcome::kBlocked);
@@ -541,55 +549,52 @@ int main(int argc, char** argv) {
         } else if (g.decision == qa01::GateDecision::kBlocked) {
             ledger.record("vision_weights", qa01::Outcome::kBlocked);
         } else {
-            // kExecute: authorized. Instrumented boundary (R01): entering the
-            // artifact/fixture access point.
-            qa01::note_boundary("vision_weights", "QWENGINE_MODEL_DIR", g.path);
-            model_dir = g.path;
-
+            // kExecute: authorized.
+            // QA01-R01B-R02 (B-R02-03): mock substitution is REFUSED under the
+            // FINAL_LIVE identity. The pre-R02 mock branch could record
+            // `vision_weights` kExecuted with zero encoder/real-golden
+            // assertions — the same FINAL_LIVE test identity returning rc=0 on
+            // a mock callback alone (a false green). Now ANY
+            // QWENGINE_QA01_MOCK_LOADER value fails closed here: "1" is a mock
+            // request under a real-qualification identity (refused), any other
+            // value is a malformed option (refused — never a fallback to real
+            // mode). Zero mock callbacks, no fixture resolved, no loader
+            // invoked, never PASS. Mock qualification lives exclusively in
+            // the PRE_LIVE vision_fixture_mock subcase.
             std::string mock_flag;
-            const bool mock_mode =
-                qa01::env_set("QWENGINE_QA01_MOCK_LOADER", &mock_flag) && mock_flag == "1";
-            if (mock_mode) {
-                // Mock loader boundary (B-04 / A-02): the synthetic oracle is the
-                // only fixture class available on the host; QWENGINE_VISION_GOLDEN
-                // is NOT consulted in mock mode. The fixture must be fully
-                // validated BEFORE the mock callback (fail-closed ordering), and
-                // the mock never opens a file.
-                const qa01::FixtureResult f =
-                    qa01::gate_fixture("vision_weights", "QWENGINE_VISION_MROPE_ORACLE");
-                if (f.decision != qa01::FixtureDecision::kExecute) {
-                    ledger.record("vision_weights",
-                                  f.decision == qa01::FixtureDecision::kFailedMissing
-                                      ? qa01::Outcome::kFailed
-                                      : qa01::Outcome::kBlocked);
-                } else {
-                    try {
-                        const qa01::MropeOracleFixture validated =
-                            qa01::parse_mrope_oracle(f.path);
-                        (void)validated;
-                        VisionArtifactBoundary boundary;
-                        VisionArtifacts artifacts;
-                        load_vision_artifacts(model_dir, /*mock_mode=*/true,
-                                              /*fixture_validated=*/true, &boundary, &artifacts);
-                        require(boundary.load_calls == 1,
-                                "mock loader must be invoked exactly once");
-                        ledger.record("vision_weights", qa01::Outcome::kExecuted);
-                    } catch (const std::exception& e) {
-                        std::fprintf(stderr, "FAIL test_vision_mrope: %s\n", e.what());
-                        ledger.record("vision_weights", qa01::Outcome::kFailed);
-                    }
-                }
+            if (qa01::env_set("QWENGINE_QA01_MOCK_LOADER", &mock_flag)) {
+                std::fprintf(stderr,
+                             "FAIL(guard): vision_weights — QWENGINE_QA01_MOCK_LOADER=%s: mock "
+                             "substitution is refused under the FINAL_LIVE identity%s (a real "
+                             "qualification may never PASS on a mock callback alone; mock "
+                             "qualification belongs to the PRE_LIVE vision_fixture_mock "
+                             "subcase). Zero mock callbacks, no fixture resolved, no loader "
+                             "invoked.\n",
+                             mock_flag.c_str(),
+                             mock_flag == "1"
+                                 ? ""
+                                 : " (malformed mock option — fail closed, never a fallback to "
+                                   "real mode)");
+                ledger.record("vision_weights", qa01::Outcome::kFailed);
             } else {
-                // Real mode: the golden fixture is resolved HERE, independently of
-                // mrope_parity (R02), and loaded host-side before any CUDA context.
+                // Real mode: the golden fixture is resolved HERE, independently
+                // of mrope_parity (R02), and validated host-side by the shared
+                // typed boundary (B-R02-02) BEFORE any CUDA context. The
+                // instrumented boundary marker (R01) is printed only when real
+                // access is actually entered — never for a refused mock.
+                qa01::note_boundary("vision_weights", "QWENGINE_MODEL_DIR", g.path);
+                model_dir = g.path;
                 const qa01::FixtureResult f =
                     qa01::gate_fixture("vision_weights", "QWENGINE_VISION_GOLDEN");
                 if (f.decision == qa01::FixtureDecision::kExecute) {
-                    try {
-                        golden       = std::make_unique<GoldenFixture>(load_golden(f.path));
+                    const qa01::GoldenValidation v = qa01::validate_golden_fixture(f.path);
+                    if (v.ok) {
+                        golden       = std::make_unique<qa01::GoldenFixture>(std::move(v.fixture));
                         golden_ready = true;
-                    } catch (const std::exception& e) {
-                        std::fprintf(stderr, "FAIL test_vision_mrope: %s\n", e.what());
+                    } else {
+                        std::fprintf(stderr,
+                                     "FAIL test_vision_mrope: golden fixture validation failed: "
+                                     "%s\n", v.error.c_str());
                         ledger.record("vision_weights", qa01::Outcome::kFailed);
                     }
                 } else {
@@ -672,14 +677,15 @@ int main(int argc, char** argv) {
 
     if (run_vision) {
         try {
-            const GoldenFixture& g = *golden;
+            const qa01::GoldenFixture& g = *golden;
             // Real artifact access happens ONLY here — the single access point
-            // (load_vision_artifacts), reached only after every gate and fixture
-            // validation passed. Default dispatch structurally never reaches it.
+            // (load_vision_artifacts, real-mode only since QA01-R01B-R02),
+            // reached only after every gate and the typed fixture validation
+            // passed. Default dispatch structurally never reaches it, and the
+            // PRE_LIVE mock subcase has no path into it.
             VisionArtifactBoundary boundary;
             VisionArtifacts artifacts;
-            load_vision_artifacts(model_dir, /*mock_mode=*/false, /*fixture_validated=*/true,
-                                  &boundary, &artifacts);
+            load_vision_artifacts(model_dir, g, &boundary, &artifacts);
             require(boundary.load_calls == 1,
                     "vision artifact loader must be invoked exactly once");
             require(artifacts.weights != nullptr && artifacts.weights->loaded(),

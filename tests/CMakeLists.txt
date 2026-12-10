@@ -64,6 +64,29 @@ target_link_libraries(test_vision_mrope PRIVATE
 add_executable(t00_repro test_t00_repro.cpp)
 qwengine_internal_includes(t00_repro)
 
+# QA01-R01B-R02 (B2-01/B2-02/B2-03): host-only fixture-boundary unit test —
+# the bounded QWMO parser (mandatory six-case inventory, INT32_MIN/MAX delta
+# classes, per-factor grid bounds, canonical fields), the typed legacy-golden
+# validator and the injected mock boundary. No CUDA, no model, no library
+# links (t00_repro pattern); fixtures are supplied from the sanctioned
+# generator via qa01_oracle_host_selftest.py. Built with UBSan when the
+# compiler supports it so the wrapper proves signed-UB absence with
+# UBSAN_OPTIONS=halt_on_error=1 ("if available", B2-01).
+add_executable(qa01_oracle_host_test qa01_oracle_host_test.cpp)
+qwengine_internal_includes(qa01_oracle_host_test)
+include(CheckCXXCompilerFlag)
+check_cxx_compiler_flag(-fsanitize=undefined QA01_UBSAN_COMPILE)
+check_cxx_compiler_flag(-fno-sanitize-recover=all QA01_UBSAN_NO_RECOVER)
+if(QA01_UBSAN_COMPILE AND QA01_UBSAN_NO_RECOVER)
+  target_compile_options(qa01_oracle_host_test PRIVATE
+    -fsanitize=undefined -fno-sanitize-recover=all)
+  target_link_options(qa01_oracle_host_test PRIVATE -fsanitize=undefined)
+  message(STATUS "QA01: qa01_oracle_host_test built WITH UBSan instrumentation")
+else()
+  message(STATUS "QA01: UBSan unavailable for qa01_oracle_host_test — building WITHOUT "
+                 "sanitizer instrumentation (B2-01 'if available'; recorded in evidence)")
+endif()
+
 # ------------------------------------------------------------------------------------------------
 # QA01: phase classification, subcase registration and the required-test inventory.
 #
@@ -121,7 +144,15 @@ set_tests_properties(text_and_spec.frontend loop.loop_weights_real
 # step 3); a missing mandatory fixture is BLOCKED (nonzero), never PASS.
 add_test(NAME vision_mrope.embed_inject COMMAND test_vision_mrope --subcase embed_inject)
 add_test(NAME vision_mrope.mrope_parity COMMAND test_vision_mrope --subcase mrope_parity)
+# QA01-R01B-R02 (B-R02-03 / B2-03): the PRE_LIVE mock qualification subcase —
+# distinct result ID; the synthetic legacy golden is validated by the shared
+# typed boundary and handed to the injected host mock exactly once. Mock
+# substitution under the FINAL_LIVE vision_weights identity is refused, so
+# this is the ONLY entry through which a mock callback can produce a result.
+add_test(NAME vision_mrope.vision_fixture_mock
+  COMMAND test_vision_mrope --subcase vision_fixture_mock)
 set_tests_properties(vision_mrope.embed_inject vision_mrope.mrope_parity
+                     vision_mrope.vision_fixture_mock
   PROPERTIES LABELS "PRE_LIVE")
 
 # ------------------------------------------------------------------------------------------------
@@ -168,6 +199,15 @@ qa01_add_python_test(t00_manifest_selftest SCRIPT t00_manifest_check_selftest.py
 qa01_add_python_test(qa01_guard_selftest
   SCRIPT qa01_guard_selftest.py
   ARGS --tests-dir "$<TARGET_FILE_DIR:test_loop>"
+       --generator "${CMAKE_CURRENT_SOURCE_DIR}/qa01_mrope_reference.py")
+
+# QA01-R01B-R02 (B2-01/B2-02/B2-03): host-only wrapper for the fixture-boundary
+# unit test binary — supplies every fixture from the sanctioned generator, runs
+# the binary with UBSAN_OPTIONS=halt_on_error=1 and asserts the full pass
+# (valid controls + every malformed class + mock-boundary ordering).
+qa01_add_python_test(qa01_oracle_host_selftest
+  SCRIPT qa01_oracle_host_selftest.py
+  ARGS --tests-dir "$<TARGET_FILE_DIR:test_vision_mrope>"
        --generator "${CMAKE_CURRENT_SOURCE_DIR}/qa01_mrope_reference.py")
 
 # QA01-R01B (B-01): the independent, deterministic, model-free MRoPE reference
