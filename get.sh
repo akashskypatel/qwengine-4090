@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # One-line install:
-#   curl -fsSL https://raw.githubusercontent.com/kursadrrr/qwengine-ada/main/get.sh | bash
-# Clones qwengine-ada to ~/qwengine-ada (or $QWENGINE_DIR) and opens its interactive menu:
+#   curl -fsSL https://raw.githubusercontent.com/akashskypatel/qwengine-4090/akashskypatel/qwengine-4090/get.sh | bash
+# Clones qwengine-4090 to ~/qwengine-4090 (or $QWENGINE_DIR) and opens its interactive menu:
 # choose 1 to install, then 3 to start the server (or 5 to install ~/.local/bin/qwengine).
 # Everything happens inside main, which runs only once this whole file has been downloaded.
 set -euo pipefail
 
 main() {
-  local repo=https://github.com/kursadrrr/qwengine-ada.git
-  local dir="${QWENGINE_DIR:-$HOME/qwengine-ada}"
+  local repo=https://github.com/akashskypatel/qwengine-4090.git
+  local dir="${QWENGINE_DIR:-$HOME/qwengine-4090}"
+  local branch="${QWENGINE_BRANCH:-akashskypatel/qwengine-4090}"
 
   if [[ "$(uname -s)" != Linux || "$(uname -m)" != x86_64 ]]; then
-    echo "This installer needs Linux x86_64 with an NVIDIA Ada Lovelace (sm_89, >= 16 GB) or Blackwell (sm_120a, >= 32 GB) GPU." >&2
+    echo "This installer needs Linux x86_64 with an NVIDIA GPU (recommended >= 24 GB VRAM: RTX 3090 / 4090 / 5090)." >&2
     exit 1
   fi
   if ! command -v git >/dev/null; then
@@ -20,14 +21,22 @@ main() {
   fi
 
   if [[ -e "$dir" ]]; then
-    if [[ "$(git -C "$dir" remote get-url origin 2>/dev/null)" != *qwengine* ]]; then
-      echo "$dir exists and is not qwengine-ada. Choose another folder: curl ... | QWENGINE_DIR=/path/to/folder bash" >&2
+    local origin
+    origin="$(git -C "$dir" remote get-url origin 2>/dev/null || true)"
+    case "${origin%.git}" in
+      https://github.com/akashskypatel/qwengine-4090|git@github.com:akashskypatel/qwengine-4090|ssh://git@github.com/akashskypatel/qwengine-4090) ;;
+      *)
+      echo "$dir exists and is not qwengine-4090. Choose another folder: curl ... | QWENGINE_DIR=/path/to/folder bash" >&2
+      exit 1 ;;
+    esac
+    if [[ "$(git -C "$dir" symbolic-ref --quiet --short HEAD 2>/dev/null || true)" != "$branch" ]]; then
+      echo "Existing checkout is not on $branch. Switch branches explicitly or set QWENGINE_BRANCH." >&2
       exit 1
     fi
     echo "Using the checkout already in $dir (menu option 4 updates it)."
   else
-    echo "Cloning qwengine-ada to $dir ..."
-    git clone --quiet "$repo" "$dir"
+    echo "Cloning qwengine-4090 to $dir ..."
+    git clone --quiet --branch "$branch" "$repo" "$dir"
   fi
 
   # Piped into bash, standard input is this script, not the keyboard: give the menu the terminal.

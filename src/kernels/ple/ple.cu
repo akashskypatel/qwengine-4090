@@ -5,6 +5,7 @@
 #include "core/device.h"
 #include "core/model_dims.h"
 #include "kernels/common/math.h"
+#include "kernels/common/nvfp4_codec.cuh"
 #include "kernels/common/pdl.cuh"
 
 #include <cuda_fp8.h>
@@ -47,15 +48,11 @@ __launch_bounds__(kDequantThreads) __global__
     __align__(16) __nv_bfloat16 out[8];
 #pragma unroll
     for (int i = 0; i < 2; ++i) {
-        __nv_fp8x2_e4m3 lo, hi;
-        lo.__x         = static_cast<__nv_fp8x2_storage_t>(words[i] & 0xffffu);
-        hi.__x         = static_cast<__nv_fp8x2_storage_t>(words[i] >> 16);
-        const float2 a = static_cast<float2>(lo);
-        const float2 b = static_cast<float2>(hi);
-        out[4 * i + 0] = __float2bfloat16_rn(a.x * scale);
-        out[4 * i + 1] = __float2bfloat16_rn(a.y * scale);
-        out[4 * i + 2] = __float2bfloat16_rn(b.x * scale);
-        out[4 * i + 3] = __float2bfloat16_rn(b.y * scale);
+        const float4 f = float4_from_e4m3x4(words[i]);
+        out[4 * i + 0] = __float2bfloat16_rn(f.x * scale);
+        out[4 * i + 1] = __float2bfloat16_rn(f.y * scale);
+        out[4 * i + 2] = __float2bfloat16_rn(f.z * scale);
+        out[4 * i + 3] = __float2bfloat16_rn(f.w * scale);
     }
     *reinterpret_cast<uint4*>(E + static_cast<std::int64_t>(t) * kHidden + tid * 8) =
         *reinterpret_cast<const uint4*>(out);
@@ -102,15 +99,11 @@ __launch_bounds__(kDequantThreads) __global__ void ple_gather_dequant_fp8_kernel
     __align__(16) __nv_bfloat16 out[8];
 #pragma unroll
     for (int i = 0; i < 2; ++i) {
-        __nv_fp8x2_e4m3 lo, hi;
-        lo.__x         = static_cast<__nv_fp8x2_storage_t>(words[i] & 0xffffu);
-        hi.__x         = static_cast<__nv_fp8x2_storage_t>(words[i] >> 16);
-        const float2 a = static_cast<float2>(lo);
-        const float2 b = static_cast<float2>(hi);
-        out[4 * i + 0] = __float2bfloat16_rn(a.x * scale);
-        out[4 * i + 1] = __float2bfloat16_rn(a.y * scale);
-        out[4 * i + 2] = __float2bfloat16_rn(b.x * scale);
-        out[4 * i + 3] = __float2bfloat16_rn(b.y * scale);
+        const float4 f = float4_from_e4m3x4(words[i]);
+        out[4 * i + 0] = __float2bfloat16_rn(f.x * scale);
+        out[4 * i + 1] = __float2bfloat16_rn(f.y * scale);
+        out[4 * i + 2] = __float2bfloat16_rn(f.z * scale);
+        out[4 * i + 3] = __float2bfloat16_rn(f.w * scale);
     }
     *reinterpret_cast<uint4*>(E + static_cast<std::int64_t>(t) * kHidden + tid * 8) =
         *reinterpret_cast<const uint4*>(out);

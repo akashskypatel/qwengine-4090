@@ -2,6 +2,7 @@
 
 #include "core/device.h"
 #include "kernels/common/math.h"
+#include "kernels/common/nvfp4_codec.cuh"
 #include "kernels/common/score_id_order.cuh"
 #include "kernels/common/warp.cuh"
 #include "kernels/head/sampling_device.cuh"
@@ -800,15 +801,11 @@ __launch_bounds__(128) __global__
         float wf[16];
 #pragma unroll
         for (int i = 0; i < 4; ++i) {
-            __nv_fp8x2_e4m3 lo, hi;
-            lo.__x        = static_cast<__nv_fp8x2_storage_t>(words[i] & 0xffffu);
-            hi.__x        = static_cast<__nv_fp8x2_storage_t>(words[i] >> 16);
-            const float2 a = static_cast<float2>(lo);
-            const float2 b = static_cast<float2>(hi);
-            wf[4 * i + 0] = a.x;
-            wf[4 * i + 1] = a.y;
-            wf[4 * i + 2] = b.x;
-            wf[4 * i + 3] = b.y;
+            const float4 f = float4_from_e4m3x4(words[i]);
+            wf[4 * i + 0] = f.x;
+            wf[4 * i + 1] = f.y;
+            wf[4 * i + 2] = f.z;
+            wf[4 * i + 3] = f.w;
         }
 #pragma unroll
         for (int s = 0; s < MaxRows; ++s) {

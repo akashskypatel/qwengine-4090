@@ -19,9 +19,7 @@ namespace qwengine::kernels {
 namespace detail {
 
 __device__ __forceinline__ float decode_nvfp4_e4m3(std::uint8_t storage) {
-    __nv_fp8x2_e4m3 value;
-    value.__x = static_cast<std::uint16_t>(storage) | (static_cast<std::uint16_t>(storage) << 8);
-    return static_cast<float2>(value).x;
+    return float2_from_e4m3x2(static_cast<std::uint16_t>(storage)).x;
 }
 
 __device__ __forceinline__ void
@@ -53,16 +51,14 @@ pack_nvfp4_e2m1x16(const float2 (&values)[8], std::uint32_t& codes_lo, std::uint
                    "f"(values[4].x), "f"(values[4].y), "f"(values[5].x), "f"(values[5].y),
                    "f"(values[6].x), "f"(values[6].y), "f"(values[7].x), "f"(values[7].y));
 #else
-    const std::uint32_t b0 = nvfp4_f32x2_to_e2m1x2(values[0].x, values[0].y);
-    const std::uint32_t b1 = nvfp4_f32x2_to_e2m1x2(values[1].x, values[1].y);
-    const std::uint32_t b2 = nvfp4_f32x2_to_e2m1x2(values[2].x, values[2].y);
-    const std::uint32_t b3 = nvfp4_f32x2_to_e2m1x2(values[3].x, values[3].y);
-    const std::uint32_t b4 = nvfp4_f32x2_to_e2m1x2(values[4].x, values[4].y);
-    const std::uint32_t b5 = nvfp4_f32x2_to_e2m1x2(values[5].x, values[5].y);
-    const std::uint32_t b6 = nvfp4_f32x2_to_e2m1x2(values[6].x, values[6].y);
-    const std::uint32_t b7 = nvfp4_f32x2_to_e2m1x2(values[7].x, values[7].y);
-    codes_lo = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
-    codes_hi = b4 | (b5 << 8) | (b6 << 16) | (b7 << 24);
+    codes_lo = static_cast<std::uint32_t>(quant_e2m1_pair_sw(values[0].x, values[0].y)) |
+               (static_cast<std::uint32_t>(quant_e2m1_pair_sw(values[1].x, values[1].y)) << 8) |
+               (static_cast<std::uint32_t>(quant_e2m1_pair_sw(values[2].x, values[2].y)) << 16) |
+               (static_cast<std::uint32_t>(quant_e2m1_pair_sw(values[3].x, values[3].y)) << 24);
+    codes_hi = static_cast<std::uint32_t>(quant_e2m1_pair_sw(values[4].x, values[4].y)) |
+               (static_cast<std::uint32_t>(quant_e2m1_pair_sw(values[5].x, values[5].y)) << 8) |
+               (static_cast<std::uint32_t>(quant_e2m1_pair_sw(values[6].x, values[6].y)) << 16) |
+               (static_cast<std::uint32_t>(quant_e2m1_pair_sw(values[7].x, values[7].y)) << 24);
 #endif
 }
 
@@ -138,17 +134,28 @@ __device__ __forceinline__ int4 kv_cache_nvfp4_dequant_f16x8(const std::uint8_t*
     // in FP16 (at most four product fraction bits and magnitude <= 2688). Half2 multiplication is
     // therefore the exact FP16 expansion boundary, not an additional approximation.
     const std::uint32_t packed = load_vec<std::uint32_t>(codes);
-    const std::uint8_t* bytes  = reinterpret_cast<const std::uint8_t*>(&packed);
     __nv_fp8_e4m3 encoded_scale;
     encoded_scale.__x    = scale_code;
     const __half scale   = static_cast<__half>(encoded_scale);
     const __half2 scale2 = __halves2half2(scale, scale);
     unsigned half_bits[4];
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
+    const std::uint8_t* bytes = reinterpret_cast<const std::uint8_t*>(&packed);
 #pragma unroll
     for (int pair = 0; pair < 4; ++pair) {
-        const __half2 value = __hmul2(nvfp4_e2m1x2_to_half2(bytes[pair]), scale2);
+        const __half2 value = __hmul2(half2_from_e2m1x2(bytes[pair]), scale2);
         half_bits[pair]     = *reinterpret_cast<const unsigned*>(&value);
     }
+#else
+    std::uint32_t raw[4];
+    f16x2_from_e2m1x2_pair_sw(packed, raw[0], raw[1]);
+    f16x2_from_e2m1x2_pair_sw(packed >> 16, raw[2], raw[3]);
+#pragma unroll
+    for (int pair = 0; pair < 4; ++pair) {
+        const __half2 value = __hmul2(*reinterpret_cast<const __half2*>(&raw[pair]), scale2);
+        half_bits[pair]     = *reinterpret_cast<const unsigned*>(&value);
+    }
+#endif
     return make_int4(static_cast<int>(half_bits[0]), static_cast<int>(half_bits[1]),
                      static_cast<int>(half_bits[2]), static_cast<int>(half_bits[3]));
 }
@@ -160,18 +167,31 @@ struct KVCacheNvfp4DequantizedF16x16 {
 
 __device__ __forceinline__ KVCacheNvfp4DequantizedF16x16
 kv_cache_nvfp4_dequant_f16x16(const std::uint8_t* codes, std::uint8_t scale_code) {
-    const int2 packed         = load_vec<int2>(codes);
-    const std::uint8_t* bytes = reinterpret_cast<const std::uint8_t*>(&packed);
+    const uint2 packed = load_vec<uint2>(codes);
     __nv_fp8_e4m3 encoded_scale;
     encoded_scale.__x    = scale_code;
     const __half scale   = static_cast<__half>(encoded_scale);
     const __half2 scale2 = __halves2half2(scale, scale);
     unsigned half_bits[8];
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
+    const std::uint8_t* bytes = reinterpret_cast<const std::uint8_t*>(&packed);
 #pragma unroll
     for (int pair = 0; pair < 8; ++pair) {
-        const __half2 value = __hmul2(nvfp4_e2m1x2_to_half2(bytes[pair]), scale2);
+        const __half2 value = __hmul2(half2_from_e2m1x2(bytes[pair]), scale2);
         half_bits[pair]     = *reinterpret_cast<const unsigned*>(&value);
     }
+#else
+    std::uint32_t raw[8];
+    f16x2_from_e2m1x2_pair_sw(packed.x, raw[0], raw[1]);
+    f16x2_from_e2m1x2_pair_sw(packed.x >> 16, raw[2], raw[3]);
+    f16x2_from_e2m1x2_pair_sw(packed.y, raw[4], raw[5]);
+    f16x2_from_e2m1x2_pair_sw(packed.y >> 16, raw[6], raw[7]);
+#pragma unroll
+    for (int pair = 0; pair < 8; ++pair) {
+        const __half2 value = __hmul2(*reinterpret_cast<const __half2*>(&raw[pair]), scale2);
+        half_bits[pair]     = *reinterpret_cast<const unsigned*>(&value);
+    }
+#endif
     return {
         make_int4(static_cast<int>(half_bits[0]), static_cast<int>(half_bits[1]),
                   static_cast<int>(half_bits[2]), static_cast<int>(half_bits[3])),

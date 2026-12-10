@@ -2,11 +2,11 @@
 
 # qwengine
 
-**High-throughput C++20 / CUDA inference engine for Qwen4-35B-A3B (NVFP4) on NVIDIA Blackwell.**
+**High-throughput C++20 / CUDA inference engine for Qwen4-35B-A3B (NVFP4) on NVIDIA Blackwell, Ada, and Ampere GPUs.**
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat-square)](LICENSE)
 [![CUDA](https://img.shields.io/badge/CUDA-13.4+-76B900.svg?style=flat-square&logo=nvidia&logoColor=white)](#requirements)
-[![Architecture](https://img.shields.io/badge/Arch-Blackwell_sm__120a-111111.svg?style=flat-square)](#requirements)
+[![Architecture](https://img.shields.io/badge/Arch-sm__86_|_sm__89_|_sm__120a-111111.svg?style=flat-square)](#requirements)
 [![NVFP4 Model](https://img.shields.io/badge/%F0%9F%A4%97-NVFP4_v3_Model-FFD21E.svg?style=flat-square)](https://huggingface.co/satellitedown/Qwen4-35B-A3B-NVFP4-Abliterated)
 [![GGUF Models](https://img.shields.io/badge/%F0%9F%A4%97-Imatrix_GGUFs-FFD21E.svg?style=flat-square)](https://huggingface.co/satellitedown/Qwen4-35B-A3B-Abliterated-GGUF)
 
@@ -14,9 +14,9 @@
 
 <br/>
 
-| Peak Decode (RTX 5090) | 256K Context VRAM | Cold Load Time | Actual Refusals (v3) |
+| RTX 5090 / 4090 / 3090 Peak | 256K Context VRAM | Cold Load Time | Actual Refusals (v3) |
 | :---: | :---: | :---: | :---: |
-| **1,449 tok/s** | **23.85 GiB** | **~4.1 s** | **0.9%** (`3/340`) |
+| **1,449 / 843 / 506 tok/s** | **22.5–23.9 GiB** | **~4–7 s** | **0.9%** (`3/340`) |
 
 </div>
 
@@ -27,10 +27,10 @@
 
 ## Quick Start
 
-Install `qwengine` with a self-contained private CUDA 13.4 toolchain and the pinned NVFP4 checkpoint (`46.1 GB`):
+Install `qwengine` with a self-contained private CUDA 13.4 toolchain, the pinned NVFP4 checkpoint (`46.1 GB`), and the **DFlash2** speculative drafter (`0.8 GB`, auto-enabled out of the box):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/satellitedown/qwengine/main/get.sh | bash
+curl -fsSL https://raw.githubusercontent.com/akashskypatel/qwengine-4090/akashskypatel/qwengine-4090/get.sh | bash
 ```
 
 Select **1** to build and download the model, then **5** to install the `qwengine` CLI:
@@ -45,9 +45,15 @@ qwengine update   # pull updates, rebuild, and delta-download only changed shard
 
 ### Requirements
 
-- **GPU:** NVIDIA Blackwell (`sm_120a`, >= 32 GB VRAM — e.g. RTX 5090 or RTX PRO 6000), driver >= 580 OR NVIDIA Ada Lovelace (`sm_89`, >= 24 GB VRAM — e.g. RTX 4090), driver >= 560
-- **RAM:** >= 32 GB (64 GB recommended on 32 GB GPUs; 48–96+ GB GPUs automatically hold the 19.1 GiB PLE table in VRAM)
+- **GPU:** NVIDIA GPU with >= 24 GB VRAM and driver >= 580 (CUDA 13.4):
+  - **Blackwell (`sm_120a`, >= 32 GB):** RTX 5090 / RTX PRO 6000 — native FP4/FP8/cluster/PDL kernels, `256K` default context (`23.85 GiB` VRAM)
+  - **Ada (`sm_89`, 24–48 GB):** RTX 4090 / L40S — native FP8 + bit-exact PRMT NVFP4 decode, `64K` default context on 24 GB (`20.91 GiB` VRAM with DFlash2; full `256K` `k8v8` fits at `22.45 GiB` with `--prefill-chunk 512`)
+  - **Ampere (`sm_86`, 24–48 GB):** RTX 3090 / 3090 Ti / RTX A6000 — Ampere BF16/FP16 MMA + bit-exact PRMT NVFP4 & fast FP8 decode, `64K` default context on 24 GB (`20.91 GiB` with DFlash2; `128K` `k8v4` at `21.32 GiB`; full `256K` `k8v8` at `22.45 GiB` with `--prefill-chunk 512`)
+  - The installer (`bash setup.sh`) auto-detects your GPU and lets you confirm or pick a target (`QWENGINE_CUDA_ARCH=auto|86|89|120a`).
+- **RAM:** >= 32 GB (64 GB recommended on 24–32 GB GPUs; 48–96+ GB GPUs automatically hold the 19.1 GiB PLE table in VRAM)
 - **OS:** Linux `x86_64`
+
+The GPU profiles and performance figures above are upstream configurations, not qualification results for this fork. Hybrid MoE/CPU offload is retained; actual RTX 4090 memory, performance and native Windows qualification remain governed by [the roadmap](docs/roadmap/README.md).
 
 ---
 
@@ -56,8 +62,8 @@ qwengine update   # pull updates, rebuild, and delta-download only changed shard
 | Capability | Details |
 | :--- | :--- |
 | **Zero-Conversion Loading** | Reads Hugging Face NVFP4 safetensors directly in ~4 s with all 10,240 MoE experts resident in VRAM. |
-| **Native DFlash2 Speculation** | 5-layer block-diffusion drafter (`--dflash-dir`) reaching **1,145–1,449 tok/s**; built-in MTP fallback when omitted. |
-| **256K Context in 32 GB** | `23.85 GiB` VRAM at 256K ctx with DFlash2; auto VRAM-resident PLE on 48–96+ GB GPUs, parallel `mmap` + pre-warming on 32 GB. |
+| **Native DFlash2 Speculation** | Auto-downloaded 5-layer block-diffusion drafter reaching **506 tok/s** (3090), **644–843 tok/s** (4090), and **1,145–1,449 tok/s** (5090); built-in MTP fallback when disabled. |
+| **256K Context in 24–32 GB** | `22.45 GiB` VRAM on 24 GB cards (3090/4090, auto host codebooks + `--prefill-chunk 512`) and `23.85 GiB` on 32 GB+; auto VRAM-resident PLE on 48–96+ GB GPUs. |
 | **Recurrent Looping (`--loop`)** | Native CUDA-graphed `T=2/3` Open-Channel v4 loop bridges (`22.8 MiB`) with DFlash2 & prefix-cache reuse; off by default. |
 | **OpenAI-Compatible API** | Streaming SSE `/v1/chat/completions`, `reasoning_effort` (`xhigh`/`high`/`low`/`off`), tool calling, and prefix caching. |
 | **Delta Model Upgrades** | `qwengine update` hashes local shards and downloads only changed files (~14.8 GB instead of 46.1 GB). |
@@ -75,6 +81,27 @@ Measured on a single **NVIDIA GeForce RTX 5090** (`sm_120a`, CUDA 13.4, `--kv k8
 | `coding-turn1` (sampled) | 330 tok/s | — | **882 tok/s** *(peak 1,032)* |
 | `pp4096 + tg256` | 381 tok/s | 656 tok/s | **1,274 tok/s** *(13.6K pp/s)* |
 | `pp32768 + tg256` | 365 tok/s | 1,346 tok/s | **1,449 tok/s** *(13.2K pp/s)* |
+
+Measured on a single **NVIDIA GeForce RTX 4090** (`sm_89`, 24 GB, CUDA 13.4, `--kv k8v8 --dense fp8 --ctx 65536 --prefill-chunk 2048`):
+
+| Workload | No Spec (`20.53 GiB`) | MTP (`21.14 GiB`) | DFlash2 (`20.91 GiB`) |
+| :--- | :---: | :---: | :---: |
+| `coding-turn1` (greedy) | 222 tok/s | 420 tok/s | **644 tok/s** |
+| `coding-turn2` (greedy) | 222 tok/s | 387 tok/s | **469 tok/s** |
+| `pp4096 + tg256` | 214 tok/s *(11.3K pp/s)* | 354 tok/s | **528 tok/s** *(11.1K pp/s)* |
+| `pp32768 + tg256` | 213 tok/s *(11.0K pp/s)* | **843 tok/s** | **835 tok/s** *(10.8K pp/s)* |
+
+Measured on a single **NVIDIA GeForce RTX 3090** (`sm_86`, 24 GB, CUDA 13.4, `--kv k8v8 --dense fp8 --ctx 65536 --prefill-chunk 2048`):
+
+| Workload | No Spec (`20.53 GiB`) | MTP (`21.14 GiB`) | DFlash2 (`20.91 GiB`) |
+| :--- | :---: | :---: | :---: |
+| `coding-turn1` (greedy) | 177 tok/s | 330 tok/s | **506 tok/s** |
+| `coding-turn2` (greedy) | 180 tok/s | 313 tok/s | **320 tok/s** |
+| `pp1024 + tg256` | 184 tok/s *(4.9K pp/s)* | — | — |
+| `pp4096 + tg256` | 178 tok/s *(5.0K pp/s)* | — | — |
+| `pp16384 + tg256` | 174 tok/s *(4.9K pp/s)* | — | — |
+
+> On 24 GB cards (RTX 3090 / 4090), DFlash2 automatically keeps its `242.5 MiB` selector codebooks in pinned host memory (`256.4 MiB` VRAM total), fitting **full `256K` `k8v8` + DFlash2** at **`22.45 GiB`** (`--ctx 262144 --prefill-chunk 512 --kv k8v8`) or **`128K` `k8v4` + DFlash2** at **`21.32 GiB`** (`--ctx 131072 --prefill-chunk 2048 --kv k8v4`).
 
 ---
 
@@ -128,11 +155,15 @@ unset QWENGINE_LOOP_DIR QWENGINE_LOOP_DEPTH && qwengine restart
 <summary><strong>Manual Build & Tests</strong></summary>
 
 ```bash
-# Release build
+# Release build — Blackwell sm_120a (RTX 5090 / PRO 6000)
 cmake --preset release -DCMAKE_CUDA_COMPILER=/opt/cuda/bin/nvcc
 cmake --build build -j
 
-# Unit & GPU kernel tests
+# Release build — Ampere sm_86 (RTX 3090 / 3090 Ti / A6000) or Ada sm_89 (RTX 4090)
+cmake --preset release-sm86 -DCMAKE_CUDA_COMPILER=/opt/cuda/bin/nvcc
+cmake --build --preset release-sm86 -j
+
+# Unit & GPU kernel tests (use dev-sm86 for sm_86)
 cmake --preset dev -DCMAKE_CUDA_COMPILER=/opt/cuda/bin/nvcc
 cmake --build build -j && ctest --preset dev --output-on-failure
 ```

@@ -111,7 +111,11 @@ void Forward::embed(const StepIo& io, cudaStream_t s) {
 void Forward::gr_front(const float* X, int32_t T, const float* hc_norm,
                        const __nv_bfloat16* inject, const Fp8Weight& down, cudaStream_t s) {
     Workspace& ws = *ctx_.ws;
-    if (!ctx_.dense_bf16 && ctx_.fp8_path != k::Fp8LinearPath::A8 && T <= k::kGrNormDownMaxTokens) {
+    // Hopper/Blackwell uses 4-CTA cluster gr_norm_down for T <= 16. Pre-sm_90 GPUs without
+    // clusters use single-CTA gr_norm_down for T <= 2 (saves 80 launches/step) and unfused
+    // gr_norm + kFp8N256K8192 for T >= 3 (avoids multi-token register/L2 pressure).
+    const int32_t max_fused = current_device_supports_cluster() ? k::kGrNormDownMaxTokens : 2;
+    if (!ctx_.dense_bf16 && ctx_.fp8_path != k::Fp8LinearPath::A8 && T <= max_fused) {
         k::gr_norm_down(X, T, hc_norm, inject, down.codes, down.scales, ws.Xn,
                         inject ? ws.inj : nullptr, ws.r, s);
         return;

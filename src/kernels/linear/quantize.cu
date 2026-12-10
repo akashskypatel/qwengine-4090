@@ -56,10 +56,6 @@ __global__ void quantize_fp8_row_kernel(const __nv_bfloat16* __restrict__ src, s
     }
 }
 
-__device__ __forceinline__ std::uint8_t quant_e2m1_pair(float lo, float hi) {
-    return nvfp4_f32x2_to_e2m1x2(lo, hi);
-}
-
 // One CTA per expert: pass 1 finds expert amax -> weight_scale_2; pass 2 quantizes every 16-elem
 // block into packed E2M1 codes [N][K/2] + E4M3 block scales [N][K/16].
 // If `interleave_gate_up` is true, src[e] is [2*I][K] = gate[0..I-1] | up[0..I-1] and dst rows are

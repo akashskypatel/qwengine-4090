@@ -1,27 +1,47 @@
-# Modified for qwengine-ada (RTX 4070 Ti Super sm_89 + Blackwell sm_120a support). See NOTICE.
+# Modified for qwengine from cinference:CMakeLists.txt @ 383e5db. See NOTICE.
+# qwengine-4090 defaults to Ada; other targets use upstream architecture dispatch.
 cmake_minimum_required(VERSION 3.28)
 
-# Support NVIDIA Ada Lovelace (89, default for qwengine-ada) and Blackwell (120a).
-if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-  set(CMAKE_CUDA_ARCHITECTURES 89 CACHE STRING "CUDA architectures to build (89 or 120a)")
+# Validate CMAKE_CUDA_ARCHITECTURES before CUDA compiler detection.
+# Supported targets: Ampere (80, 86 / RTX 3090), Ada (89 / RTX 4090), Hopper (90),
+# Blackwell (100, 100a, 120, 120a / RTX 5090), optional -real / -virtual suffixes,
+# or semicolon-separated multi-arch lists (e.g. "86;89;120a").
+if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES OR CMAKE_CUDA_ARCHITECTURES STREQUAL "")
+  set(CMAKE_CUDA_ARCHITECTURES 89 CACHE STRING "CUDA architectures to build" FORCE)
 endif()
-if(NOT (CMAKE_CUDA_ARCHITECTURES STREQUAL "89" OR CMAKE_CUDA_ARCHITECTURES STREQUAL "120a"))
-  message(FATAL_ERROR
-    "qwengine-ada supports CMAKE_CUDA_ARCHITECTURES=89 (Ada) or 120a (Blackwell); got "
-    "'${CMAKE_CUDA_ARCHITECTURES}'")
-endif()
+
+set(_qw_enable_sm90 0)
+set(_qw_has_pre_sm90 0)
+set(_qw_enable_fp8_mma 0)
+foreach(_qw_arch IN LISTS CMAKE_CUDA_ARCHITECTURES)
+  if(NOT _qw_arch MATCHES "^(80|86|89|90|90a|100|100a|120|120a)(-(real|virtual))?$")
+    message(FATAL_ERROR
+      "Unsupported CMAKE_CUDA_ARCHITECTURES entry '${_qw_arch}' in '${CMAKE_CUDA_ARCHITECTURES}'. "
+      "Supported architectures: 80, 86, 89, 90, 90a, 100, 100a, 120, 120a (with optional -real/-virtual).")
+  endif()
+  string(REGEX REPLACE "^([0-9]+).*$" "\\1" _qw_arch_num "${_qw_arch}")
+  if(_qw_arch_num GREATER_EQUAL 90)
+    set(_qw_enable_sm90 1)
+  else()
+    set(_qw_has_pre_sm90 1)
+  endif()
+  if(_qw_arch_num GREATER_EQUAL 89)
+    set(_qw_enable_fp8_mma 1)
+  endif()
+endforeach()
 
 project(qwengine LANGUAGES C CXX CUDA)
 
-if(CMAKE_CUDA_ARCHITECTURES STREQUAL "120a")
-  add_compile_definitions(QWENGINE_ENABLE_PDL=1 QWENGINE_TARGET_SM_120A=1)
-else()
-  add_compile_definitions(QWENGINE_ENABLE_PDL=0 QWENGINE_TARGET_SM_89=1)
-endif()
+add_compile_definitions(
+  QWENGINE_ENABLE_SM90_FEATURES=${_qw_enable_sm90}
+  QWENGINE_HAS_PRE_SM90=${_qw_has_pre_sm90}
+  QWENGINE_ENABLE_FP8_MMA=${_qw_enable_fp8_mma}
+)
 
-# Enable host AVX-512 (incl. VBMI/BF16 on Zen 4 / 7950X3D) when compiling native C++ MoE/PLE kernels.
+# The fork's CPU MoE/PLE kernels benefit from host ISA specialization.
+# Keep this optional and do not pass a GNU-specific option to MSVC.
 option(QWENGINE_HOST_NATIVE "Enable -march=native for CPU offload kernels" ON)
-if(QWENGINE_HOST_NATIVE)
+if(QWENGINE_HOST_NATIVE AND CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$" AND NOT MSVC)
   add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-march=native>)
 endif()
 

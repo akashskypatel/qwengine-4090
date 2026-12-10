@@ -129,8 +129,13 @@ void profile_step_breakdown(ModelRuntime& rt, int32_t T, int iters) {
 
             // Attention GR read (split into gr_norm_down vs gr_up)
             us["03a_attn_gr_down_x40"] += timer.measure_us(s, [&] {
-                k::gr_norm_down(ws.X, T, L.attn_gr.hc_norm.data, L.attn_gr.inject.data,
-                                L.attn_gr.down.codes, L.attn_gr.down.scales, ws.Xn, ws.inj, ws.r, s);
+                if (current_device_supports_cluster() || T <= 2) {
+                    k::gr_norm_down(ws.X, T, L.attn_gr.hc_norm.data, L.attn_gr.inject.data,
+                                    L.attn_gr.down.codes, L.attn_gr.down.scales, ws.Xn, ws.inj, ws.r, s);
+                } else {
+                    k::gr_norm(ws.X, T, L.attn_gr.hc_norm.data, L.attn_gr.inject.data, ws.Xn, ws.inj, s);
+                    dense_fp8(ws.Xn, L.attn_gr.down, k::linear_silu_quarter(ws.r));
+                }
             });
             us["03b_attn_gr_up_x40"] += timer.measure_us(s, [&] {
                 dense_fp8(ws.r, L.attn_gr.up, k::linear_gr_mix(ws.mix, ws.Xn));
@@ -186,8 +191,13 @@ void profile_step_breakdown(ModelRuntime& rt, int32_t T, int iters) {
 
             // MLP GR read (split into gr_norm_down vs gr_up)
             us["10a_mlp_gr_down_x40"] += timer.measure_us(s, [&] {
-                k::gr_norm_down(ws.X, T, L.mlp_gr.hc_norm.data, L.mlp_gr.inject.data,
-                                L.mlp_gr.down.codes, L.mlp_gr.down.scales, ws.Xn, ws.inj, ws.r, s);
+                if (current_device_supports_cluster() || T <= 2) {
+                    k::gr_norm_down(ws.X, T, L.mlp_gr.hc_norm.data, L.mlp_gr.inject.data,
+                                    L.mlp_gr.down.codes, L.mlp_gr.down.scales, ws.Xn, ws.inj, ws.r, s);
+                } else {
+                    k::gr_norm(ws.X, T, L.mlp_gr.hc_norm.data, L.mlp_gr.inject.data, ws.Xn, ws.inj, s);
+                    dense_fp8(ws.Xn, L.mlp_gr.down, k::linear_silu_quarter(ws.r));
+                }
             });
             us["10b_mlp_gr_up_x40"] += timer.measure_us(s, [&] {
                 dense_fp8(ws.r, L.mlp_gr.up, k::linear_gr_mix(ws.mix, ws.Xn));

@@ -1,21 +1,121 @@
 #pragma once
 
-// Portable bit-exact NVFP4 (OCP E2M1) <-> BF16 / FP16 / FP32 device codecs.
-// - On Blackwell (sm_100+ / sm_120a): emits native hardware cvt.rn.{bf16x2.e2m1x2, satfinite.e2m1x2.f32}.
-// - On Ada Lovelace (sm_89, RTX 4070 Ti Super) and older: uses branchless register-only PRMT LUTs
-//   (zero memory loads, zero shared-memory/constant-cache traffic) and exact IEEE round-to-nearest-even
-//   saturated E2M1 quantization, matching Blackwell hardware bit-for-bit across all 16 codes and boundaries.
+// Shared NVFP4 (E2M1) and FP8 (E4M3) device encode/decode primitives across CUDA architectures:
+//   - Blackwell (sm_100+ / sm_120a): native hardware cvt.rn.{bf16x2,f16x2}.e2m1x2 and
+//     cvt.rn.satfinite.e2m1x2.f32 instructions.
+//   - Ada (sm_89): native hardware cvt.rn.f16x2.e4m3x2 + PRMT-based E2M1 LUT codecs.
+//   - Ampere (sm_80 / sm_86, e.g. RTX 3090): bit-exact PRMT hardware-byte-permute E2M1 LUT codecs
+//     (~1.75 insts/weight for BF16, ~1.25 insts/weight for FP16; zero memory, zero divergence,
+//     zero subnormal FTZ hazards) + 5-inst bit-exact PRMT+HMUL2 finite E4M3FN->FP16x2 decode.
 
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
+#include <cuda_fp8.h>
 
-#include <cmath>
 #include <cstdint>
 
 namespace qwengine::kernels {
 
-// Decode one packed byte (lo nibble = even elem, hi nibble = odd elem) from E2M1x2 to packed BF16x2.
-__device__ __forceinline__ std::uint32_t nvfp4_e2m1x2_to_bf16x2(std::uint32_t byte_val) {
+namespace detail {
+
+__device__ __forceinline__ std::uint32_t prmt_b32(std::uint32_t a, std::uint32_t b,
+                                                  std::uint32_t sel) {
+    std::uint32_t r;
+    asm("prmt.b32 %0, %1, %2, %3;" : "=r"(r) : "r"(a), "r"(b), "r"(sel));
+    return r;
+}
+
+} // namespace detail
+
+// ------------------------------------------------------------------ E4M3x2 -> FP16x2 (packed u32)
+// Bit-exact finite E4M3FN (s:1, e:4, m:3; bias 7) -> IEEE FP16x2 (s:1, e:5, m:10; bias 15):
+//   prmt(v, 0, 0x1404) places byte 0 in bits [15:8] and byte 1 in bits [31:24].
+//   sign sits in bits {15, 31}; shifting (e,m) right by 1 places them in bits {13:7, 29:23} with
+//   bits {14, 30} = 0, yielding exact 2^(-8) * value for every finite E4M3 code (zero, subnormal,
+//   and normal). Multiplying by (256.0h, 256.0h) = 0x5C005C00 recovers exact IEEE FP16 (Ampere+
+//   HMUL2 never flushes FP16 subnormals). NaN codes (0x7F/0xFF) never appear in quantized weights
+//   or KV cache rows (__NV_SATFINITE saturates to +/-448.0).
+
+__device__ __forceinline__ std::uint32_t f16x2_from_e4m3x2_sw(std::uint16_t v) {
+    const std::uint32_t u   = detail::prmt_b32(static_cast<std::uint32_t>(v), 0u, 0x1404u);
+    const std::uint32_t raw = (u & 0x80008000u) | ((u >> 1) & 0x3F803F80u);
+    const std::uint32_t scale256_bits = 0x5C005C00u;
+    const __half2 h = __hmul2(*reinterpret_cast<const __half2*>(&raw),
+                              *reinterpret_cast<const __half2*>(&scale256_bits));
+    return *reinterpret_cast<const std::uint32_t*>(&h);
+}
+
+__device__ __forceinline__ std::uint32_t f16x2_from_e4m3x2_hi_sw(std::uint32_t word) {
+    const std::uint32_t u   = detail::prmt_b32(word, 0u, 0x3424u);
+    const std::uint32_t raw = (u & 0x80008000u) | ((u >> 1) & 0x3F803F80u);
+    const std::uint32_t scale256_bits = 0x5C005C00u;
+    const __half2 h = __hmul2(*reinterpret_cast<const __half2*>(&raw),
+                              *reinterpret_cast<const __half2*>(&scale256_bits));
+    return *reinterpret_cast<const std::uint32_t*>(&h);
+}
+
+__device__ __forceinline__ std::uint32_t f16x2_from_e4m3x2(std::uint16_t v) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 890
+    std::uint32_t r;
+    asm("cvt.rn.f16x2.e4m3x2 %0, %1;" : "=r"(r) : "h"(v));
+    return r;
+#else
+    return f16x2_from_e4m3x2_sw(v);
+#endif
+}
+
+__device__ __forceinline__ __half2 half2_from_e4m3x2(std::uint16_t v) {
+    const std::uint32_t bits = f16x2_from_e4m3x2(v);
+    return *reinterpret_cast<const __half2*>(&bits);
+}
+
+__device__ __forceinline__ float2 float2_from_e4m3x2(std::uint16_t v) {
+    return __half22float2(half2_from_e4m3x2(v));
+}
+
+__device__ __forceinline__ float4 float4_from_e4m3x4(std::uint32_t word) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 890
+    const float2 lo = float2_from_e4m3x2(static_cast<std::uint16_t>(word & 0xffffu));
+    const float2 hi = float2_from_e4m3x2(static_cast<std::uint16_t>(word >> 16));
+#else
+    const std::uint32_t lo_bits = f16x2_from_e4m3x2_sw(static_cast<std::uint16_t>(word));
+    const std::uint32_t hi_bits = f16x2_from_e4m3x2_hi_sw(word);
+    const float2 lo = __half22float2(*reinterpret_cast<const __half2*>(&lo_bits));
+    const float2 hi = __half22float2(*reinterpret_cast<const __half2*>(&hi_bits));
+#endif
+    return make_float4(lo.x, lo.y, hi.x, hi.y);
+}
+
+// ------------------------------------------------------------------ E2M1 -> BF16x2 (packed u32)
+// Hardware PRMT byte-table decode of 4 E2M1 nibbles (two bytes in low 16 bits of `two_bytes`):
+//   mag 0..7 -> BF16 hex:
+//     hi bytes: {0x00, 0x3F, 0x3F, 0x3F} (0x3F3F3F00), {0x40, 0x40, 0x40, 0x40} (0x40404040)
+//     lo bytes: {0x00, 0x00, 0x80, 0xC0} (0xC0800000), {0x00, 0x40, 0x80, 0xC0} (0xC0804000)
+//   sign bit (bit 3 of each selector nibble): prmt(0x80808080, 0x80808080, two_bytes) emits
+//     0x80 when sign==0 and 0xFF (sign-extended bit 7) when sign==1; ((s << 7) & 0x80808080)
+//     places each sign bit directly into bit 7 of its high byte with zero cross-byte bleed.
+
+__device__ __forceinline__ void bf16x2_from_e2m1x2_pair_sw(std::uint32_t two_bytes,
+                                                           std::uint32_t& h0, std::uint32_t& h1) {
+    const std::uint32_t sel  = two_bytes & 0x7777u;
+    const std::uint32_t lo4  = detail::prmt_b32(0xC0800000u, 0xC0804000u, sel);
+    const std::uint32_t hi4m = detail::prmt_b32(0x3F3F3F00u, 0x40404040u, sel);
+    const std::uint32_t s4   = detail::prmt_b32(0x80808080u, 0x80808080u, two_bytes);
+    const std::uint32_t hi4  = hi4m | ((s4 << 7) & 0x80808080u);
+    h0                       = detail::prmt_b32(lo4, hi4, 0x5140u);
+    h1                       = detail::prmt_b32(lo4, hi4, 0x7362u);
+}
+
+__device__ __forceinline__ std::uint32_t bf16x2_from_e2m1x2_sw(std::uint32_t byte_val) {
+    const std::uint32_t sel = byte_val & 0x77u;
+    const std::uint32_t lo  = detail::prmt_b32(0xC0800000u, 0xC0804000u, sel);
+    const std::uint32_t him = detail::prmt_b32(0x3F3F3F00u, 0x40404040u, sel);
+    const std::uint32_t s   = detail::prmt_b32(0x80808080u, 0x80808080u, byte_val);
+    const std::uint32_t hi  = him | ((s << 7) & 0x8080u);
+    return detail::prmt_b32(lo, hi, 0x5140u);
+}
+
+__device__ __forceinline__ std::uint32_t bf16x2_from_e2m1x2(std::uint32_t byte_val) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
     std::uint32_t r;
     asm("{\n"
@@ -27,21 +127,21 @@ __device__ __forceinline__ std::uint32_t nvfp4_e2m1x2_to_bf16x2(std::uint32_t by
         : "r"(byte_val));
     return r;
 #else
-    // Positive E2M1 magnitudes (0..7) in BF16:
-    //   0: 0x0000 (0.0)  1: 0x3F00 (0.5)  2: 0x3F80 (1.0)  3: 0x3FC0 (1.5)
-    //   4: 0x4000 (2.0)  5: 0x4040 (3.0)  6: 0x4080 (4.0)  7: 0x40C0 (6.0)
-    // Byte 0 of both 8-byte tables is 0x00, so selector nibble 0 injects clean zero bytes!
-    const std::uint32_t m0 = byte_val & 0x07u;
-    const std::uint32_t m1 = (byte_val >> 4) & 0x07u;
-    const std::uint32_t hi = __byte_perm(0x3F3F3F00u, 0x40404040u, (m0 << 4) | (m1 << 12));
-    const std::uint32_t lo = __byte_perm(0xC0800000u, 0xC0804000u, m0 | (m1 << 8));
-    const std::uint32_t sg = ((byte_val & 0x08u) << 12) | ((byte_val & 0x80u) << 24);
-    return hi | lo | sg;
+    return bf16x2_from_e2m1x2_sw(byte_val);
 #endif
 }
 
-// Decode 4 packed bytes (8 E2M1 values) into 4 packed BF16x2 words.
-__device__ __forceinline__ void nvfp4_e2m1x8_to_bf16x2x4(std::uint32_t w, std::uint32_t (&b)[4]) {
+__device__ __forceinline__ void bf16x2_from_e2m1x2_pair(std::uint32_t b0, std::uint32_t b1,
+                                                        std::uint32_t& h0, std::uint32_t& h1) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
+    h0 = bf16x2_from_e2m1x2(b0);
+    h1 = bf16x2_from_e2m1x2(b1);
+#else
+    bf16x2_from_e2m1x2_pair_sw((b0 & 0xFFu) | ((b1 & 0xFFu) << 8), h0, h1);
+#endif
+}
+
+__device__ __forceinline__ void bf16x2_from_e2m1x4(std::uint32_t w, std::uint32_t (&b)[4]) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
     asm("{\n"
         ".reg .b8 b0, b1, b2, b3;\n"
@@ -54,48 +154,72 @@ __device__ __forceinline__ void nvfp4_e2m1x8_to_bf16x2x4(std::uint32_t w, std::u
         : "=r"(b[0]), "=r"(b[1]), "=r"(b[2]), "=r"(b[3])
         : "r"(w));
 #else
-    b[0] = nvfp4_e2m1x2_to_bf16x2(w & 0xffu);
-    b[1] = nvfp4_e2m1x2_to_bf16x2((w >> 8) & 0xffu);
-    b[2] = nvfp4_e2m1x2_to_bf16x2((w >> 16) & 0xffu);
-    b[3] = nvfp4_e2m1x2_to_bf16x2((w >> 24) & 0xffu);
+    bf16x2_from_e2m1x2_pair_sw(w, b[0], b[1]);
+    bf16x2_from_e2m1x2_pair_sw(w >> 16, b[2], b[3]);
 #endif
 }
 
-// Decode one packed byte (E2M1x2) into FP16x2 (__half2).
-// Every E2M1 value has zero low byte in FP16, so Ada needs only a SINGLE PRMT instruction!
-__device__ __forceinline__ __half2 nvfp4_e2m1x2_to_half2(std::uint8_t byte_val) {
-    // Positive E2M1 magnitudes (0..7) in FP16:
-    //   0: 0x0000 (0.0)  1: 0x3800 (0.5)  2: 0x3C00 (1.0)  3: 0x3E00 (1.5)
-    //   4: 0x4000 (2.0)  5: 0x4200 (3.0)  6: 0x4400 (4.0)  7: 0x4600 (6.0)
-    const std::uint32_t bv = static_cast<std::uint32_t>(byte_val);
-    const std::uint32_t m0 = bv & 0x07u;
-    const std::uint32_t m1 = (bv >> 4) & 0x07u;
-    const std::uint32_t hi = __byte_perm(0x3E3C3800u, 0x46444240u, (m0 << 4) | (m1 << 12));
-    const std::uint32_t sg = ((bv & 0x08u) << 12) | ((bv & 0x80u) << 24);
-    const std::uint32_t u  = hi | sg;
-    return *reinterpret_cast<const __half2*>(&u);
+// ------------------------------------------------------------------ E2M1 -> FP16x2 (packed u32)
+// All 8 IEEE FP16 E2M1 magnitudes have low byte 0x00:
+//   hi bytes: {0x00, 0x38, 0x3C, 0x3E} (0x3E3C3800), {0x40, 0x42, 0x44, 0x46} (0x46444240).
+
+__device__ __forceinline__ void f16x2_from_e2m1x2_pair_sw(std::uint32_t two_bytes,
+                                                          std::uint32_t& h0, std::uint32_t& h1) {
+    const std::uint32_t sel = two_bytes & 0x7777u;
+    const std::uint32_t him = detail::prmt_b32(0x3E3C3800u, 0x46444240u, sel);
+    const std::uint32_t s   = detail::prmt_b32(0x80808080u, 0x80808080u, two_bytes);
+    const std::uint32_t hi  = him | ((s << 7) & 0x80808080u);
+    h0                      = detail::prmt_b32(0u, hi, 0x5040u);
+    h1                      = detail::prmt_b32(0u, hi, 0x7060u);
 }
 
-// Round-to-nearest-even saturated scalar FP32 -> E2M1 nibble (exact match to Blackwell cvt.rn.satfinite).
-__device__ __forceinline__ std::uint32_t nvfp4_f32_to_e2m1_nibble(float x) {
-    const std::uint32_t bits = __float_as_uint(x);
-    const std::uint32_t sign = (bits >> 28) & 0x8u;
+__device__ __forceinline__ std::uint32_t f16x2_from_e2m1x2_sw(std::uint32_t byte_val) {
+    const std::uint32_t sel = byte_val & 0x77u;
+    const std::uint32_t him = detail::prmt_b32(0x3E3C3800u, 0x46444240u, sel);
+    const std::uint32_t s   = detail::prmt_b32(0x80808080u, 0x80808080u, byte_val);
+    const std::uint32_t hi  = him | ((s << 7) & 0x8080u);
+    return detail::prmt_b32(0u, hi, 0x5040u);
+}
+
+__device__ __forceinline__ __half2 half2_from_e2m1x2(std::uint8_t byte_val) {
+    std::uint32_t bits;
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
+    asm("{\n"
+        ".reg .b8 b0;\n"
+        "cvt.u8.u32 b0, %1;\n"
+        "cvt.rn.f16x2.e2m1x2 %0, b0;\n"
+        "}"
+        : "=r"(bits)
+        : "r"(static_cast<std::uint32_t>(byte_val)));
+#else
+    bits = f16x2_from_e2m1x2_sw(static_cast<std::uint32_t>(byte_val));
+#endif
+    return *reinterpret_cast<const __half2*>(&bits);
+}
+
+// ------------------------------------------------------------------ FP32x2 -> E2M1x2 (RN, satfinite)
+// Exact round-to-nearest-even saturated quantization to E2M1 magnitudes {0, 0.5, 1, 1.5, 2, 3, 4, 6}:
+//   midpoints: 0.25 (tie->0), 0.75 (tie->2), 1.25 (tie->2), 1.75 (tie->4),
+//              2.5  (tie->4), 3.5  (tie->6), 5.0  (tie->6).
+
+__device__ __forceinline__ std::uint8_t quant_e2m1_scalar_sw(float x) {
+    const std::uint32_t sign = (__float_as_uint(x) >> 28) & 8u;
     const float a            = fabsf(x);
-    // Midpoints between {0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0}; ties round to even code {0, 2, 4, 6}.
-    std::uint32_t mag;
-    if (a <= 0.25f)      mag = 0u;
-    else if (a < 0.75f)  mag = 1u;
-    else if (a <= 1.25f) mag = 2u;
-    else if (a < 1.75f)  mag = 3u;
-    else if (a <= 2.50f) mag = 4u;
-    else if (a < 3.50f)  mag = 5u;
-    else if (a <= 5.00f) mag = 6u;
-    else                 mag = 7u;
-    return sign | mag;
+    const std::uint32_t mag  = static_cast<std::uint32_t>(a > 0.25f) +
+                               static_cast<std::uint32_t>(a >= 0.75f) +
+                               static_cast<std::uint32_t>(a > 1.25f) +
+                               static_cast<std::uint32_t>(a >= 1.75f) +
+                               static_cast<std::uint32_t>(a > 2.5f) +
+                               static_cast<std::uint32_t>(a >= 3.5f) +
+                               static_cast<std::uint32_t>(a > 5.0f);
+    return static_cast<std::uint8_t>(sign | mag);
 }
 
-// Quantize a pair of FP32 values (lo -> bits 0..3, hi -> bits 4..7) into one E2M1x2 byte.
-__device__ __forceinline__ std::uint8_t nvfp4_f32x2_to_e2m1x2(float lo, float hi) {
+__device__ __forceinline__ std::uint8_t quant_e2m1_pair_sw(float lo, float hi) {
+    return static_cast<std::uint8_t>(quant_e2m1_scalar_sw(lo) | (quant_e2m1_scalar_sw(hi) << 4));
+}
+
+__device__ __forceinline__ std::uint8_t quant_e2m1_pair(float lo, float hi) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
     std::uint32_t packed;
     asm("{\n"
@@ -107,8 +231,7 @@ __device__ __forceinline__ std::uint8_t nvfp4_f32x2_to_e2m1x2(float lo, float hi
         : "f"(lo), "f"(hi));
     return static_cast<std::uint8_t>(packed & 0xffu);
 #else
-    return static_cast<std::uint8_t>(nvfp4_f32_to_e2m1_nibble(lo) |
-                                     (nvfp4_f32_to_e2m1_nibble(hi) << 4));
+    return quant_e2m1_pair_sw(lo, hi);
 #endif
 }
 

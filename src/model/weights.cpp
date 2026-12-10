@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -406,12 +407,24 @@ ModelWeights ModelWeights::load(const SafetensorsModel& model, cudaStream_t stre
             throw std::runtime_error("weights: embed_tokens.weight shape/dtype mismatch");
         }
         std::size_t free_vram = 0, total_vram = 0;
-        // Keep embed_tokens in host-mapped RAM whenever MoE offload is active so VRAM is reserved
-        // for GPU-resident MoE layers, KV state, and the dynamic expert cache.
+        int force_embed_vram = -1;
+        if (const char* env = std::getenv("QWENGINE_EMBED_VRAM")) {
+            if (std::strcmp(env, "0") == 0) force_embed_vram = 0;
+            else if (std::strcmp(env, "1") == 0) force_embed_vram = 1;
+            else if (*env != '\0' && std::strcmp(env, "auto") != 0) {
+                throw std::invalid_argument("QWENGINE_EMBED_VRAM must be auto, 0, or 1");
+            }
+        }
+        // Retain the fork's conservative placement policy: host embeddings while
+        // main-layer MoE offload is active, and at least 4 GiB of free headroom.
+        // An explicit 1 is a requirement, not permission to bypass this check.
         const bool can_vram =
-            (gpu_layers == kLayers) &&
+            (force_embed_vram != 0) && (gpu_layers == kLayers) &&
             (cudaMemGetInfo(&free_vram, &total_vram) == cudaSuccess) &&
             (free_vram >= expect_bytes + (4ull << 30));
+        if (force_embed_vram == 1 && !can_vram) {
+            throw std::runtime_error("QWENGINE_EMBED_VRAM=1 requires all main MoE layers in VRAM and embedding size + 4 GiB free VRAM");
+        }
         if (can_vram) {
             w.embed_dev_ = DeviceBuffer(expect_bytes);
             auto* d_emb  = static_cast<std::uint8_t*>(w.embed_dev_.p);
