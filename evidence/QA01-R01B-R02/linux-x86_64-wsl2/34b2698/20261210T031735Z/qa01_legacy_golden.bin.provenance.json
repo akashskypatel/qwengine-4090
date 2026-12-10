@@ -1,0 +1,32 @@
+{
+  "format": "LEGACY-GOLDEN-SYNTH",
+  "generator": "/home/vscode/qwengine-qa01b-r02/tests/qa01_mrope_reference.py",
+  "generator_sha256": "b6abfbb7ad24346d72cfd250ec7768ee0cc667c70faf9b66afc23e5a4bfc1d32",
+  "seed": "none (deterministic dummy tensors; no RNG)",
+  "schema": {
+    "header_bytes": 52,
+    "img_grid": [
+      1,
+      8,
+      12
+    ],
+    "vid_grid": [
+      2,
+      6,
+      8
+    ],
+    "img_patches": 96,
+    "img_merged": 24,
+    "vid_patches": 96,
+    "vid_merged": 24,
+    "seq_len": 192,
+    "rotary_dim": 64,
+    "rope_delta": 0,
+    "merge_unit": 4,
+    "patch_row_u16": 1536,
+    "merged_row_u16": 2048,
+    "note": "dummy finite tensors only; never real encoder output"
+  },
+  "fixture_sha256": "6fbec0805c235bc89ecdc108147101f3434413d6b3199e9d3fb0de6b164a2c4a",
+  "fixture_bytes": 887092
+}

@@ -1,0 +1,21 @@
+# stage: dev (QA01-R01B-R02 candidate)
+# captured_utc: 2026-12-10T03:21:48Z
+# binary_dir: /home/vscode/qwengine-qa01b-r02/build
+== resolved CMakeCache keys ==
+CMAKE_BUILD_TYPE:STRING=Release
+CMAKE_CUDA_ARCHITECTURES:UNINITIALIZED=89
+CMAKE_CUDA_COMPILER:STRING=/home/vscode/qwengine-t00/.cuda-toolkit/nvidia/cu13/bin/nvcc
+CMAKE_CUDA_HOST_COMPILER:UNINITIALIZED=/opt/rh/gcc-toolset-14/root/usr/bin/c++
+CMAKE_CXX_COMPILER:STRING=/opt/rh/gcc-toolset-14/root/usr/bin/c++
+CMAKE_C_COMPILER:STRING=/opt/rh/gcc-toolset-14/root/usr/bin/cc
+CMAKE_GENERATOR:INTERNAL=Ninja
+CMAKE_HOME_DIRECTORY:INTERNAL=/home/vscode/qwengine-qa01b-r02
+CMAKE_INSTALL_PREFIX:PATH=/usr/local
+CUDAToolkit_ROOT:UNINITIALIZED=/home/vscode/qwengine-t00/.cuda-toolkit/nvidia/cu13
+QWENGINE_BUILD_BENCH:BOOL=ON
+QWENGINE_BUILD_TESTS:BOOL=ON
+QWENGINE_HOST_NATIVE:BOOL=ON
+== tool versions ==
+cmake: cmake version 4.4.4
+ninja: 1.13.2.git.kitware.jobserver-pipe-1
+nvcc: Cuda compilation tools, release 13.4, V13.4.92 Build cuda_13.4.r13.4/compiler.38855100_0 

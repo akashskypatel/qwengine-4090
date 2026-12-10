@@ -1,0 +1,178 @@
+=== QA01-R01B-R02 detailed dispatch + fixture-boundary evidence ===
+captured_utc: 2026-12-10T03:25:00Z
+binary: /home/vscode/qwengine-qa01b-r02/build/tests/test_vision_mrope (artifact sha256 in hashes-dev-tests.txt)
+source: commit 34b26982a2165c95c4721fcfb6a46e7d59d5f227 (archive sha256 e214281d...)
+
+--- A. default dispatch + valid oracle (embed_inject + mrope_parity execute; vision_weights deferred) ---
+=== test_vision_mrope ===
+QA01-DEFERRED-LIVE: vision_weights — structurally excluded from default dispatch (default runs PRE_LIVE subcases only); FINAL_LIVE requires explicit --subcase vision_weights plus QWENGINE_ALLOW_FINAL_LIVE=1 and its explicit artifact env var
+  [embed_inject_vision] exact match across all 4 residual streams!
+  [qsa_grid id=1] T=64 grid=2x4x8 max_cos_err=0.00195 max_sin_err=0.00182 (BF16 quant limit ~0.008)
+  [indexer_split id=2] T=64 split=62 blocks=16 max_err=0.00183 (first block=0.00000 last block=0.00182)
+  [indexer_split id=3] T=64 split=63 blocks=16 max_err=0.00182 (first block=0.00000 last block=0.00182)
+  [decode_delta id=4] logical_pos=64 delta=0 -> rope_pos=64 max_err=0.00192
+  [decode_delta id=5] logical_pos=64 delta=-34 -> rope_pos=30 max_err=0.00178
+  [decode_delta id=6] logical_pos=64 delta=5 -> rope_pos=69 max_err=0.00184
+PASS test_vision_mrope (executed: embed_inject, mrope_parity; recorded deferred: vision_weights)
+rc=0
+
+--- B. mrope_parity: six-case synthetic MRoPE parity vs the independent oracle (0.01 threshold) ---
+=== test_vision_mrope ===
+  [qsa_grid id=1] T=64 grid=2x4x8 max_cos_err=0.00195 max_sin_err=0.00182 (BF16 quant limit ~0.008)
+  [indexer_split id=2] T=64 split=62 blocks=16 max_err=0.00183 (first block=0.00000 last block=0.00182)
+  [indexer_split id=3] T=64 split=63 blocks=16 max_err=0.00182 (first block=0.00000 last block=0.00182)
+  [decode_delta id=4] logical_pos=64 delta=0 -> rope_pos=64 max_err=0.00192
+  [decode_delta id=5] logical_pos=64 delta=-34 -> rope_pos=30 max_err=0.00178
+  [decode_delta id=6] logical_pos=64 delta=5 -> rope_pos=69 max_err=0.00184
+PASS test_vision_mrope (executed: mrope_parity; recorded deferred: none)
+rc=0
+
+--- C. vision_fixture_mock + valid synthetic golden => exactly one mock callback (B2-03) ---
+=== test_vision_mrope ===
+QA01-MOCK-ASSERT:vision_fixture_mock:validated-before-callback
+QA01-MOCK-BOUNDARY: vision_fixture_mock — injected host mock reached with the validated synthetic golden fixture (/home/vscode/qwengine-qa01b-r02/build/qa01-fixtures/qa01_legacy_golden.bin, 96 img patches / 96 vid patches); the mock opens no file and no model artifact is touched
+QA01-MOCK-CALLS=1
+QA01-MOCK-ASSERT:vision_fixture_mock:callback-exactly-once
+PASS test_vision_mrope (executed: vision_fixture_mock; recorded deferred: none)
+rc=0
+
+--- D. vision_fixture_mock + malformed golden => FAIL before any callback, zero callbacks (B2-03) ---
+FAIL test_vision_mrope: golden fixture validation failed (zero mock callbacks): non-finite bf16 value in img_patches at index 100
+=== test_vision_mrope ===
+FAIL test_vision_mrope: failed subcase(s): vision_fixture_mock
+rc=1
+
+--- E. vision_fixture_mock + golden absent => BLOCKED, zero callbacks (B2-03) ---
+=== test_vision_mrope ===
+BLOCKED(fixture): vision_fixture_mock — QWENGINE_VISION_GOLDEN not provided; the mandatory fixture is unavailable on this host (explicit, recorded; no hardcoded fallback path; a missing mandatory fixture can never produce PASS)
+BLOCKED test_vision_mrope: blocked subcase(s): vision_fixture_mock — a mandatory fixture or infrastructure was unavailable; no assertions executed for it (a missing mandatory fixture can never produce PASS)
+rc=2
+
+--- F. FINAL_LIVE vision_weights + allow + fake model dir + MOCK_LOADER=1 => REFUSED, never PASS on mock (B-R02-03) ---
+FAIL(guard): vision_weights — QWENGINE_QA01_MOCK_LOADER=1: mock substitution is refused under the FINAL_LIVE identity (a real qualification may never PASS on a mock callback alone; mock qualification belongs to the PRE_LIVE vision_fixture_mock subcase). Zero mock callbacks, no fixture resolved, no loader invoked.
+=== test_vision_mrope ===
+FAIL test_vision_mrope: failed subcase(s): vision_weights
+rc=1
+
+--- G. FINAL_LIVE vision_weights + allow + fake model dir + MOCK_LOADER=2 (malformed) => fail closed ---
+FAIL(guard): vision_weights — QWENGINE_QA01_MOCK_LOADER=2: mock substitution is refused under the FINAL_LIVE identity (malformed mock option — fail closed, never a fallback to real mode) (a real qualification may never PASS on a mock callback alone; mock qualification belongs to the PRE_LIVE vision_fixture_mock subcase). Zero mock callbacks, no fixture resolved, no loader invoked.
+=== test_vision_mrope ===
+FAIL test_vision_mrope: failed subcase(s): vision_weights
+rc=1
+
+--- H. FINAL_LIVE vision_weights + model dir WITHOUT allow flag => refused fail-closed (no file open) ---
+FAIL(guard): vision_weights — QWENGINE_MODEL_DIR=/tmp/tmp.s7W3GR9Io1 was provided without QWENGINE_ALLOW_FINAL_LIVE=1; refusing to open the real model artifact (fail-closed; FINAL_LIVE only after QA04).
+=== test_vision_mrope ===
+FAIL test_vision_mrope: failed subcase(s): vision_weights
+rc=1
+
+--- I. FINAL_LIVE vision_weights + allow flag, no model dir => BLOCKED (never PASS) ---
+BLOCKED(guard): vision_weights — QWENGINE_ALLOW_FINAL_LIVE=1 is set but QWENGINE_MODEL_DIR is not provided; the mandatory artifact path is missing (a missing mandatory fixture can never produce PASS)
+=== test_vision_mrope ===
+BLOCKED test_vision_mrope: blocked subcase(s): vision_weights — a mandatory fixture or infrastructure was unavailable; no assertions executed for it (a missing mandatory fixture can never produce PASS)
+rc=2
+
+--- J. qa01_oracle_host_selftest (UBSan-instrumented host binary; full 26+14 class matrix + mock boundary) ---
+negative classes: 26 QWMO + 14 golden (derived from the generator)
+== qa01_oracle_host_test (host-only, model-free, CUDA-free) ==
+  [ok] valid oracle: exactly the six mandatory cases
+  [ok] valid oracle: all three MRoPE kinds present
+  [ok] valid oracle: the 62+2 and 63+1 straddle splits are present
+  [ok] valid oracle: the 0/-34/+5 decode deltas are present
+  [ok] oracle rejects 'bad-magic'
+  [ok] oracle rejects 'truncated'
+  [ok] oracle rejects 'trailing-bytes'
+  [ok] oracle rejects 'zero-seq'
+  [ok] oracle rejects 'short-seq'
+  [ok] oracle rejects 'rotary-dim'
+  [ok] oracle rejects 'grid-mismatch'
+  [ok] oracle rejects 'overflow-seq'
+  [ok] oracle rejects 'overflow-pos'
+  [ok] oracle rejects 'nonfinite-ref'
+  [ok] oracle rejects 'inv-freq-tamper'
+  [ok] oracle rejects 'delta-int32-min'
+  [ok] oracle rejects 'delta-int32-max'
+  [ok] oracle rejects 'eff-pos-negative'
+  [ok] oracle rejects 'eff-pos-oversize'
+  [ok] oracle rejects 'grid-zero'
+  [ok] oracle rejects 'grid-huge'
+  [ok] oracle rejects 'grid-overflow-product'
+  [ok] oracle rejects 'qsa-split-nonzero'
+  [ok] oracle rejects 'grid-logical-pos'
+  [ok] oracle rejects 'grid-rope-delta'
+  [ok] oracle rejects 'aligned-split'
+  [ok] oracle rejects 'delta-tamper'
+  [ok] oracle rejects 'missing-mandatory-id'
+  [ok] oracle rejects 'dup-case-id'
+  [ok] oracle rejects 'nonfinite-inf'
+  [ok] valid golden: typed validation passes
+  [ok] valid golden: geometry 96/24 patches/merged per modality
+  [ok] valid golden: seq_len 192, rotary_dim 64, rope_delta 0
+  [ok] valid golden: payload sizes match the schema
+  [ok] golden validator rejects 'g-partial-header'
+  [ok] golden validator rejects 'g-partial-header' (diagnostic)
+  [ok] golden validator rejects 'g-truncated-payload'
+  [ok] golden validator rejects 'g-truncated-payload' (diagnostic)
+  [ok] golden validator rejects 'g-trailing-bytes'
+  [ok] golden validator rejects 'g-trailing-bytes' (diagnostic)
+  [ok] golden validator rejects 'g-zero-counts'
+  [ok] golden validator rejects 'g-zero-counts' (diagnostic)
+  [ok] golden validator rejects 'g-huge-counts'
+  [ok] golden validator rejects 'g-huge-counts' (diagnostic)
+  [ok] golden validator rejects 'g-product-overflow'
+  [ok] golden validator rejects 'g-product-overflow' (diagnostic)
+  [ok] golden validator rejects 'g-patch-mismatch'
+  [ok] golden validator rejects 'g-patch-mismatch' (diagnostic)
+  [ok] golden validator rejects 'g-merge-mismatch'
+  [ok] golden validator rejects 'g-merge-mismatch' (diagnostic)
+  [ok] golden validator rejects 'g-odd-grid'
+  [ok] golden validator rejects 'g-odd-grid' (diagnostic)
+  [ok] golden validator rejects 'g-rotary-dim'
+  [ok] golden validator rejects 'g-rotary-dim' (diagnostic)
+  [ok] golden validator rejects 'g-rope-delta-oob'
+  [ok] golden validator rejects 'g-rope-delta-oob' (diagnostic)
+  [ok] golden validator rejects 'g-nan-bf16'
+  [ok] golden validator rejects 'g-nan-bf16' (diagnostic)
+  [ok] golden validator rejects 'g-inf-f32'
+  [ok] golden validator rejects 'g-inf-f32' (diagnostic)
+  [ok] golden validator rejects 'g-pos-oob'
+  [ok] golden validator rejects 'g-pos-oob' (diagnostic)
+QA01-MOCK-ASSERT:vision_fixture_mock:validated-before-callback
+QA01-MOCK-BOUNDARY: vision_fixture_mock — injected host mock reached with the validated synthetic golden fixture (/tmp/tmp4v3x9q8h/golden_valid.bin, 96 img patches / 96 vid patches); the mock opens no file and no model artifact is touched
+QA01-MOCK-CALLS=1
+  [ok] mock: the validated fixture yields exactly one mock callback
+  [ok] mock: an invalid fixture yields zero mock callbacks
+  [info] INT32_MIN/MAX delta + effective-position classes exercised (UB probe: clean exit on a UBSan build proves widen-before-negate)
+PASS: qa01_oracle_host_test (64 checks)
+
+PASS: qa01_oracle_host_selftest (valid controls carry the mandatory inventory, every malformed class rejected with its explicit diagnostic, mock boundary exactly-once on valid / zero callbacks on invalid)
+rc=0
+
+--- K. qa01_mrope_reference_selftest (generator: 24 checks incl. golden schema + negative-mode registration) ---
+== QA01 MRoPE reference selftest (host-only, model-free) ==
+  [ok] inv_freq[0] == 1.0 exactly
+  [ok] inv_freq matches the documented formula bit-exactly
+  [ok] inv_freq in (0, 1] and strictly decreasing
+  [ok] axis section sizes are [11, 11, 10] — got [11, 11, 10]
+  [ok] all-zero-position token: cos row exactly 1.0, sin row exactly 0.0
+  [ok] every reference value matches the double-precision closed form (max deviation <= 1e-5) — max deviation 1.037e-06
+  [ok] every (cos, sin) pair has unit norm within 1e-5 and |v| <= 1+1e-6
+  [ok] all three case kinds are present — got [0, 1, 2]
+  [ok] case_ids are unique and >= 1
+  [ok] grid products, sequence bounds, position ranges and split rules hold
+  [ok] case 1 exercises distinct T/H/W positions (t!=h, h!=w, t!=w all occur)
+  [ok] serialization is deterministic (byte-identical across runs) — sha256 426e1636d55a5995...
+  [ok] serialized size matches the independently computed v1 layout — 52588 vs 52588
+  [ok] header round-trips (magic, version, rotary_dim, n_pairs, n_cases)
+  [ok] all negative modes are registered and produce non-valid fixtures
+  [ok] golden geometry: t*h*w == patches and merged == patches/merge_unit — img 96/24, vid 96/24
+  [ok] golden spatial grid dims are even (the 2x2 merge tiles h/w)
+  [ok] golden serialized size matches the independently computed layout — 887092 vs 887092
+  [ok] golden serialization is deterministic (byte-identical across runs)
+  [ok] golden pos3d canonical and inside [0, 2^24)
+  [ok] golden mrope tables finite and bounded (|v| <= 1+1e-6)
+  [ok] golden dummy bf16 values are finite (no NaN/Inf patterns)
+  [ok] all golden negative modes are registered and produce non-valid fixtures
+PASS: all MRoPE reference selftest checks passed
+rc=0
+

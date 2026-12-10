@@ -1,0 +1,60 @@
+=== qa01_guard_selftest full output ===
+captured_utc: 2026-12-10T03:25:09Z
+ok   case 'loop: adapter path without allow flag is refused'
+ok   case 'vision: model dir without allow flag is refused'
+ok   case 'text: tokenizer dir without allow flag is refused'
+ok   case 'loop: no artifact path => explicit DEFERRED-LIVE (recorded, not PASS-as-executed)'
+ok   case 'vision: no artifact path => explicit DEFERRED-LIVE (recorded, not PASS-as-executed)'
+ok   case 'text: no artifact path => explicit DEFERRED-LIVE (recorded, not PASS-as-executed)'
+ok   case 'loop: default dispatch + contaminated env never reaches the loader (structural PRE_LIVE-only dispatch; isolation via deferred-note + absent boundary, exit code not asserted)'
+ok   case 'text: default dispatch + contaminated env never reaches the loader (structural PRE_LIVE-only dispatch)'
+ok   case 'vision: default dispatch + contaminated env never reaches the vision loader (mrope_parity oracle fixture absent => BLOCKED, never PASS)'
+ok   case 'loop: explicit subcase + allow flag + fake adapter dir => boundary reached, loader fails on missing sidecars (not a guard refusal)'
+ok   case 'text: explicit subcase + allow flag + fake tokenizer dir => boundary reached, loader fails on missing tokenizer.json (R02: fixture resolution per subcase)'
+ok   case 'vision: explicit subcase + allow flag + fake model dir, golden absent => boundary reached, then BLOCKED (missing mandatory fixture, R03)'
+ok   case 'vision: explicit subcase + allow flag + fake model dir + malformed golden => boundary reached, the typed golden boundary rejects it before GPU execution (B-R02-02)'
+ok   case 'loop: allow flag but no artifact path => BLOCKED (exit 2)'
+ok   case 'text: allow flag but no tokenizer dir => BLOCKED (exit 2)'
+ok   case 'vision: allow flag but no model dir => BLOCKED (exit 2)'
+ok   case 'vision: mrope_parity without oracle fixture => BLOCKED (exit 2, never PASS)'
+ok   case 'vision: malformed oracle fixture fails (mrope_parity, before GPU execution)'
+ok   case 'vision: nonexistent oracle path fails (no silent skip)'
+ok   case "vision: mrope_parity rejects 'bad-magic' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'truncated' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'trailing-bytes' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'zero-seq' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'short-seq' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'rotary-dim' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'grid-mismatch' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'overflow-seq' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'overflow-pos' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'nonfinite-ref' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'inv-freq-tamper' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'delta-int32-min' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'delta-int32-max' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'eff-pos-negative' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'eff-pos-oversize' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'grid-zero' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'grid-huge' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'grid-overflow-product' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'qsa-split-nonzero' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'grid-logical-pos' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'grid-rope-delta' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'aligned-split' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'delta-tamper' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'missing-mandatory-id' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'dup-case-id' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'nonfinite-inf' oracle fixture (B-03, host-only)"
+ok   case 'vision: mock substitution refused under FINAL_LIVE (B-R02-03: never PASS on a mock callback alone)'
+ok   case 'vision: malformed mock option fails closed under FINAL_LIVE (never a fallback to real mode; no fixture resolved either)'
+ok   case 'vision: mock loader refused without the allow flag (B-04, zero callbacks)'
+ok   case 'vision: vision_fixture_mock + valid synthetic golden => exactly one mock callback with individual assertion IDs (B2-03)'
+ok   case 'vision: vision_fixture_mock + golden absent => BLOCKED, zero callbacks (B2-03)'
+ok   case 'vision: vision_fixture_mock + malformed golden => FAIL before any callback, zero callbacks (B2-03)'
+ok   case 'vision: vision_fixture_mock under contaminated env => still PRE_LIVE mock boundary only, no model access (B2-03)'
+ok   case 'vision: default dispatch + valid oracle + contaminated env => embed+parity execute, zero FINAL_LIVE callbacks (B-05)'
+ok   case 'vision: embed_inject alone, no fixture => independent PASS (B-05)'
+
+54 cases, 0 failed
+PASS: qa01_guard_selftest (structural isolation, refusals, boundary reach, blocked/deferred outcomes, fixture failures, parser rejections and mock-boundary ordering all behaved)
+rc=0

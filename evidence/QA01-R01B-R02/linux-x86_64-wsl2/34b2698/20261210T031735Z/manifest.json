@@ -1,0 +1,141 @@
+{
+  "task_id": "QA01-R01B-R02",
+  "phase": "PRE-LIVE",
+  "platform": "linux-x86_64-wsl2",
+  "run_id": "20261210T031735Z",
+  "review_disposition": "QA01 independent review of R01D (b8d6556) APPROVED the production loop repair and named QA01-R01B-R02 the next turn: implement B2-01..B2-04 exactly (checked signed delta and grid products, mandatory six-case oracle signatures, canonical metadata and exact valid coverage; bounded host-only legacy golden parser with synthetic format-positive + malformed fixtures; shared validated fixture boundary with distinct PRE_LIVE mock identity; re-run the six-case synthetic MRoPE/embedding parity + guards + new host parser/mock cases on SM89). This run implements QA01-R01B-R02 only. R01C and the consolidated strict PRE-LIVE regression are later turns; QA01 remains IN REVIEW and no consolidated PASS is claimed.",
+  "source": {
+    "repo": "qwengine-4090",
+    "commit": "34b26982a2165c95c4721fcfb6a46e7d59d5f227",
+    "branch": "traycer/qwengine-4090-dapper-sparrow",
+    "parent": "b8d6556 (R01D acceptance + next handoff; HEAD of the review branch before this turn)",
+    "tree": "/home/vscode/qwengine-qa01b-r02 (pure git archive export; NOT a git tree by design)",
+    "source_archive": {
+      "file": "qa01r01b-r02-source.tar.gz (git archive of 34b2698, created on the Windows host with git -c core.autocrlf=false)",
+      "sha256": "e214281d57558413cf2b5587ef6ec211376eeab6ed8a73783acaca29de49487b",
+      "bytes": 1675434,
+      "verified_fail_closed_on_this_host": true,
+      "verification": "build script step 0 recomputes the archive sha256 and refuses to proceed on any mismatch; the WSL-side sha256sum was confirmed equal to the Windows-side value before the build. Pure-LF blob bytes (core.autocrlf=false); all ten changed/added files verified i/lf w/lf via git ls-files --eol."
+    },
+    "changed_files": [
+      "tests/qa01_mrope_oracle.h (B-R02-01 parser hardening + mandatory inventory)",
+      "tests/qa01_mrope_reference.py (15 new QWMO negative modes; synthetic legacy golden generator + 14 golden negative modes; selftest extended to 24 checks)",
+      "tests/qa01_golden_fixture.h (NEW: shared pure-host typed golden validator + injected mock boundary)",
+      "tests/test_vision_mrope.cu (unbounded load_golden REMOVED; vision_fixture_mock PRE_LIVE subcase; FINAL_LIVE mock substitution refused; typed-validator real path)",
+      "tests/qa01_oracle_host_test.cpp (NEW: host-only parser/golden/mock unit binary, UBSan-conditional)",
+      "tests/qa01_oracle_host_selftest.py (NEW: wrapper supplying every fixture from the sanctioned generator)",
+      "tests/qa01_guard_selftest.py (B2-01 class matrix; B-04 rewritten as mock-separation; golden fixtures)",
+      "tests/CMakeLists.txt (host test target + UBSan check; vision_mrope.vision_fixture_mock; qa01_oracle_host_selftest)",
+      "tests/qa01_test_inventory.json (new subcase/CTest entries; env var semantics updated)",
+      "tests/qa01_pre_live.sh (step 3b: synthetic legacy golden supply — the minimal fixture registration the handoff allowed)"
+    ]
+  },
+  "host": {
+    "os": "AlmaLinux 8.10 (Cerulean Leopard) on WSL2, x86_64, kernel 6.18.58.1-microsoft-standard-WSL2",
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor (nproc=6)",
+    "mem_available_at_build": "31543360 kB",
+    "compilers": "GCC 14.2.1 (gcc-toolset-14) + CUDA 13.4 V13.4.92 (nvcc, build cuda_13.4.r13.4/compiler.38855100_0)",
+    "build_tools": "CMake 4.4.4, Ninja 1.13.2",
+    "toolchain_deviation": "The WSL build reuses the T00-R01 private CUDA 13.4 wheel toolkit (~/qwengine-t00/.cuda-toolkit/nvidia/cu13) and cmake/ninja venv instead of reinstalling; both re-verified fail-closed before use (build script step 2). Carried forward from R01A/R01B/R01D.",
+    "gpu": {
+      "used": "NVIDIA GeForce RTX 4090 (CUDA_VISIBLE_DEVICES=0), compute capability 8.9 (sm_89), driver 617.42, UUID GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce",
+      "free_vram_before": "2072 MiB",
+      "free_vram_after": "2072 MiB (unchanged across the run)",
+      "note": "The second GPU (RTX 3080, SM 8.6) cannot execute sm_89 code and was never used."
+    }
+  },
+  "build": {
+    "preset": "dev",
+    "cuda_architectures": "89 (sm_89)",
+    "targets": "all (affected targets qa01_oracle_host_test + test_vision_mrope built first for fast feedback, then the full registry)",
+    "logs": ["configure.log", "compile-check.log", "build-all.log", "config-dev.txt", "metadata.log"],
+    "artifact_sha256": {
+      "build/tests/test_vision_mrope": "9779ec3c0a99399bd5605b3cf6ce1c64f33f44ed50124b566a5fa038f43b1e55",
+      "build/tests/qa01_oracle_host_test": "810db93fd57a9babe137c392c1bdfff1978facf94d1ad021e4c9334a55e9e5ef"
+    },
+    "ubsan": {
+      "available": true,
+      "instrumented": "qa01_oracle_host_test built with -fsanitize=undefined -fno-sanitize-recover=all (UBSan-INSTRUMENTED, ubsan-check.txt); wrapper runs it with UBSAN_OPTIONS=halt_on_error=1",
+      "coverage": "the INT32_MIN/MAX delta + effective-position classes (the UB-triggering inputs) run clean — widen-before-negate proven, not assumed",
+      "compute_sanitizer": "UNSUPPORTED in the pinned toolkit (unchanged from R01D, recorded); not applicable to this turn's UB class"
+    }
+  },
+  "fixtures": {
+    "oracle_qwmo": {
+      "file": "qa01_mrope_oracle_v1.bin (runner step 3; provenance sidecar in this directory)",
+      "bytes": 52588,
+      "sha256": "426e1636d55a59955941713ce4b1ff6cde9f8db6dcf4686748fbf9f378436bc1",
+      "byte_identical_to_R01B": true,
+      "note": "the valid QWMO fixture is unchanged by this turn — 'valid format stays compatible' demonstrated by byte-identity"
+    },
+    "golden_legacy_synth": {
+      "file": "qa01_legacy_golden.bin (runner step 3b, NEW; provenance sidecar in this directory)",
+      "bytes": 887092,
+      "sha256": "6fbec0805c235bc89ecdc108147101f3434413d6b3199e9d3fb0de6b164a2c4a",
+      "synthetic": true,
+      "dummy_tensors_only": true,
+      "schema": "LEGACY-GOLDEN-SYNTH (same binary schema as the real encoder golden: img 1x8x12 -> 96/24, vid 2x6x8 -> 96/24, seq_len 192, rotary_dim 64, rope_delta 0, merge unit 4)",
+      "note": "no real golden exists until QA04; FINAL_LIVE re-validates the real golden through the SAME typed boundary"
+    },
+    "negative_classes": {
+      "qwmo_modes": 26,
+      "golden_modes": 14,
+      "generation": "ONLY via the sanctioned generator (tests/qa01_mrope_reference.py --negative / --golden-negative)"
+    }
+  },
+  "tests": {
+    "qualification": {
+      "runner": "tests/qa01_pre_live.sh (sanctioned; env hygiene + fixture supply + inventory + filtered PRE_LIVE allowlist only)",
+      "ctest_filter": "-L '^PRE_LIVE' (never unrestricted CTest; QA04 freeze)",
+      "result": "19/19 passed, exit 0 (24.54 s)",
+      "inventory": "22 tests registered: 19 PRE_LIVE + 3 FINAL_LIVE — registry matches the inventory (qa01_inventory_check PASS)",
+      "reference_identity_step": "SKIPPED/recorded (--mode all additionally requires the T00 reference manifest — R01C/QA04 scope); source identity pinned by the build script's fail-closed archive sha256",
+      "log": "qual.log"
+    },
+    "six_case_parity": {
+      "max_errors": {
+        "qsa_grid_id1_max_cos": 0.00195,
+        "qsa_grid_id1_max_sin": 0.00182,
+        "indexer_split_id2_split62": 0.00183,
+        "indexer_split_id3_split63": 0.00182,
+        "decode_delta_id4_0": 0.00192,
+        "decode_delta_id5_-34": 0.00178,
+        "decode_delta_id6_+5": 0.00184
+      },
+      "threshold": "0.01 (unchanged; identical range to R01B — same fixture bytes, untouched kernels and test logic)",
+      "log": "dispatch-and-fixtures.log (A/B)"
+    },
+    "guard_selftest": {
+      "cases": 54,
+      "failed": 0,
+      "delta_vs_R01B": "+15 B2-01 oracle classes; B-04 rewritten as the mock-separation matrix (FINAL_LIVE mock refusal, malformed-option fail-closed, gate refusal) + 4 PRE_LIVE mock-subcase cases",
+      "log": "guard-selftest.log"
+    },
+    "host_parser_golden_mock_unit_test": {
+      "checks": 64,
+      "failed": 0,
+      "ubsan": "clean under halt_on_error=1 (UBSan-instrumented binary)",
+      "coverage": "valid oracle control (mandatory inventory), 26 QWMO classes, valid golden control, 14 golden classes, mock boundary exactly-once / zero-callbacks",
+      "log": "dispatch-and-fixtures.log (J)"
+    },
+    "generator_selftest": {
+      "checks": 24,
+      "failed": 0,
+      "log": "dispatch-and-fixtures.log (K)"
+    },
+    "dispatch_matrix": {
+      "A_default_dispatch_with_oracle": "rc=0 (embed exact, parity pass, vision_weights deferred)",
+      "B_mrope_parity": "rc=0 (six cases < 0.01)",
+      "C_mock_subcase_valid_golden": "rc=0 (validated-before-callback, BOUNDARY, CALLS=1, callback-exactly-once)",
+      "D_mock_subcase_malformed_golden": "rc=1 (FAIL before any callback, zero callbacks)",
+      "E_mock_subcase_absent_golden": "rc=2 (BLOCKED, zero callbacks)",
+      "F_final_live_mock_substitution": "rc=1 (REFUSED under FINAL_LIVE identity, zero callbacks, never PASS)",
+      "G_final_live_malformed_mock_option": "rc=1 (fail closed, never a fallback to real mode)",
+      "H_final_live_no_allow_flag": "rc=1 (refused fail-closed, no file open)",
+      "I_final_live_no_path": "rc=2 (BLOCKED, never PASS)",
+      "log": "dispatch-and-fixtures.log"
+    }
+  },
+  "qa04_freeze": "Respected: no real model/artifact/inference; FINAL_LIVE exercised negative-only; the runner supplies synthetic model-free fixtures only.",
+  "evidence_summary": "../summary.md"
+}
