@@ -1,5 +1,7 @@
 # QA01 — next bounded implementation handoff after C-A review
 
+> **Historical — superseded for active scope.** [Functional-only scope](FUNCTIONAL-TEST-SCOPE.md) and [current handoff](FUNCTIONAL-TEST-next-handoff.md) are authoritative. Procedural tests/child turn requirements below are retired, not active blockers. Substantive source findings preserved in current epics and carry-forward.
+
 **Reviewed HEAD:** `4e99502b1ba72f41244c32e3d40377f8d416c56d`. **Implementation:** `9d7bc073e6516ced07c87a9f92931b4564ec1730`. Fetch origin and use latest working branch HEAD. [Review](QA01-R01C-A-review.md); [original C-A/B/C criteria](QA01-R01C-handoff.md); [carry-forward](carry-forward.md). QA01 IN REVIEW, T00 BUILD VERIFIED, QA04 CLOSED. C-A core phase closure and argument parsing accepted; remaining exact registry/empty ledger/host default dispatch contract incomplete. No real model, tokenizer repository artifact, adapter, drafter, vision/audio weights or inference until QA04. Synthetic GPU tests and host mocks only.
 
 ## NEXT_TURN: QA01-R01C-A-R02 — exact registry and host dispatch contract

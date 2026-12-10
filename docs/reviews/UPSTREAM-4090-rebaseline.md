@@ -1,5 +1,7 @@
 # Upstream native RTX 4090 integration — active roadmap rebaseline
 
+> **Historical — superseded for active scope.** [Functional-only scope](FUNCTIONAL-TEST-SCOPE.md) and [current handoff](FUNCTIONAL-TEST-next-handoff.md) are authoritative. Procedural tests/child turn requirements below are retired, not active blockers. Substantive source findings preserved in current epics and carry-forward.
+
 **Date:** 2026-12-10. **Working branch:** `akashskypatel/qwengine-4090`. **Verified merged HEAD:** `0b9b3d4322f37c30a1ed979563d4670958eb2c56`, parents pre-merge `93eb9be590736ac01b6429c14c80057541cedf8c` and upstream `683d4fbe6715b3053f495cac34aac71e48eeb11a`. [Integration handoff](UPSTREAM-4090-next-handoff.md). User confirmed conflict-resolution patch applied; the remote merge commit is present. Compared actual Git trees and relevant source, not merely upstream README claims. 37 files changed relative to the fork parent. Source-level assessment only; no merged build or inference performed by reviewer.
 
 **Disposition:** Rebaseline accepted as planning source. QA01-MERGE READY NEXT (model-free integrated build/regression). QA01 remains IN REVIEW; QA04 CLOSED. Historical T00 BUILD VERIFIED remains valid for original stock source; previous child evidence remains historical, not qualification of the merged executable. Do not discard outstanding B1R2-01..04, C-04..C-10, B-11a/b/c, C-C or any applicable earlier review requirement. Actual model loading and inference remain deferred until QA04.

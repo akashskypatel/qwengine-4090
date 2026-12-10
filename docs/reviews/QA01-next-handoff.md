@@ -1,5 +1,7 @@
 # Implementation agent handoff — QA01 remediation children
 
+> **Historical — superseded for active scope.** [Functional-only scope](FUNCTIONAL-TEST-SCOPE.md) and [current handoff](FUNCTIONAL-TEST-next-handoff.md) are authoritative. Procedural tests/child turn requirements below are retired, not active blockers. Substantive source findings preserved in current epics and carry-forward.
+
 **Branch:** `akashskypatel/qwengine-4090`. **Reviewed source/evidence:** `d07ecd53817af52e41f74438ca3ecaba5559afb3`. Read [review](QA01-R01A-review.md), [carry-forward](carry-forward.md), [foundation epic](../roadmap/epics/01-foundation.md#qa01), [QA01 test specs](../roadmap/tests/01-foundation.md#qa01-v00), [execution](../roadmap/execution.md) and [validation](../roadmap/validation.md). Fetch origin; use current branch HEAD (review docs commit may advance it). QA01 remains IN REVIEW. T00 stays BUILD VERIFIED. QA04 CLOSED. **No actual model loading/inference**, even to investigate flake. One child per implementation turn, independently reviewed.
 
 ## Immediate next turn: QA01-R01B — independent MRoPE reference and bounded fixture

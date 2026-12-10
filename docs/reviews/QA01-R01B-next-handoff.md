@@ -1,5 +1,7 @@
 # QA01 — next implementation handoff after R01B review
 
+> **Historical — superseded for active scope.** [Functional-only scope](FUNCTIONAL-TEST-SCOPE.md) and [current handoff](FUNCTIONAL-TEST-next-handoff.md) are authoritative. Procedural tests/child turn requirements below are retired, not active blockers. Substantive source findings preserved in current epics and carry-forward.
+
 **Reviewed HEAD:** `92f48cedf0b897f0b838b260e21a1ca40a11c6a9`. Fetch origin and use the latest working branch HEAD. Read [R01B review](QA01-R01B-review.md), [original B/C/D handoff](QA01-next-handoff.md), [R01A review](QA01-R01A-review.md), [carry-forward](carry-forward.md) and [foundation epic](../roadmap/epics/01-foundation.md#qa01). QA01 IN REVIEW; T00 BUILD VERIFIED; QA04 CLOSED. All actual model loading, inference and model-backed testing forbidden until QA04. Work one child per turn; return each for independent review. Preserve evidence. No repeated stock build or unrelated changes.
 
 ## NEXT_TURN: QA01-R01D (P0)

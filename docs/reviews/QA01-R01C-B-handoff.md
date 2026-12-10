@@ -1,5 +1,7 @@
 # QA01-R01C-B — next bounded implementation handoff
 
+> **Historical — superseded for active scope.** [Functional-only scope](FUNCTIONAL-TEST-SCOPE.md) and [current handoff](FUNCTIONAL-TEST-next-handoff.md) are authoritative. Procedural tests/child turn requirements below are retired, not active blockers. Substantive source findings preserved in current epics and carry-forward.
+
 **Reviewed HEAD:** `69d9e53d50e6b19e4e779216347648964eafff5b`. **Accepted for progression:** `2c93c77590ac4b6d69193ecfc213a97d48b5d8cc` (C-A-R02 scoped repairs). Fetch origin/current working branch HEAD. [Review](QA01-R01C-A-R02-review.md); [original C-B/C-C criteria](QA01-R01C-handoff.md#following-qa01-r01c-b--strict-execution-provenance-and-freeze-authorization); [CA2 criteria](QA01-R01C-A-R02-handoff.md); [carry-forward](carry-forward.md). QA01 IN REVIEW; T00 BUILD VERIFIED; QA04 CLOSED. All actual model, model-repo tokenizer, adapter, drafter, vision/audio loading and actual inference forbidden. Model-free mocks, synthetic files and GPU tensors only. C-A source accepted for progression; B-11a/b/c are mandatory integration closure, not waived. No more separate A remediation. C-B is divided into B1 and B2 to keep review boundaries small, all original C-B criteria retained.
 
 ## NEXT_TURN: QA01-R01C-B1 — immutable input, artifact and fixture identity

@@ -1,5 +1,7 @@
 # QA01-R01C — bounded qualification integrity implementation handoff
 
+> **Historical — superseded for active scope.** [Functional-only scope](FUNCTIONAL-TEST-SCOPE.md) and [current handoff](FUNCTIONAL-TEST-next-handoff.md) are authoritative. Procedural tests/child turn requirements below are retired, not active blockers. Substantive source findings preserved in current epics and carry-forward.
+
 **Reviewed HEAD:** `ad772e836830eb062592f384b8a16f179d660cbd`. **Accepted B-R02 implementation:** `34b26982a2165c95c4721fcfb6a46e7d59d5f227`. Fetch origin and use current working branch HEAD (review docs may advance it). [Review](QA01-R01B-R02-review.md); [original C-01..C-07](QA01-next-handoff.md#subsequent-turn-qa01-r01c--qualification-integrity-and-residual-r01a-edges); [C-08](QA01-R01B-next-handoff.md#subsequent-turn-qa01-r01c); [C-09a..c](QA01-R01D-next-handoff.md#subsequent-qa01-r01c--strict-qualification-integrity); [carry-forward](carry-forward.md). All original criteria remain normative except where this handoff makes stronger explicit boundaries. QA01 IN REVIEW, T00 BUILD VERIFIED, QA04 CLOSED. Do not load real model/checkpoint/drafter/adapter/vision/audio artifacts or run actual inference. Use model-free mocks, synthetic GPU tests, and offline metadata only.
 
 R01C is split into three independently reviewable child turns; no monolithic patch. Retain every existing original C criterion and accepted evidence. Do not reimplement loop kernels, fixture numerical oracle or production vision code. Do not rerun the unsafe historical D script.

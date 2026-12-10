@@ -1,5 +1,7 @@
 # NEXT_TURN: QA01-MERGE — merged upstream RTX 4090 model-free integration
 
+> **Historical — superseded for active scope.** [Functional-only scope](FUNCTIONAL-TEST-SCOPE.md) and [current handoff](FUNCTIONAL-TEST-next-handoff.md) are authoritative. Procedural tests/child turn requirements below are retired, not active blockers. Substantive source findings preserved in current epics and carry-forward.
+
 **Owner:** Implementation Agent. **Source pin:** merged `0b9b3d4322f37c30a1ed979563d4670958eb2c56` (fork parent `93eb9be590736ac01b6429c14c80057541cedf8c`, upstream `683d4fbe6715b3053f495cac34aac71e48eeb11a`). Fetch origin and use current branch HEAD; this review commit is docs-only. Read [rebaseline](UPSTREAM-4090-rebaseline.md), [carry-forward](carry-forward.md), [roadmap](../roadmap/README.md), [B1-R02 criteria](QA01-R01C-B1-R02-handoff.md) and [B2/C-C handoff](QA01-R01C-B-handoff.md). T00 historical BUILD VERIFIED, QA01 IN REVIEW, QA04 CLOSED. No actual model/drafter/adapter/vision/audio/tokenizer model artifacts loaded, real server, inference, download-and-run installer or model-backed profiling; only source/offline JSON metadata, mocked host and synthetic CUDA. Never run historical D script. One narrow integration/build turn; no unrelated architecture optimization.
 
 | Test | Procedure and PASS | FAIL |

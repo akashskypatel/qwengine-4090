@@ -1,5 +1,7 @@
 # QA01 — implementation handoff after R01D review
 
+> **Historical — superseded for active scope.** [Functional-only scope](FUNCTIONAL-TEST-SCOPE.md) and [current handoff](FUNCTIONAL-TEST-next-handoff.md) are authoritative. Procedural tests/child turn requirements below are retired, not active blockers. Substantive source findings preserved in current epics and carry-forward.
+
 **Reviewed HEAD:** `8eea58c62006e2ea19ab10468e47c68c1fd397a9`. **Production repair:** `66188a067d1a83445623a3c2ed89205c230d909b` accepted. Fetch origin and use current working branch HEAD. [Review](QA01-R01D-review.md); [R01B review](QA01-R01B-review.md); [prior B-R02/C-08 handoff](QA01-R01B-next-handoff.md); [original C-01..C-07 criteria](QA01-next-handoff.md); [carry-forward](carry-forward.md). T00 BUILD VERIFIED, QA01 IN REVIEW, QA04 CLOSED. No real model loading/inference, even for diagnostics. One bounded implementation turn at a time. Do not reimplement accepted reduction/alias fix, redo stock builds, or rerun unsafe historical R01D script.
 
 ## NEXT_TURN: QA01-R01B-R02

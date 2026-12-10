@@ -1,32 +1,19 @@
-# Final live qualification — implementation and build verification first
+# Final live functional tests
 
-[Roadmap](README.md) | [Execution](execution.md) | [Backlog](backlog.md) | [Validation](validation.md) | [QA04 gate](epics/01-foundation.md#qa04)
+[Roadmap](README.md) | [Execution](execution.md) | [Backlog](backlog.md) | [Validation](validation.md)
 
-**No actual model loading or inference is permitted until the entire selected substantive implementation scope and build verification have completed.** All 51 FINAL-LIVE specifications below are deliberately scheduled at the end of the project. All 69 PRE-LIVE checks, including synthetic CUDA tests, and all selected implementation/build work happen first. This is scheduling, not a waiver of correctness or performance acceptance. No live test has been run.
+**All actual model loading and inference are deferred until QA04.** 50 model-free functional specifications and all selected implementation/build work occur before the gate. QA04 opens only when that substantive work is complete and explicitly approved. No procedural gate tests or special freeze manifest, token or cryptographic machinery. 48 final-live specifications remain; selected optional cases only. No actual live testing has been performed by this review.
 
-## Freeze entry checklist (QA04)
+## Live work
 
-- [ ] [QA01-MERGE](../reviews/UPSTREAM-4090-next-handoff.md) and all remaining QA01 children independently accepted on merged source. Original stock and merged candidate runtime-manifest and artifacts pinned separately; candidate DFlash2 metadata resolved. All merged model-free regressions (including new codec tests) executed. Upstream measured results are external, not qualification.
+Use corrected merged control, real required inputs and actual outputs/measurements. One run may satisfy several test IDs if same required behavior exercised; no duplicate run solely for an ID. Current procedures and PASS/FAIL in linked domain tests. All initial dispositions DEFERRED-LIVE.
 
-- [ ] Maintainer-reviewed scope manifest contains all required T/QA implementation, native Windows W01–W05, selected E-series candidates and every selected optional/child task; explicit approved exclusions with reason, no pending substantive work.
-- [ ] Every scoped implementation is BUILD VERIFIED: reviewed commits, successful compile/link of selected release/dev CLI/server/bench/profile/tests and all candidate/control artifacts (stock only on its originally supported OS), applicable PRE-LIVE checks PASS, synthetic kernel/graph/sanitizer checks complete.
-- [ ] QA01 allowlist and fail-closed guards verified; no real target checkpoint/drafter/adapter/vision/audio model runtime load, real service start or generation occurred before gate. Real files may be prepared/checksummed offline only.
-- [ ] Artifact hashes, revisions, platform/driver/toolchain, flags, checkpoint/drafter/adapter/fixture hashes, test manifest and rollback/control paths pinned. All selected variants are prebuilt and selectable; no additional implementation needed to run any eligible case.
-- [ ] QA04-V01 and QA04-V02 PASS, reviewer signoff and unique freeze ID recorded. If a pre-live test cannot execute, gate is BLOCKED until applicable evidence obtained or explicit approved scope change (never silently skipped).
+### L1 — Actual real fixture and benchmark functionality
 
-Only then may the first live checkpoint be loaded. A safe stock reference on its originally supported OS (no stock Windows backport required), corrected baseline, real model quality checks, real API/server smoke, E2E benchmarks, model-backed profiling and soak tests are all part of this final window. No need to run a real model to unblock an implementation dependency.
-
-## Deferred test register
-
-All IDs retain their phase and linked current procedure/environment/PASS/FAIL criteria; superseded implementation assumptions removed per rebaseline. Inherited E03/E06 baseline measurements may reuse exact bound QA03 evidence; extra variant A/B only if selected before freeze. Initial disposition: **DEFERRED-LIVE**. Optional scope is explicit; do not run an unselected feature or claim that its deferred test passed. Schedule L1–L5 only after QA04. Use the same freeze ID across the window and record actual execution order.
-
-### L1 — Safe reference and harness checks
-
-After QA04, run the safe stock smoke (never known-invalid looped offload on stock); run remaining real fixture and telemetry checks on corrected control. Establish valid reference instrumentation; record any unsafe stock scope exclusion.
+After QA04, execute required real frontend/tokenizer, selected adapter and vision fixture assertions, and actual measurement functions on corrected merged engine. No mandatory legacy stock run. Reuse equivalent task results.
 
 | Story | FINAL-LIVE test IDs | Initial disposition |
 | --- | --- | --- |
-| [T00](epics/01-foundation.md#t00) | [T00-V02](tests/01-foundation.md#t00-v02) | DEFERRED-LIVE |
 | [QA01](epics/01-foundation.md#qa01) | [QA01-V02](tests/01-foundation.md#qa01-v02) | DEFERRED-LIVE |
 | [QA02](epics/01-foundation.md#qa02) | [QA02-V02](tests/01-foundation.md#qa02-v02) | DEFERRED-LIVE |
 
@@ -48,7 +35,7 @@ Run all deferred required remediation tests on corrected control, then QA03 refe
 
 ### L3 — Native platform qualification and selected deployment/media tests
 
-Native Windows intended scope: load and run only frozen native artifacts, execute W01–W06 applicable real tests; qualify separate Linux/WSL and optional media paths only if in manifest. DEP02 A/B may be run with L4 after control available.
+Native Windows intended scope: execute W01–W06 applicable real tests on native Windows; Linux/WSL separately, optional media only if selected. DEP02 A/B may be run with L4 after control available.
 
 | Story | FINAL-LIVE test IDs | Initial disposition |
 | --- | --- | --- |
@@ -63,7 +50,7 @@ Native Windows intended scope: load and run only frozen native artifacts, execut
 
 ### L4 — Frozen candidate performance/quality decisions
 
-Evaluate only build-verified opt-in candidates against frozen corrected control, keep each independent and record ACCEPTED/REJECTED/DEFERRED. No new implementation. A04-V02 applies only if all batching implementation children were included and built before QA04; otherwise explicitly deferred/out of scope.
+Evaluate selected built opt-in variants only against corrected control. E03/E06 final cases apply only to actual additional variants; inherited baseline measured once by QA03. No new implementation. A04 is a future RFC and has no active live case.
 
 | Story | FINAL-LIVE test IDs | Initial disposition |
 | --- | --- | --- |
@@ -88,42 +75,13 @@ Evaluate only build-verified opt-in candidates against frozen corrected control,
 | [A01](epics/09-release.md#a01) | [A01-V02](tests/09-release.md#a01-v02) | DEFERRED-LIVE |
 | [A02](epics/09-release.md#a02) | [A02-V01](tests/09-release.md#a02-v01), [A02-V02](tests/09-release.md#a02-v02) | DEFERRED-LIVE |
 | [A03](epics/09-release.md#a03) | [A03-V02](tests/09-release.md#a03-v02) | DEFERRED-LIVE |
-| [A04](epics/09-release.md#a04) | [A04-V02](tests/09-release.md#a04-v02) | DEFERRED-LIVE |
 
 ### L5 — Final integrated release
 
-After disposition of every selected live case and applicable platform gate, choose already-built flags/configuration, rerun integrated selected profile and document exact results. No new substantive code or unsupported claims.
+Exercise actual selected defaults; reuse existing final runs if they already cover identical integrated behavior. No new substantive code or unsupported claims.
 
 | Story | FINAL-LIVE test IDs | Initial disposition |
 | --- | --- | --- |
-| [E12](epics/09-release.md#e12) | [E12-V01](tests/09-release.md#e12-v01), [E12-V02](tests/09-release.md#e12-v02) | DEFERRED-LIVE |
+| [E12](epics/09-release.md#e12) | [E12-V02](tests/09-release.md#e12-v02) | DEFERRED-LIVE |
 
-**Register integrity:** 51 unique final-live test IDs, all mapped to their original domain procedures. Tasks with only PRE-LIVE cases remain in the build register and do not require a real model test solely to close their local contract; final integrated regression still applies.
-
-## Qualification and interruption rules
-
-1. Run final correctness tests before performance decisions; stock unsafe cases are not executed, document approved scope exclusion or BLOCKED with reason. Use corrected merged control (all experimental candidate flags off; explicit actual spec/drafter, embedding/codebook placement) for QA03 and comparable A/B. Record upstream comparison profiles only if admitted and all performance figures as external until measured locally. For an eligible missing model, fixture, native GPU or tool record BLOCKED; it never constitutes pass.
-2. Record actual command, test ID, artifact/hash, platform, flags, seeds, phase, expected/observed results and raw logs against QA04 freeze ID. Use C-EXACT/C-NUM/C-DIST/C-MEM/C-SAFE/C-QUALITY/C-PERF as applicable. A synthetic result is not evidence of actual-model inference behavior.
-3. If a failure needs substantive code changes, stop the live window. Record FAIL, reopen the affected implementation(s), rebuild and rerun impacted PRE-LIVE tests, then repeat QA04 and requalify impacted live results on the new frozen build. Do not continue live testing against unfrozen or mixed binaries. An optional failed variant may be disabled/rejected without code changes and the frozen control retained.
-4. E12 may select already-built options and update documentation/configuration defaults only, then execute final integrated re-run. Any artifact-changing implementation work requires re-freeze. No release until all applicable required final tests and platform gates pass; no claimed improvement without measured acceptance.
-
-## Freeze manifest fields (planned)
-
-```yaml
-freeze_id: <unique id>
-scope: <release platforms, profiles, selected optional/candidate/child stories>
-approved_exclusions: []
-implementation_status_by_story: {}
-reviewed_source_commits: []
-artifacts: []
-pre_live_results: []
-final_live_test_ids: []
-model_and_fixture_revisions: []
-pre_live_model_load_count: 0
-qa04_v01: NOT_RUN
-qa04_v02: NOT_RUN
-reviewer_signoff: null
-live_window: CLOSED
-```
-
-No final live test execution is authorized by this document alone; QA04 PASS/signoff must be recorded first.
+If a required functional test fails or cannot run, do not mark it pass. If code change required stop live work, return to implementation/build and affected synthetic tests; reopen QA04 before continuing. Optional variant may be rejected without code change. No claims based on upstream results or synthetic measurements alone.

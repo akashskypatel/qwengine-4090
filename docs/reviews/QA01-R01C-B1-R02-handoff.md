@@ -1,5 +1,7 @@
 # QA01-R01C-B1-R02 — bounded identity-verification closure
 
+> **Historical — superseded for active scope.** [Functional-only scope](FUNCTIONAL-TEST-SCOPE.md) and [current handoff](FUNCTIONAL-TEST-next-handoff.md) are authoritative. Procedural tests/child turn requirements below are retired, not active blockers. Substantive source findings preserved in current epics and carry-forward.
+
 **Reviewed HEAD:** `33a99caaa96e93d8b9112e6efa56eb9fb7e49062`. **Implementation:** `414d38b` + `8c96c0b`. Read [review](QA01-R01C-B1-review.md), [original B1/B2 handoff](QA01-R01C-B-handoff.md), [carry-forward](carry-forward.md), [foundation epic](../roadmap/epics/01-foundation.md#qa01). Fetch origin/current working HEAD. T00 BUILD VERIFIED, QA01 IN REVIEW, QA04 CLOSED. No actual model/drafter/tokenizer repo/adapter/vision/audio artifacts loaded, no inference. Offline runtime-manifest JSON metadata is model-free and required. One bounded verification-layer child only. No production kernel/math changes or real gate opening; no generic strict execution runner yet.
 
 ## NEXT_TURN: QA01-R01C-B1-R02

@@ -21,7 +21,7 @@
 </div>
 
 
-**RTX 4090 implementation:** [Rebaselined roadmap](docs/roadmap/README.md) · [Upstream integration findings and next model-free handoff](docs/reviews/UPSTREAM-4090-rebaseline.md). The merged fork is not yet independently built/qualified; upstream performance figures below are external.
+**RTX 4090 implementation:** [Rebaselined roadmap](docs/roadmap/README.md) · [Functional-test scope and next handoff](docs/reviews/FUNCTIONAL-TEST-SCOPE.md). The merged fork is not yet independently built/qualified; upstream performance figures below are external.
 
 ---
 
