@@ -1,0 +1,420 @@
+{
+  "description": "Normalized expected execution plan validated against the live CTest registry (QA01-R01C-A-R02 / CA2-03). Consumed by the QA01-R01C-B runner as the approved expectation; not a record of executed tests.",
+  "task": "QA01",
+  "tests": [
+    {
+      "args": [],
+      "executable": "test_dflash2",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "dflash2",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "topk16",
+        "conv_and_norm",
+        "swa_attention",
+        "selector",
+        "supplement_merge"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "test_hybrid_moe",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "hybrid_moe",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "hybrid_offload_modes"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "test_loop",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "loop",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "oracle_negative",
+        "workspace_entry",
+        "mixer_cd",
+        "state_multi_pass"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [
+        "--subcase",
+        "loop_weights_real"
+      ],
+      "executable": "test_loop",
+      "kind": "ctest",
+      "labels": [
+        "FINAL_LIVE"
+      ],
+      "name": "loop.loop_weights_real",
+      "phase": "FINAL_LIVE",
+      "selected_subcases": [
+        "loop_weights_real"
+      ],
+      "skip_return_code": 3,
+      "subcase": "loop_weights_real"
+    },
+    {
+      "args": [
+        "--subcase",
+        "oracle_negative"
+      ],
+      "executable": "test_loop",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "loop.oracle_negative",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "oracle_negative"
+      ],
+      "skip_return_code": null,
+      "subcase": "oracle_negative"
+    },
+    {
+      "args": [],
+      "executable": "test_nvfp4_moe",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "nvfp4_moe",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "moe_decode_and_prefill",
+        "quantizers"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "test_ple_and_kernels",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "ple_and_kernels",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "ngram_hashing",
+        "ple_dequant",
+        "ple_gather_dequant_device",
+        "warp_bitonic_sampling",
+        "gr_norm_down_equivalence"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "python:qa01_artifact_check_selftest.py",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "qa01_artifact_selftest",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "qa01_artifact_selftest"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "qa01_dispatch_host_test",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "qa01_dispatch_host_selftest",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "qa01_dispatch_host_selftest"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [
+        "--tests-dir",
+        "/home/vscode/qwengine-qa01r01c-a-r02/build/tests",
+        "--generator",
+        "/home/vscode/qwengine-qa01r01c-a-r02/tests/qa01_mrope_reference.py"
+      ],
+      "executable": "python:qa01_guard_selftest.py",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "qa01_guard_selftest",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "qa01_guard_selftest"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [
+        "--build-dir",
+        "/home/vscode/qwengine-qa01r01c-a-r02/build",
+        "--inventory",
+        "/home/vscode/qwengine-qa01r01c-a-r02/tests/qa01_test_inventory.json"
+      ],
+      "executable": "python:qa01_inventory_check.py",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "qa01_inventory_check",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "qa01_inventory_check"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "python:qa01_inventory_check_selftest.py",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "qa01_inventory_selftest",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "qa01_inventory_selftest"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [
+        "--selftest"
+      ],
+      "executable": "python:qa01_mrope_reference.py",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "qa01_mrope_reference_selftest",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "qa01_mrope_reference_selftest"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [
+        "--tests-dir",
+        "/home/vscode/qwengine-qa01r01c-a-r02/build/tests",
+        "--generator",
+        "/home/vscode/qwengine-qa01r01c-a-r02/tests/qa01_mrope_reference.py"
+      ],
+      "executable": "python:qa01_oracle_host_selftest.py",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "qa01_oracle_host_selftest",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "qa01_oracle_host_selftest"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "python:qa01_reference_check_selftest.py",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "qa01_reference_selftest",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "qa01_reference_selftest"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "python:t00_manifest_check_selftest.py",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "t00_manifest_selftest",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "t00_manifest_selftest"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "t00_repro",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "t00_repro",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "f01_f02_host_repro"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [],
+      "executable": "test_text_and_spec",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "text_and_spec",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "reasoning_cli",
+        "speculation_controller",
+        "responses_protocol"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [
+        "--subcase",
+        "frontend"
+      ],
+      "executable": "test_text_and_spec",
+      "kind": "ctest",
+      "labels": [
+        "FINAL_LIVE"
+      ],
+      "name": "text_and_spec.frontend",
+      "phase": "FINAL_LIVE",
+      "selected_subcases": [
+        "frontend"
+      ],
+      "skip_return_code": 3,
+      "subcase": "frontend"
+    },
+    {
+      "args": [],
+      "executable": "test_vision_mrope",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "vision_mrope",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "embed_inject",
+        "mrope_parity"
+      ],
+      "skip_return_code": null,
+      "subcase": null
+    },
+    {
+      "args": [
+        "--subcase",
+        "embed_inject"
+      ],
+      "executable": "test_vision_mrope",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "vision_mrope.embed_inject",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "embed_inject"
+      ],
+      "skip_return_code": null,
+      "subcase": "embed_inject"
+    },
+    {
+      "args": [
+        "--subcase",
+        "mrope_parity"
+      ],
+      "executable": "test_vision_mrope",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "vision_mrope.mrope_parity",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "mrope_parity"
+      ],
+      "skip_return_code": null,
+      "subcase": "mrope_parity"
+    },
+    {
+      "args": [
+        "--subcase",
+        "vision_fixture_mock"
+      ],
+      "executable": "test_vision_mrope",
+      "kind": "ctest",
+      "labels": [
+        "PRE_LIVE"
+      ],
+      "name": "vision_mrope.vision_fixture_mock",
+      "phase": "PRE_LIVE",
+      "selected_subcases": [
+        "vision_fixture_mock"
+      ],
+      "skip_return_code": null,
+      "subcase": "vision_fixture_mock"
+    },
+    {
+      "args": [
+        "--subcase",
+        "vision_weights"
+      ],
+      "executable": "test_vision_mrope",
+      "kind": "ctest",
+      "labels": [
+        "FINAL_LIVE"
+      ],
+      "name": "vision_mrope.vision_weights",
+      "phase": "FINAL_LIVE",
+      "selected_subcases": [
+        "vision_weights"
+      ],
+      "skip_return_code": 3,
+      "subcase": "vision_weights"
+    }
+  ],
+  "version": 3
+}

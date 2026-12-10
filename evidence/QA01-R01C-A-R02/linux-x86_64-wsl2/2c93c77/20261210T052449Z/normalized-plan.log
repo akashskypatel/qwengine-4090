@@ -1,0 +1,10 @@
+=== QA01-R01C-A-R02 normalized plan dump ===
+captured_utc: 2026-12-10T05:35:58Z
+PASS: CTest registry matches the required-test inventory (24 tests: 21 PRE_LIVE, 3 FINAL_LIVE; exact names, labels, invocation templates, phases, selected-case plans and the closed property allow-list verified)
+rc=0
+--- normalized-plan.json (excerpt: the dispatcher entries' selected_subcases) ---
+version: 3, entries: 24
+loop: phase=PRE_LIVE selected=['oracle_negative', 'workspace_entry', 'mixer_cd', 'state_multi_pass'] args=[] skip=None
+qa01_dispatch_host_selftest: phase=PRE_LIVE selected=['qa01_dispatch_host_selftest'] args=[] skip=None
+text_and_spec: phase=PRE_LIVE selected=['reasoning_cli', 'speculation_controller', 'responses_protocol'] args=[] skip=None
+vision_mrope: phase=PRE_LIVE selected=['embed_inject', 'mrope_parity'] args=[] skip=None

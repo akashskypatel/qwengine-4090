@@ -1,0 +1,154 @@
+=== QA01-R01C-A-R02 dispatch capture (CA2-01..04 behaviors) ===
+captured_utc: 2026-12-10T05:35:57Z
+source: commit 2c93c77590ac4b6d69193ecfc213a97d48b5d8cc (archive sha256 e1ec6b19...)
+binaries: sha256 in hashes-dev-tests.txt
+
+--- A. host dispatch contract test (CA2-04): exact default selection under clean AND
+       contaminated env, zero gate/loader/mock calls, real mock boundary exact counts,
+       real gate decisions, ledger classification (CA2-02), altered-plan detection ---
+FAIL(guard): loop_weights_real — QWENGINE_LOOP_ADAPTER_DIR=/qa01-host-test-fake-adapter was provided without QWENGINE_ALLOW_FINAL_LIVE=1; refusing to open the real model artifact (fail-closed; FINAL_LIVE only after QA04).
+FAIL(guard): loop_weights_real — QWENGINE_LOOP_ADAPTER_DIR=/qa01-host-test-fake-adapter was provided without QWENGINE_ALLOW_FINAL_LIVE=1; refusing to open the real model artifact (fail-closed; FINAL_LIVE only after QA04).
+BLOCKED(guard): loop_weights_real — QWENGINE_ALLOW_FINAL_LIVE=1 is set but QWENGINE_LOOP_ADAPTER_DIR is not provided; the mandatory artifact path is missing (a missing mandatory fixture can never produce PASS)
+FAIL(guard): frontend — QWENGINE_TOKENIZER_DIR=/qa01-host-test-fake-path was provided without QWENGINE_ALLOW_FINAL_LIVE=1; refusing to open the real model artifact (fail-closed; FINAL_LIVE only after QA04).
+FAIL(guard): vision_weights — QWENGINE_MODEL_DIR=/qa01-host-test-fake-path was provided without QWENGINE_ALLOW_FINAL_LIVE=1; refusing to open the real model artifact (fail-closed; FINAL_LIVE only after QA04).
+FAIL test_loop_hostcase: empty outcome ledger — no subcase outcome was recorded; an empty ledger is an execution failure, never a deferral and never a pass (QA01-R01C-A-R02 / CA2-02)
+== qa01_dispatch_host_test (host-only, CUDA-free, model-free, fixture-file-free) ==
+Shared dispatch contract: qa01::plan_dispatch / enforce_dispatch over the single-source plans (qa01_suite_plans.h)
+  [ok] loop plan: 5 subcases, exactly 4 default-eligible
+  [ok] text plan: 4 subcases, exactly 3 default-eligible
+  [ok] vision plan: 4 subcases, exactly 2 default-eligible
+  [ok] every FINAL_LIVE subcase is default-INELIGIBLE (structural phase isolation)
+  [ok] vision_fixture_mock is PRE_LIVE and explicit-only (default_eligible=false)
+  [info] bound plans: loop=5 text=4 vision=4 (single source: qa01_suite_plans.h)
+  [ok] loop default (clean): selects exactly the 4 default-eligible cases, defers loop_weights_real
+  [ok] loop default (clean): 4 case callbacks, ZERO final-gate/loader/mock calls
+  [ok] text default (clean): selects exactly the 3 default-eligible cases, defers frontend
+  [ok] text default (clean): 3 case callbacks, ZERO final-gate/loader calls
+  [ok] vision default (clean): selects exactly embed_inject + mrope_parity (NOT the explicit-only mock), defers vision_weights
+  [ok] vision default (clean): 2 case callbacks, ZERO gate/loader/mock calls
+  [ok] contamination is real: QWENGINE_* env vars are set for this section
+  [ok] loop default (contaminated): selection unchanged
+  [ok] loop default (contaminated): ZERO final-gate/loader calls (structural isolation)
+  [ok] vision default (contaminated): selection unchanged (mock still excluded)
+  [ok] vision default (contaminated): ZERO gate/loader/mock-fixture calls
+  [ok] explicit PRE_LIVE selection: each of the 9 PRE_LIVE cases selects exactly itself, no structural deferrals
+  [ok] explicit FINAL_LIVE selection: each selects exactly itself (the gate, not the selection layer, decides execution)
+QA01-DEFERRED-LIVE: loop_weights_real — no artifact path requested via the explicit env var (real artifacts load only in FINAL_LIVE after QA04, with an explicit --subcase selection, QWENGINE_ALLOW_FINAL_LIVE=1 and the explicit artifact env var)
+QA01-FINAL-CLOSED: loop_weights_real — real FINAL_LIVE execution is CLOSED pending the QA04 freeze authorization contract (QA01-R01C-B / C-07); QWENGINE_ALLOW_FINAL_LIVE=1 plus QWENGINE_LOOP_ADAPTER_DIR is env-only authorization and is NOT authorization; no fixture, artifact or loader was accessed
+QA01-FINAL-CLOSED: loop_weights_real — real FINAL_LIVE execution is CLOSED pending the QA04 freeze authorization contract (QA01-R01C-B / C-07); QWENGINE_ALLOW_FINAL_LIVE=1 plus QWENGINE_LOOP_ADAPTER_DIR is env-only authorization and is NOT authorization; no fixture, artifact or loader was accessed
+  [ok] FINAL_LIVE gate: refused / deferred / blocked / CLOSED under the four authorization states — loader sentinel never fires
+  [ok] frontend + vision_weights identities also refuse a path without the allow flag (fail-closed)
+  [ok] explicit vision_fixture_mock: selects exactly the mock case
+QA01-MOCK-ASSERT:vision_fixture_mock:validated-before-callback
+QA01-MOCK-BOUNDARY: vision_fixture_mock — injected host mock reached with the validated synthetic golden fixture (<host-test in-memory synthetic fixture>, 1 img patches / 1 vid patches); the mock opens no file and no model artifact is touched
+QA01-MOCK-CALLS=1
+  [ok] explicit mock selection: the shared mock boundary is invoked EXACTLY once
+  [ok] default dispatch: ZERO mock-boundary invocations
+  [ok] contaminated default dispatch: ZERO mock-boundary invocations
+  [ok] invalid argv: every form is refused with the exact diagnostic (pure plan_dispatch — no exit, no callback)
+  [ok] --help / --list-subcases parse as exclusive informational intents
+  [ok] ledger: empty ledger => 1 (execution failure, never the skip 3)
+FAIL test_loop_hostcase: duplicate outcome record for subcase 'workspace_entry' — every subcase records exactly one outcome (QA01-R01C-A-R02 / CA2-02)
+  [ok] ledger: duplicate record => 1
+FAIL test_loop_hostcase: contradictory outcome record for subcase 'workspace_entry' — every subcase records exactly one outcome (QA01-R01C-A-R02 / CA2-02)
+  [ok] ledger: contradictory outcomes for one subcase => 1
+FAIL test_loop_hostcase: subcase 'oracle_negative' carries an unknown outcome value — the ledger cannot classify it (execution failure; QA01-R01C-A-R02 / CA2-02)
+  [ok] ledger: unknown outcome value => 1
+FAIL test_loop_hostcase: recorded outcome for UNKNOWN subcase 'not_a_declared_subcase' — not declared in the suite plan (QA01-R01C-A-R02 / CA2-02)
+  [ok] ledger: unknown subcase => 1
+FAIL test_loop_hostcase: failed subcase(s): workspace_entry
+  [ok] ledger: failed => 1
+BLOCKED test_loop_hostcase: blocked subcase(s): workspace_entry — a mandatory fixture or infrastructure was unavailable; no assertions executed for it (a missing mandatory fixture can never produce PASS)
+  [ok] ledger: blocked => 2
+PASS test_loop_hostcase (executed: oracle_negative, workspace_entry, mixer_cd, state_multi_pass; recorded deferred: loop_weights_real)
+  [ok] ledger: full pre execution => 0
+QA01-DEFERRED-LIVE: test_loop_hostcase — no subcase executed in this invocation (recorded deferred: loop_weights_real); reserved skip exit code 3 — the registered FINAL_LIVE CTest entry carries SKIP_RETURN_CODE 3, so CTest reports Skipped, never Passed; exit 1/2 is never skipped even if this token appears in output (QA01-R01C-A / C-02)
+  [ok] ledger: eligible explicit recorded deferral => 3
+FAIL test_loop_hostcase: default dispatch recorded only structural FINAL_LIVE deferrals — the required PRE_LIVE execution is missing (a default structural deferral is valid only WITH the required pre execution; QA01-R01C-A-R02 / CA2-02)
+  [ok] ledger: default structural deferral WITHOUT required pre execution => 1
+FAIL test_loop_hostcase: recorded deferral(s) [workspace_entry, loop_weights_real] do not match this invocation's expected structural deferral(s) [loop_weights_real] — executed + unexpected deferred never implies success (QA01-R01C-A-R02 / CA2-02)
+  [ok] ledger: executed + unexpected deferred => 1 (never implies success)
+FAIL test_loop_hostcase: required pre subcase 'workspace_entry' has no recorded execution in a default dispatch (QA01-R01C-A-R02 / CA2-02)
+  [ok] ledger: required pre subcase missing => 1
+FAIL test_loop_hostcase: executed subcase 'workspace_entry' was not selected by this invocation (QA01-R01C-A-R02 / CA2-02)
+  [ok] ledger: executed but not selected => 1
+  [ok] altered plan (mock flipped default-eligible) is DETECTED by the exact selection verifier
+  [ok] truncated expectation is DETECTED
+  [ok] extra selected case is DETECTED
+PASS: qa01_dispatch_host_test (42 checks)
+rc=0
+
+--- B. explicit FINAL_LIVE deferral => RESERVED skip exit 3 (C-02) ---
+=== test_vision_mrope ===
+QA01-DEFERRED-LIVE: vision_weights — no artifact path requested via the explicit env var (real artifacts load only in FINAL_LIVE after QA04, with an explicit --subcase selection, QWENGINE_ALLOW_FINAL_LIVE=1 and the explicit artifact env var)
+QA01-DEFERRED-LIVE: test_vision_mrope — no subcase executed in this invocation (recorded deferred: vision_weights); reserved skip exit code 3 — the registered FINAL_LIVE CTest entry carries SKIP_RETURN_CODE 3, so CTest reports Skipped, never Passed; exit 1/2 is never skipped even if this token appears in output (QA01-R01C-A / C-02)
+rc=3
+
+--- C. loop freeze closure: allow + fake adapter dir => refused before any artifact access (C-10a) ---
+QA01-FINAL-CLOSED: loop_weights_real — real FINAL_LIVE execution is CLOSED pending the QA04 freeze authorization contract (QA01-R01C-B / C-07); QWENGINE_ALLOW_FINAL_LIVE=1 plus QWENGINE_LOOP_ADAPTER_DIR is env-only authorization and is NOT authorization; no fixture, artifact or loader was accessed
+FAIL test_loop: failed subcase(s): loop_weights_real
+rc=1
+
+--- D. text freeze closure: allow + fake tokenizer dir => refused (C-10a) ---
+[test_text_and_spec]
+QA01-FINAL-CLOSED: frontend — real FINAL_LIVE execution is CLOSED pending the QA04 freeze authorization contract (QA01-R01C-B / C-07); QWENGINE_ALLOW_FINAL_LIVE=1 plus QWENGINE_TOKENIZER_DIR is env-only authorization and is NOT authorization; no fixture, artifact or loader was accessed
+FAIL test_text_and_spec: failed subcase(s): frontend
+rc=1
+
+--- E. vision freeze closure: allow + fake model dir => refused before fixture resolution (C-10a) ---
+=== test_vision_mrope ===
+QA01-FINAL-CLOSED: vision_weights — real FINAL_LIVE execution is CLOSED pending the QA04 freeze authorization contract (QA01-R01C-B / C-07); QWENGINE_ALLOW_FINAL_LIVE=1 plus QWENGINE_MODEL_DIR is env-only authorization and is NOT authorization; no fixture, artifact or loader was accessed
+FAIL test_vision_mrope: failed subcase(s): vision_weights
+rc=1
+
+--- F. B2-C01 P0: EMPTY mock flag under real selection => refused (never falls through to real mode) ---
+FAIL(guard): vision_weights — QWENGINE_QA01_MOCK_LOADER is set ((empty)): mock substitution is refused under the FINAL_LIVE identity for ANY value including empty/whitespace/malformed (a real qualification may never PASS on a mock callback alone, and a malformed mock option must never fall back to real mode; mock qualification belongs to the PRE_LIVE vision_fixture_mock subcase). Zero mock callbacks, no fixture resolved, no loader invoked.
+=== test_vision_mrope ===
+FAIL test_vision_mrope: failed subcase(s): vision_weights
+rc=1
+
+--- G. role separation: mock subcase with ONLY the real-role golden => BLOCKED (mock channel absent) ---
+=== test_vision_mrope ===
+BLOCKED(fixture): vision_fixture_mock — QWENGINE_VISION_MOCK_GOLDEN not provided; the mandatory fixture is unavailable on this host (explicit, recorded; no hardcoded fallback path; a missing mandatory fixture can never produce PASS)
+BLOCKED test_vision_mrope: blocked subcase(s): vision_fixture_mock — a mandatory fixture or infrastructure was unavailable; no assertions executed for it (a missing mandatory fixture can never produce PASS)
+rc=2
+
+--- H. role separation: mock subcase + MOCK-role golden + real-role golden (contaminated) => exactly-once, MOCK channel only ---
+=== test_vision_mrope ===
+QA01-MOCK-ASSERT:vision_fixture_mock:validated-before-callback
+QA01-MOCK-BOUNDARY: vision_fixture_mock — injected host mock reached with the validated synthetic golden fixture (/home/vscode/qwengine-qa01r01c-a-r02/build/qa01-fixtures/qa01_legacy_golden.bin, 96 img patches / 96 vid patches); the mock opens no file and no model artifact is touched
+QA01-MOCK-CALLS=1
+QA01-MOCK-ASSERT:vision_fixture_mock:callback-exactly-once
+PASS test_vision_mrope (executed: vision_fixture_mock; recorded deferred: none)
+rc=0
+
+--- I. argv negatives (C-03, now over the shared plan_dispatch contract): unknown / duplicate / trailing / non-exclusive help => rc=1 before any callback ---
+FAIL: unrecognized argument '--bogus' (see --help)
+rc=1
+FAIL: duplicate --subcase — only one subcase may be selected (see --help)
+rc=1
+FAIL: trailing argument 'embed_inject' after --subcase NAME — exactly one invocation form is valid (see --help)
+rc=1
+FAIL: --help is exclusive — it must be the only argument (got 2 arguments; see --help)
+rc=1
+
+--- J. host-test argv negatives (C-03): duplicate + missing --fixture-dir => rc=1 ---
+FAIL: duplicate --fixture-dir — exactly one is allowed; usage: /home/vscode/qwengine-qa01r01c-a-r02/build/tests/qa01_oracle_host_test --fixture-dir DIR
+rc=1
+FAIL: --fixture-dir is required; usage: /home/vscode/qwengine-qa01r01c-a-r02/build/tests/qa01_oracle_host_test --fixture-dir DIR
+rc=1
+
+--- K. loop oracle_negative host-only dispatch under contamination => exact rc=0 (C-09b) ---
+PASS test_oracle_negative_controls
+PASS test_loop (executed: oracle_negative; recorded deferred: none)
+rc=0
+
+--- L. live-registry property audit (CA2-02 CLOSED allow-list): only LABELS /
+       WORKING_DIRECTORY / SKIP_RETURN_CODE may appear; skip code integer 3 on exactly
+       the FINAL_LIVE entries; no WILL_FAIL / regex / ENVIRONMENT / FIXTURES / DEPENDS / DISABLED ---
+entries: 24
+properties outside the closed allow-list: none
+text_and_spec.frontend: labels=['FINAL_LIVE'] SKIP_RETURN_CODE=3
+loop.loop_weights_real: labels=['FINAL_LIVE'] SKIP_RETURN_CODE=3
+vision_mrope.vision_weights: labels=['FINAL_LIVE'] SKIP_RETURN_CODE=3
+

@@ -1,0 +1,4 @@
+=== live inventory check: v3 inventory vs live CTest registry (exact invocation templates + closed allow-list) ===
+captured_utc: 2026-12-10T05:36:30Z
+PASS: CTest registry matches the required-test inventory (24 tests: 21 PRE_LIVE, 3 FINAL_LIVE; exact names, labels, invocation templates, phases, selected-case plans and the closed property allow-list verified)
+rc=0

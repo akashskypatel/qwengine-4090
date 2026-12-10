@@ -1,0 +1,57 @@
+[1/57] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/serve/generation_service.cpp for CXX dependencies
+[2/57] Scanning /home/vscode/qwengine-qa01r01c-a-r02/apps/cli/options.cpp for CXX dependencies
+[3/57] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/engine/engine.cpp for CXX dependencies
+[4/57] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/engine/session.cpp for CXX dependencies
+[5/57] Generating CXX dyndep file apps/CMakeFiles/qwengine_cli_options.dir/CXX.dd
+[6/57] Generating CXX dyndep file src/engine/CMakeFiles/qwengine_engine.dir/CXX.dd
+[7/57] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/serve/openai_chat_http.cpp for CXX dependencies
+[8/57] Scanning /home/vscode/qwengine-qa01r01c-a-r02/apps/bench/qwengine_bench_support.cpp for CXX dependencies
+[9/57] Generating CXX dyndep file apps/CMakeFiles/qwengine_bench_support.dir/CXX.dd
+[10/57] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/serve/http_server.cpp for CXX dependencies
+[11/57] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/serve/openai_responses_http.cpp for CXX dependencies
+[12/57] Generating CXX dyndep file src/serve/CMakeFiles/qwengine_serve.dir/CXX.dd
+[13/57] Scanning /home/vscode/qwengine-qa01r01c-a-r02/apps/cli/main.cpp for CXX dependencies
+[14/57] Scanning /home/vscode/qwengine-qa01r01c-a-r02/apps/bench/qwengine_bench.cpp for CXX dependencies
+[15/57] Scanning /home/vscode/qwengine-qa01r01c-a-r02/tests/test_t00_repro.cpp for CXX dependencies
+[16/57] Scanning /home/vscode/qwengine-qa01r01c-a-r02/apps/profile/qwengine_profile.cpp for CXX dependencies
+[17/57] Scanning /home/vscode/qwengine-qa01r01c-a-r02/apps/serve/main.cpp for CXX dependencies
+[18/57] Scanning /home/vscode/qwengine-qa01r01c-a-r02/apps/ablate/qwengine_ablate.cpp for CXX dependencies
+[19/57] Building CXX object src/engine/CMakeFiles/qwengine_engine.dir/session.cpp.o
+[20/57] Building CXX object apps/CMakeFiles/qwengine_cli_options.dir/cli/options.cpp.o
+[21/57] Building CXX object src/serve/CMakeFiles/qwengine_serve.dir/generation_service.cpp.o
+[22/57] Generating CXX dyndep file apps/CMakeFiles/qwengine.dir/CXX.dd
+[23/57] Generating CXX dyndep file apps/CMakeFiles/qwengine-serve.dir/CXX.dd
+[24/57] Generating CXX dyndep file apps/CMakeFiles/qwengine-bench.dir/CXX.dd
+[25/57] Generating CXX dyndep file apps/CMakeFiles/qwengine-ablate.dir/CXX.dd
+[26/57] Generating CXX dyndep file apps/CMakeFiles/qwengine-profile.dir/CXX.dd
+[27/57] Generating CXX dyndep file tests/CMakeFiles/t00_repro.dir/CXX.dd
+[28/57] Linking CXX static library apps/libqwengine_cli_options.a
+[29/57] Building CXX object src/engine/CMakeFiles/qwengine_engine.dir/engine.cpp.o
+[30/57] Linking CXX static library src/engine/libqwengine_engine.a
+[31/57] Building CXX object apps/CMakeFiles/qwengine_bench_support.dir/bench/qwengine_bench_support.cpp.o
+[32/57] Linking CXX static library apps/libqwengine_bench_support.a
+[33/57] Building CXX object apps/CMakeFiles/qwengine.dir/cli/main.cpp.o
+[34/57] Building CXX object apps/CMakeFiles/qwengine-bench.dir/bench/qwengine_bench.cpp.o
+[35/57] Building CUDA object apps/CMakeFiles/qwengine-ablate.dir/ablate/ablate_kernels.cu.o
+[36/57] Building CXX object apps/CMakeFiles/qwengine-profile.dir/profile/qwengine_profile.cpp.o
+[37/57] Building CUDA object tests/CMakeFiles/test_nvfp4_moe.dir/test_nvfp4_moe.cu.o
+[38/57] Building CXX object apps/CMakeFiles/qwengine-ablate.dir/ablate/qwengine_ablate.cpp.o
+[39/57] Building CUDA object tests/CMakeFiles/test_ple_and_kernels.dir/test_ple_and_kernels.cu.o
+[40/57] Building CXX object src/serve/CMakeFiles/qwengine_serve.dir/openai_chat_http.cpp.o
+[41/57] Building CXX object tests/CMakeFiles/t00_repro.dir/test_t00_repro.cpp.o
+[42/57] Linking CXX executable apps/qwengine
+[43/57] Building CUDA object tests/CMakeFiles/test_dflash2.dir/test_dflash2.cu.o
+[44/57] Building CXX object src/serve/CMakeFiles/qwengine_serve.dir/http_server.cpp.o
+[45/57] Linking CXX executable apps/qwengine-bench
+[46/57] Linking CXX executable apps/qwengine-ablate
+[47/57] Linking CXX executable apps/qwengine-profile
+[48/57] Linking CXX executable tests/test_nvfp4_moe
+[49/57] Building CXX object apps/CMakeFiles/qwengine-serve.dir/serve/main.cpp.o
+[50/57] Building CXX object src/serve/CMakeFiles/qwengine_serve.dir/openai_responses_http.cpp.o
+[51/57] Linking CXX executable tests/test_ple_and_kernels
+[52/57] Linking CXX static library src/serve/libqwengine_serve.a
+[53/57] Linking CXX executable tests/test_dflash2
+[54/57] Linking CXX executable apps/qwengine-serve
+[55/57] Linking CXX executable tests/t00_repro
+[56/57] Building CUDA object tests/CMakeFiles/test_hybrid_moe.dir/test_hybrid_moe.cu.o
+[57/57] Linking CXX executable tests/test_hybrid_moe

@@ -1,0 +1,207 @@
+[1/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/third_party/spdlog/src/bundled_fmtlib_format.cpp for CXX dependencies
+[2/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/third_party/spdlog/src/file_sinks.cpp for CXX dependencies
+[3/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/third_party/spdlog/src/async.cpp for CXX dependencies
+[4/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/third_party/spdlog/src/color_sinks.cpp for CXX dependencies
+[5/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/third_party/spdlog/src/cfg.cpp for CXX dependencies
+[6/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/third_party/spdlog/src/stdout_sinks.cpp for CXX dependencies
+[7/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/third_party/spdlog/src/spdlog.cpp for CXX dependencies
+[8/207] Generating CXX dyndep file third_party/spdlog/CMakeFiles/ninfer_third_party_spdlog.dir/CXX.dd
+[9/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/core/dtype.cpp for CXX dependencies
+[10/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/core/decode_graph.cpp for CXX dependencies
+[11/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/text/unicode.cpp for CXX dependencies
+[12/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/core/tensor.cpp for CXX dependencies
+[13/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/third_party/llama-jinja/jinja/lexer.cpp for CXX dependencies
+[14/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/third_party/llama-jinja/jinja/parser.cpp for CXX dependencies
+[15/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/third_party/llama-jinja/jinja/runtime.cpp for CXX dependencies
+[16/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/core/host_memory.cpp for CXX dependencies
+[17/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/third_party/llama-jinja/jinja/string.cpp for CXX dependencies
+[18/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/third_party/llama-jinja/jinja/json.cpp for CXX dependencies
+[19/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/third_party/llama-jinja/jinja/unicode.cpp for CXX dependencies
+[20/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/core/safetensors.cpp for CXX dependencies
+[21/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/third_party/llama-jinja/jinja/value.cpp for CXX dependencies
+[22/207] Building CXX object third_party/spdlog/CMakeFiles/ninfer_third_party_spdlog.dir/src/cfg.cpp.o
+[23/207] Building CXX object third_party/spdlog/CMakeFiles/ninfer_third_party_spdlog.dir/src/async.cpp.o
+[24/207] Generating CXX dyndep file src/core/CMakeFiles/qwengine_core.dir/CXX.dd
+[25/207] Generating CXX dyndep file src/text/CMakeFiles/qwengine_unicode.dir/CXX.dd
+[26/207] Generating CXX dyndep file third_party/llama-jinja/CMakeFiles/ninfer_jinja.dir/CXX.dd
+[27/207] Building CXX object third_party/spdlog/CMakeFiles/ninfer_third_party_spdlog.dir/src/file_sinks.cpp.o
+[28/207] Building CXX object third_party/spdlog/CMakeFiles/ninfer_third_party_spdlog.dir/src/color_sinks.cpp.o
+[29/207] Building CXX object src/core/CMakeFiles/qwengine_core.dir/decode_graph.cpp.o
+[30/207] Building CUDA object src/core/CMakeFiles/qwengine_core.dir/arena.cu.o
+[31/207] Building CXX object src/core/CMakeFiles/qwengine_core.dir/dtype.cpp.o
+[32/207] Building CXX object third_party/spdlog/CMakeFiles/ninfer_third_party_spdlog.dir/src/stdout_sinks.cpp.o
+[33/207] Building CXX object src/core/CMakeFiles/qwengine_core.dir/tensor.cpp.o
+[34/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/kernels/linear/linear_fp8.cpp for CXX dependencies
+[35/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/kernels/gdn/storage.cpp for CXX dependencies
+[36/207] Building CUDA object src/core/CMakeFiles/qwengine_core.dir/device.cu.o
+[37/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/kernels/moe/moe_cpu_avx512.cpp for CXX dependencies
+[38/207] Building CXX object third_party/spdlog/CMakeFiles/ninfer_third_party_spdlog.dir/src/bundled_fmtlib_format.cpp.o
+[39/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/io/ple_store.cpp for CXX dependencies
+[40/207] Building CXX object src/text/CMakeFiles/qwengine_unicode.dir/unicode.cpp.o
+[41/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/text/jinja.cpp for CXX dependencies
+[42/207] Building CXX object src/core/CMakeFiles/qwengine_core.dir/host_memory.cpp.o
+[43/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/text/tokenizer.cpp for CXX dependencies
+[44/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/text/chat_template.cpp for CXX dependencies
+[45/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/text/prompt_layout.cpp for CXX dependencies
+[46/207] Building C object src/text/CMakeFiles/qwengine_unicode.dir/__/__/third_party/utf8proc/utf8proc.c.o
+[47/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/text/tool_call_parser.cpp for CXX dependencies
+[48/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/text/prompt_lookup.cpp for CXX dependencies
+[49/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/text/output_session.cpp for CXX dependencies
+[50/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/text/frontend.cpp for CXX dependencies
+[51/207] Building CXX object third_party/spdlog/CMakeFiles/ninfer_third_party_spdlog.dir/src/spdlog.cpp.o
+[52/207] Building CXX object third_party/llama-jinja/CMakeFiles/ninfer_jinja.dir/jinja/lexer.cpp.o
+[53/207] Building CXX object third_party/llama-jinja/CMakeFiles/ninfer_jinja.dir/jinja/string.cpp.o
+[54/207] Building CXX object third_party/llama-jinja/CMakeFiles/ninfer_jinja.dir/jinja/json.cpp.o
+[55/207] Generating CXX dyndep file src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/CXX.dd
+[56/207] Generating CXX dyndep file src/kernels/gdn/CMakeFiles/qwengine_kernels_gdn.dir/CXX.dd
+[57/207] Generating CXX dyndep file src/kernels/moe/CMakeFiles/qwengine_kernels_moe.dir/CXX.dd
+[58/207] Building CXX object third_party/llama-jinja/CMakeFiles/ninfer_jinja.dir/jinja/unicode.cpp.o
+[59/207] Building CXX object third_party/llama-jinja/CMakeFiles/ninfer_jinja.dir/jinja/parser.cpp.o
+[60/207] Building CUDA object src/kernels/head/CMakeFiles/qwengine_kernels_head.dir/argmax.cu.o
+[61/207] Building CUDA object src/kernels/head/CMakeFiles/qwengine_kernels_head.dir/embed_gather.cu.o
+[62/207] Building CXX object src/core/CMakeFiles/qwengine_core.dir/safetensors.cpp.o
+[63/207] Generating CXX dyndep file src/io/CMakeFiles/qwengine_io.dir/CXX.dd
+[64/207] Linking CXX static library src/text/libqwengine_unicode.a
+[65/207] Linking CXX static library third_party/spdlog/libninfer_third_party_spdlog.a
+[66/207] Linking CXX static library src/core/libqwengine_core.a
+[67/207] Generating CXX dyndep file src/text/CMakeFiles/qwengine_text.dir/CXX.dd
+[68/207] Building CUDA object src/kernels/head/CMakeFiles/qwengine_kernels_head.dir/mtp_round.cu.o
+[69/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/model/config.cpp for CXX dependencies
+[70/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/model/forward.cpp for CXX dependencies
+[71/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/model/dflash_weights.cpp for CXX dependencies
+[72/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/model/runtime.cpp for CXX dependencies
+[73/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/model/loop_weights.cpp for CXX dependencies
+[74/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/model/state.cpp for CXX dependencies
+[75/207] Building CXX object third_party/llama-jinja/CMakeFiles/ninfer_jinja.dir/jinja/runtime.cpp.o
+[76/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/model/step_graph.cpp for CXX dependencies
+[77/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/model/vision_runner.cpp for CXX dependencies
+[78/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/model/workspace.cpp for CXX dependencies
+[79/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/model/vision_weights.cpp for CXX dependencies
+[80/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/model/weights.cpp for CXX dependencies
+[81/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/engine/speculation.cpp for CXX dependencies
+[82/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/serve/cli_common.cpp for CXX dependencies
+[83/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/serve/serve_options.cpp for CXX dependencies
+[84/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/serve/request_validation.cpp for CXX dependencies
+[85/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/serve/openai_chat_request.cpp for CXX dependencies
+[86/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/serve/openai_common.cpp for CXX dependencies
+[87/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/serve/openai_chat_response.cpp for CXX dependencies
+[88/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/serve/openai_responses_request.cpp for CXX dependencies
+[89/207] Building CUDA object src/kernels/head/CMakeFiles/qwengine_kernels_head.dir/sampling.cu.o
+[90/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/serve/openai_responses_response.cpp for CXX dependencies
+[91/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/serve/media_loader.cpp for CXX dependencies
+[92/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/serve/generation_outcome.cpp for CXX dependencies
+[93/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/serve/translate.cpp for CXX dependencies
+[94/207] Building CUDA object src/kernels/head/CMakeFiles/qwengine_kernels_head.dir/speculative_round.cu.o
+[95/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/serve/http_transport.cpp for CXX dependencies
+[96/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/src/serve/app_support.cpp for CXX dependencies
+[97/207] Building CXX object third_party/llama-jinja/CMakeFiles/ninfer_jinja.dir/jinja/value.cpp.o
+[98/207] Building CXX object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/linear_fp8.cpp.o
+[99/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/quantize.cu.o
+[100/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/fp8/fp8_a8.cu.o
+[101/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/fp8/shapes/n12288_k2048.cu.o
+[102/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/fp8/shapes/n9216_k2048.cu.o
+[103/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/fp8/shapes/n2048_k4096.cu.o
+[104/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/fp8/shapes/n2048_k512.cu.o
+[105/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/fp8/shapes/n1024_k2048.cu.o
+[106/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/fp8/shapes/n256_k8192.cu.o
+[107/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/fp8/shapes/n8192_k2048.cu.o
+[108/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/fp8/shapes/n8192_k256.cu.o
+[109/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/fp8/shapes/n2048_k2048.cu.o
+[110/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/fp8/shapes/n248320_k2048.cu.o
+[111/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/fp8/shapes/n32768_k2048.cu.o
+[112/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/fp8/shapes/n512_k2048.cu.o
+[113/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/fp8/shapes/n2560_k2048.cu.o
+[114/207] Building CXX object src/kernels/gdn/CMakeFiles/qwengine_kernels_gdn.dir/storage.cpp.o
+[115/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/fp8/shapes/n12288_k2048_swiglu.cu.o
+[116/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/fp8/shapes/n2048_k6144.cu.o
+[117/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/fp8/shapes/n2048_k10240.cu.o
+[118/207] Building CUDA object src/kernels/gdn/CMakeFiles/qwengine_kernels_gdn.dir/norm.cu.o
+[119/207] Building CUDA object src/kernels/gdn/CMakeFiles/qwengine_kernels_gdn.dir/conv.cu.o
+[120/207] Building CUDA object src/kernels/gdn/CMakeFiles/qwengine_kernels_gdn.dir/recurrent.cu.o
+[121/207] Building CUDA object src/kernels/qsa/CMakeFiles/qwengine_kernels_qsa.dir/indexer.cu.o
+[122/207] Building CUDA object src/kernels/gdn/CMakeFiles/qwengine_kernels_gdn.dir/prefill.cu.o
+[123/207] Building CUDA object src/kernels/qsa/CMakeFiles/qwengine_kernels_qsa.dir/kv_append.cu.o
+[124/207] Building CUDA object src/kernels/qsa/CMakeFiles/qwengine_kernels_qsa.dir/attention.cu.o
+[125/207] Building CUDA object src/kernels/qsa/CMakeFiles/qwengine_kernels_qsa.dir/qk_norm_rope.cu.o
+[126/207] Building CUDA object src/kernels/linear/CMakeFiles/qwengine_kernels_linear.dir/linear_bf16.cu.o
+[127/207] Linking CXX static library src/kernels/head/libqwengine_kernels_head.a
+[128/207] Linking CXX static library third_party/llama-jinja/libninfer_jinja.a
+[129/207] Building CUDA object src/kernels/ple/CMakeFiles/qwengine_kernels_ple.dir/ple.cu.o
+[130/207] Building CUDA object src/kernels/gr/CMakeFiles/qwengine_kernels_gr.dir/gr.cu.o
+[131/207] Building CUDA object src/kernels/mtp/CMakeFiles/qwengine_kernels_mtp.dir/mtp.cu.o
+[132/207] Building CUDA object src/kernels/moe/CMakeFiles/qwengine_kernels_moe.dir/moe_decode.cu.o
+[133/207] Building CXX object src/kernels/moe/CMakeFiles/qwengine_kernels_moe.dir/moe_cpu_avx512.cpp.o
+[134/207] Building CUDA object src/kernels/loop/CMakeFiles/qwengine_kernels_loop.dir/loop_ops.cu.o
+[135/207] Building CUDA object src/kernels/vision/CMakeFiles/qwengine_kernels_vision.dir/vision_ops.cu.o
+[136/207] Building CUDA object src/kernels/dflash/CMakeFiles/qwengine_kernels_dflash.dir/dflash.cu.o
+[137/207] Building CUDA object src/kernels/moe/CMakeFiles/qwengine_kernels_moe.dir/moe_prefill.cu.o
+[138/207] Building CXX object src/io/CMakeFiles/qwengine_io.dir/ple_store.cpp.o
+[139/207] Building CXX object src/text/CMakeFiles/qwengine_text.dir/prompt_layout.cpp.o
+[140/207] Building CXX object src/text/CMakeFiles/qwengine_text.dir/jinja.cpp.o
+[141/207] Building CXX object src/text/CMakeFiles/qwengine_text.dir/prompt_lookup.cpp.o
+[142/207] Generating CXX dyndep file src/model/CMakeFiles/qwengine_model.dir/CXX.dd
+[143/207] Generating CXX dyndep file src/engine/CMakeFiles/qwengine_speculation.dir/CXX.dd
+[144/207] Generating CXX dyndep file src/serve/CMakeFiles/qwengine_serve_protocol.dir/CXX.dd
+[145/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/tests/test_text_and_spec.cpp for CXX dependencies
+[146/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/tests/qa01_oracle_host_test.cpp for CXX dependencies
+[147/207] Scanning /home/vscode/qwengine-qa01r01c-a-r02/tests/qa01_dispatch_host_test.cpp for CXX dependencies
+[148/207] Linking CXX static library src/kernels/linear/libqwengine_kernels_linear.a
+[149/207] Linking CXX static library src/kernels/gr/libqwengine_kernels_gr.a
+[150/207] Linking CXX static library src/kernels/gdn/libqwengine_kernels_gdn.a
+[151/207] Linking CXX static library src/kernels/qsa/libqwengine_kernels_qsa.a
+[152/207] Linking CXX static library src/kernels/ple/libqwengine_kernels_ple.a
+[153/207] Linking CXX static library src/kernels/moe/libqwengine_kernels_moe.a
+[154/207] Linking CXX static library src/kernels/mtp/libqwengine_kernels_mtp.a
+[155/207] Linking CXX static library src/kernels/dflash/libqwengine_kernels_dflash.a
+[156/207] Linking CXX static library src/kernels/loop/libqwengine_kernels_loop.a
+[157/207] Linking CXX static library src/kernels/vision/libqwengine_kernels_vision.a
+[158/207] Linking CXX static library src/io/libqwengine_io.a
+[159/207] Building CXX object src/text/CMakeFiles/qwengine_text.dir/output_session.cpp.o
+[160/207] Building CXX object src/text/CMakeFiles/qwengine_text.dir/chat_template.cpp.o
+[161/207] Building CXX object src/text/CMakeFiles/qwengine_text.dir/tokenizer.cpp.o
+[162/207] Building CXX object src/text/CMakeFiles/qwengine_text.dir/tool_call_parser.cpp.o
+[163/207] Building CXX object src/model/CMakeFiles/qwengine_model.dir/config.cpp.o
+[164/207] Building CXX object src/model/CMakeFiles/qwengine_model.dir/forward.cpp.o
+[165/207] Building CXX object src/model/CMakeFiles/qwengine_model.dir/dflash_weights.cpp.o
+[166/207] Building CXX object src/model/CMakeFiles/qwengine_model.dir/state.cpp.o
+[167/207] Building CXX object src/text/CMakeFiles/qwengine_text.dir/frontend.cpp.o
+[168/207] Linking CXX static library src/text/libqwengine_text.a
+[169/207] Building CUDA object src/model/CMakeFiles/qwengine_model.dir/expert_offload.cu.o
+[170/207] Building CXX object src/model/CMakeFiles/qwengine_model.dir/vision_runner.cpp.o
+[171/207] Building CXX object src/model/CMakeFiles/qwengine_model.dir/step_graph.cpp.o
+[172/207] Building CUDA object src/model/CMakeFiles/qwengine_model.dir/step_kernels.cu.o
+[173/207] Building CXX object src/model/CMakeFiles/qwengine_model.dir/loop_weights.cpp.o
+[174/207] Building CXX object src/model/CMakeFiles/qwengine_model.dir/runtime.cpp.o
+[175/207] Building CXX object src/model/CMakeFiles/qwengine_model.dir/workspace.cpp.o
+[176/207] Building CXX object src/model/CMakeFiles/qwengine_model.dir/vision_weights.cpp.o
+[177/207] Building CXX object src/engine/CMakeFiles/qwengine_speculation.dir/speculation.cpp.o
+[178/207] Building CXX object src/serve/CMakeFiles/qwengine_serve_protocol.dir/cli_common.cpp.o
+[179/207] Building CXX object src/serve/CMakeFiles/qwengine_serve_protocol.dir/serve_options.cpp.o
+[180/207] Building CXX object src/serve/CMakeFiles/qwengine_serve_protocol.dir/request_validation.cpp.o
+[181/207] Building CXX object src/model/CMakeFiles/qwengine_model.dir/weights.cpp.o
+[182/207] Building CXX object src/serve/CMakeFiles/qwengine_serve_protocol.dir/openai_common.cpp.o
+[183/207] Building CXX object src/serve/CMakeFiles/qwengine_serve_protocol.dir/openai_chat_response.cpp.o
+[184/207] Building CXX object src/serve/CMakeFiles/qwengine_serve_protocol.dir/openai_chat_request.cpp.o
+[185/207] Building CXX object src/serve/CMakeFiles/qwengine_serve_protocol.dir/openai_responses_response.cpp.o
+[186/207] Building CXX object src/serve/CMakeFiles/qwengine_serve_protocol.dir/generation_outcome.cpp.o
+[187/207] Generating CXX dyndep file tests/CMakeFiles/test_text_and_spec.dir/CXX.dd
+[188/207] Generating CXX dyndep file tests/CMakeFiles/qa01_oracle_host_test.dir/CXX.dd
+[189/207] Generating CXX dyndep file tests/CMakeFiles/qa01_dispatch_host_test.dir/CXX.dd
+[190/207] Linking CXX static library src/engine/libqwengine_speculation.a
+[191/207] Linking CXX static library src/model/libqwengine_model.a
+[192/207] Building CXX object src/serve/CMakeFiles/qwengine_serve_protocol.dir/openai_responses_request.cpp.o
+[193/207] Building CXX object src/serve/CMakeFiles/qwengine_serve_protocol.dir/translate.cpp.o
+[194/207] Building CXX object src/serve/CMakeFiles/qwengine_serve_protocol.dir/app_support.cpp.o
+[195/207] Building CXX object tests/CMakeFiles/qa01_oracle_host_test.dir/qa01_oracle_host_test.cpp.o
+[196/207] Building CXX object src/serve/CMakeFiles/qwengine_serve_protocol.dir/media_loader.cpp.o
+[197/207] Linking CXX executable tests/qa01_oracle_host_test
+[198/207] Building CUDA object tests/CMakeFiles/test_loop.dir/test_loop.cu.o
+[199/207] Building CXX object tests/CMakeFiles/test_text_and_spec.dir/test_text_and_spec.cpp.o
+[200/207] Linking CXX executable tests/test_loop
+[201/207] Building CXX object tests/CMakeFiles/qa01_dispatch_host_test.dir/qa01_dispatch_host_test.cpp.o
+[202/207] Linking CXX executable tests/qa01_dispatch_host_test
+[203/207] Building CUDA object tests/CMakeFiles/test_vision_mrope.dir/test_vision_mrope.cu.o
+[204/207] Linking CXX executable tests/test_vision_mrope
+[205/207] Building CXX object src/serve/CMakeFiles/qwengine_serve_protocol.dir/http_transport.cpp.o
+[206/207] Linking CXX static library src/serve/libqwengine_serve_protocol.a
+[207/207] Linking CXX executable tests/test_text_and_spec

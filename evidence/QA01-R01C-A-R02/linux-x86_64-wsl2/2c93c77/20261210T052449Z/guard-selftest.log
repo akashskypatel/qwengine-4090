@@ -1,0 +1,90 @@
+=== qa01_guard_selftest full output (R02 case matrix incl. the CTest property masking fixture) ===
+captured_utc: 2026-12-10T05:36:01Z
+ok   case 'loop: adapter path without allow flag is refused'
+ok   case 'vision: model dir without allow flag is refused'
+ok   case 'text: tokenizer dir without allow flag is refused'
+ok   case 'loop: no artifact path => explicit DEFERRED-LIVE, reserved skip exit 3'
+ok   case 'vision: no artifact path => explicit DEFERRED-LIVE, reserved skip exit 3'
+ok   case 'text: no artifact path => explicit DEFERRED-LIVE, reserved skip exit 3'
+ok   case 'loop: default dispatch + contaminated env never reaches the loader (structural PRE_LIVE-only dispatch; exact rc=0 + PASS under the accepted R01D fix; requires the qualification CUDA device)'
+ok   case 'loop: oracle_negative host-only dispatch under full contamination => exact rc=0, zero callbacks (C-09b: a math-only oracle is not a dispatch test)'
+ok   case 'text: default dispatch + contaminated env never reaches the loader (structural PRE_LIVE-only dispatch)'
+ok   case 'vision: default dispatch + contaminated env never reaches the vision loader (mrope_parity oracle fixture absent => BLOCKED, never PASS)'
+ok   case 'loop: allow flag + fake adapter dir => CLOSED refusal before any artifact access (env-only authorization is not authorization)'
+ok   case 'text: allow flag + fake tokenizer dir => CLOSED refusal before any fixture access (C-10a)'
+ok   case 'vision: allow flag + fake model dir => CLOSED refusal before any fixture resolution (no BLOCKED(fixture), no loader)'
+ok   case 'loop: allow flag but no artifact path => BLOCKED (exit 2)'
+ok   case 'text: allow flag but no tokenizer dir => BLOCKED (exit 2)'
+ok   case 'vision: allow flag but no model dir => BLOCKED (exit 2)'
+ok   case 'vision: mrope_parity without oracle fixture => BLOCKED (exit 2, never PASS)'
+ok   case 'vision: malformed oracle fixture fails (mrope_parity, before GPU execution)'
+ok   case 'vision: nonexistent oracle path fails (no silent skip)'
+ok   case "vision: mrope_parity rejects 'bad-magic' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'truncated' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'trailing-bytes' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'zero-seq' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'short-seq' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'rotary-dim' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'grid-mismatch' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'overflow-seq' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'overflow-pos' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'nonfinite-ref' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'inv-freq-tamper' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'delta-int32-min' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'delta-int32-max' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'eff-pos-negative' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'eff-pos-oversize' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'grid-zero' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'grid-huge' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'grid-overflow-product' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'qsa-split-nonzero' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'grid-logical-pos' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'grid-rope-delta' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'aligned-split' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'delta-tamper' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'missing-mandatory-id' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'dup-case-id' oracle fixture (B-03, host-only)"
+ok   case "vision: mrope_parity rejects 'nonfinite-inf' oracle fixture (B-03, host-only)"
+ok   case 'vision: mock flag empty under FINAL_LIVE is refused before the gate and any fixture resolution (C-10a / B2-C01: empty never falls through)'
+ok   case 'vision: mock flag whitespace under FINAL_LIVE is refused before the gate and any fixture resolution (C-10a / B2-C01: empty never falls through)'
+ok   case 'vision: mock flag zero under FINAL_LIVE is refused before the gate and any fixture resolution (C-10a / B2-C01: empty never falls through)'
+ok   case 'vision: mock flag one under FINAL_LIVE is refused before the gate and any fixture resolution (C-10a / B2-C01: empty never falls through)'
+ok   case 'vision: mock flag malformed-numeric under FINAL_LIVE is refused before the gate and any fixture resolution (C-10a / B2-C01: empty never falls through)'
+ok   case 'vision: mock flag malformed-text under FINAL_LIVE is refused before the gate and any fixture resolution (C-10a / B2-C01: empty never falls through)'
+ok   case 'vision: mock flag refused even WITHOUT the allow flag (refusal precedes the gate; zero callbacks)'
+ok   case 'vision: vision_fixture_mock + valid MOCK-role golden => exactly one mock callback with individual assertion IDs (B2-03 / C-10a)'
+ok   case 'vision: vision_fixture_mock ignores the REAL-role golden (role separation: mock fixture absent in the MOCK channel => BLOCKED, zero callbacks)'
+ok   case 'vision: vision_fixture_mock + golden absent => BLOCKED, zero callbacks (B2-03)'
+ok   case 'vision: vision_fixture_mock + malformed golden => FAIL before any callback, zero callbacks (B2-03)'
+ok   case 'vision: vision_fixture_mock under contaminated env (real-role golden + allow + path present) => still PRE_LIVE mock boundary only, MOCK channel consumed, no model access (B2-03 / C-10a)'
+ok   case 'vision: mock-role fixture does NOT authorize the real identity (allow + path + valid MOCK-role golden, no mock flag => CLOSED refusal, no fixture consumed)'
+ok   case 'vision: default dispatch + valid oracle + contaminated env => embed+parity execute, zero FINAL_LIVE callbacks (B-05)'
+ok   case 'vision: embed_inject alone, no fixture => independent PASS (B-05)'
+ok   case 'vision: argv unknown argument refused before any callback (C-03)'
+ok   case 'vision: argv duplicate --subcase refused before any callback (C-03)'
+ok   case 'vision: argv trailing argument refused before any callback (C-03)'
+ok   case 'vision: argv missing --subcase NAME refused before any callback (C-03)'
+ok   case 'vision: argv empty argument refused before any callback (C-03)'
+ok   case 'vision: argv empty --subcase NAME refused before any callback (C-03)'
+ok   case 'vision: argv flag-like --subcase NAME refused before any callback (C-03)'
+ok   case 'vision: argv --help not exclusive refused before any callback (C-03)'
+ok   case 'vision: argv --help + --subcase refused before any callback (C-03)'
+ok   case 'vision: argv --list-subcases + --subcase refused before any callback (C-03)'
+ok   case 'vision: --help exclusive informational mode (exit 0)'
+ok   case 'vision: --list-subcases exclusive informational mode (exit 0)'
+ok   case 'loop: argv unknown argument refused before any callback (C-03)'
+ok   case 'loop: argv duplicate --subcase refused before any callback (C-03)'
+ok   case 'loop: argv trailing argument refused before any callback (C-03)'
+ok   case 'text: argv unknown argument refused before any callback (C-03)'
+ok   case 'text: argv duplicate --subcase refused before any callback (C-03)'
+ok   case 'host-test: argv missing --fixture-dir refused before any fixture access (C-03)'
+ok   case 'host-test: argv duplicate --fixture-dir refused before any fixture access (C-03)'
+ok   case 'host-test: argv trailing argument refused before any fixture access (C-03)'
+ok   case 'host-test: argv empty --fixture-dir value refused before any fixture access (C-03)'
+ok   case 'registry audit: no SKIP_REGULAR_EXPRESSION/DISABLED/ENVIRONMENT/DEPENDS; exactly the FINAL_LIVE entries carry SKIP_RETURN_CODE 3 (C-02)'
+ok   case 'C-02 synthetic CTest fixture: old skip token in path/error with exit 1/2 => FAILED (never Skipped); exit 3 + SKIP_RETURN_CODE 3 => Skipped'
+ok   case 'C-A-R02/CA2-02 synthetic CTest property fixture: WILL_FAIL + PASS_REGULAR_EXPRESSION mask nonzero exits as Passed (overall ctest exit 0); ENVIRONMENT_MODIFICATION / FIXTURES_* ride along; the inventory checker rejects the registry BEFORE execution (exact rc=1, closed allow-list)'
+
+84 cases, 0 failed
+PASS: qa01_guard_selftest (structural isolation, refusals, freeze closure, reserved-skip deferrals, blocked outcomes, fixture failures, parser rejections, mock-presence/role separation, full argv validation, exact-rc assertions and registry/skip/property-allow-list audits all behaved)
+rc=0
