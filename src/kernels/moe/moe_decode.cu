@@ -396,8 +396,8 @@ moe_up_decode_kernel(const __nv_bfloat16* __restrict__ x, const int* __restrict_
 
 // ------------------------------------------------------------------------------------- moe_down
 
-template <int MaxM>
-__global__ void __launch_bounds__(DOWN_WARPS * 32)
+template <int MaxM, int DownPar = DOWN_PAR>
+__global__ void __launch_bounds__(DOWN_GROUPS * DownPar * 32)
 moe_down_combine_decode_kernel(const __nv_bfloat16* __restrict__ act, const int* __restrict__ idx,
                                const float* __restrict__ wts, const std::uint8_t* __restrict__ w,
                                const std::uint8_t* __restrict__ ws,
@@ -406,9 +406,10 @@ moe_down_combine_decode_kernel(const __nv_bfloat16* __restrict__ act, const int*
                                float* __restrict__ X) {
     constexpr int K = I, R = H;
     constexpr int CB = K / 2, SB = K / 16;
+    constexpr int kDownWarps = DOWN_GROUPS * DownPar;
     constexpr int kPartStages = 2;
     constexpr int kYbufStride = TILE + 2;  // 18 floats -> 8*18=144=16 mod 32 -> zero bank conflicts on epilogue reads
-    __shared__ float part[kPartStages][DOWN_WARPS][32][4];
+    __shared__ float part[kPartStages][kDownWarps][32][4];
     __shared__ float ybuf[MaxM][TOPK][kYbufStride];
     __shared__ int uexp[TOPK * MaxM];
     __shared__ unsigned long long umask[TOPK * MaxM];
@@ -482,17 +483,17 @@ moe_down_combine_decode_kernel(const __nv_bfloat16* __restrict__ act, const int*
 
     int stage = 0;
 #pragma unroll 1
-    for (int base = 0; base < U; base += DOWN_PAR) {
+    for (int base = 0; base < U; base += DownPar) {
         const int st = kPartStages > 1 ? stage : 0;
         const Frag cur = nxt;
         const int u = base + p;
-        if (u + DOWN_PAR < U) load(u + DOWN_PAR, nxt), load_x(nxt, xrow(u + DOWN_PAR), c);
+        if (u + DownPar < U) load(u + DownPar, nxt), load_x(nxt, xrow(u + DownPar), c);
         float d[4] = {0.f, 0.f, 0.f, 0.f};
         if (u < U) mma_frag(cur, d);
 #pragma unroll
         for (int v = 0; v < 4; ++v) part[st][warp][lane][v] = d[v];
         __syncthreads();
-        if (threadIdx.x < DOWN_PAR * 32 && base + (threadIdx.x >> 5) < U) {
+        if (threadIdx.x < DownPar * 32 && base + (threadIdx.x >> 5) < U) {
             const int pp = threadIdx.x >> 5;
             const int uu = base + pp;
             const float wf = wfactor[uexp[uu]];
@@ -563,7 +564,7 @@ void launch_pdl(void (*kernel)(Params...), dim3 grid, int threads, bool pdl, cud
     attr[0].id = cudaLaunchAttributeProgrammaticStreamSerialization;
     attr[0].val.programmaticStreamSerializationAllowed = 1;
     cfg.attrs = attr;
-    cfg.numAttrs = pdl ? 1 : 0;
+    cfg.numAttrs = (pdl && current_device_supports_pdl()) ? 1 : 0;
     CUDA_CHECK(cudaLaunchKernelEx(&cfg, kernel, static_cast<Params>(args)...));
 }
 
@@ -615,14 +616,27 @@ void moe_down_combine_decode(const __nv_bfloat16* act, std::int32_t M, const std
     require(M >= 1 && M <= MAXM, "moe_down_combine_decode: M must be in 1..8");
     require(act && idx && wts && experts.w2 && experts.w2_scale && experts.w2_factor && inj && X,
             "moe_down_combine_decode: null pointer");
+    const bool use_par2 = !current_device_supports_cluster();
     if (M <= 4) {
-        launch_pdl(moe_down_combine_decode_kernel<4>, dim3(H / TILE), DOWN_WARPS * 32, pdl, stream,
-                   act, idx, wts, experts.w2, experts.w2_scale, experts.w2_factor, int(M), y_shared,
-                   inj, X);
+        if (use_par2) {
+            launch_pdl(moe_down_combine_decode_kernel<4, 2>, dim3(H / TILE), DOWN_GROUPS * 2 * 32,
+                       pdl, stream, act, idx, wts, experts.w2, experts.w2_scale, experts.w2_factor,
+                       int(M), y_shared, inj, X);
+        } else {
+            launch_pdl(moe_down_combine_decode_kernel<4, DOWN_PAR>, dim3(H / TILE), DOWN_WARPS * 32,
+                       pdl, stream, act, idx, wts, experts.w2, experts.w2_scale, experts.w2_factor,
+                       int(M), y_shared, inj, X);
+        }
     } else {
-        launch_pdl(moe_down_combine_decode_kernel<MAXM>, dim3(H / TILE), DOWN_WARPS * 32, pdl,
-                   stream, act, idx, wts, experts.w2, experts.w2_scale, experts.w2_factor, int(M),
-                   y_shared, inj, X);
+        if (use_par2) {
+            launch_pdl(moe_down_combine_decode_kernel<MAXM, 2>, dim3(H / TILE),
+                       DOWN_GROUPS * 2 * 32, pdl, stream, act, idx, wts, experts.w2,
+                       experts.w2_scale, experts.w2_factor, int(M), y_shared, inj, X);
+        } else {
+            launch_pdl(moe_down_combine_decode_kernel<MAXM, DOWN_PAR>, dim3(H / TILE),
+                       DOWN_WARPS * 32, pdl, stream, act, idx, wts, experts.w2, experts.w2_scale,
+                       experts.w2_factor, int(M), y_shared, inj, X);
+        }
     }
 }
 

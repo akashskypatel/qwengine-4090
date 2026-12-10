@@ -19,9 +19,7 @@ namespace qwengine::kernels {
 namespace detail {
 
 __device__ __forceinline__ float decode_nvfp4_e4m3(std::uint8_t storage) {
-    __nv_fp8x2_e4m3 value;
-    value.__x = static_cast<std::uint16_t>(storage) | (static_cast<std::uint16_t>(storage) << 8);
-    return static_cast<float2>(value).x;
+    return float2_from_e4m3x2(static_cast<std::uint16_t>(storage)).x;
 }
 
 __device__ __forceinline__ void

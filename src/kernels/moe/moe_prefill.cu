@@ -78,8 +78,7 @@ __device__ __forceinline__ std::uint32_t pack_bf16x2(float lo, float hi) {
 }
 
 __device__ __forceinline__ float2 e4m3x2_to_float2(std::uint16_t u) {
-    __half2_raw h = __nv_cvt_fp8x2_to_halfraw2(static_cast<__nv_fp8x2_storage_t>(u), __NV_E4M3);
-    return __half22float2(*reinterpret_cast<__half2*>(&h));
+    return float2_from_e4m3x2(u);
 }
 
 template <int Chunks>

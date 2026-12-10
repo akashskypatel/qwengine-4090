@@ -446,7 +446,8 @@ __global__ void codec_decode_check_kernel(uint32_t* bf16_sw, uint32_t* bf16_act,
                                           uint32_t* bf16_pair0, uint32_t* bf16_pair1,
                                           uint32_t* f16_sw, uint32_t* f16_act,
                                           uint32_t* f16_pair0, uint32_t* f16_pair1,
-                                          uint32_t* e4m3_sw, uint32_t* e4m3_act) {
+                                          uint32_t* e4m3_sw, uint32_t* e4m3_hi_sw,
+                                          uint32_t* e4m3_act, uint32_t* e4m3_ref) {
     const int i = static_cast<int>(threadIdx.x);
     if (i < 256) {
         const uint32_t j = static_cast<uint32_t>((i * 73 + 19) & 0xFF);
@@ -459,8 +460,11 @@ __global__ void codec_decode_check_kernel(uint32_t* bf16_sw, uint32_t* bf16_act,
         f16_act[i]  = *reinterpret_cast<const uint32_t*>(&h);
         f16x2_from_e2m1x2_pair_sw(two_bytes, f16_pair0[i], f16_pair1[i]);
         const uint16_t pair = static_cast<uint16_t>(i) | (static_cast<uint16_t>(i ^ 0x55) << 8);
-        e4m3_sw[i]  = f16x2_from_e4m3x2_sw(pair);
-        e4m3_act[i] = f16x2_from_e4m3x2(pair);
+        e4m3_sw[i]    = f16x2_from_e4m3x2_sw(pair);
+        e4m3_hi_sw[i] = f16x2_from_e4m3x2_hi_sw(static_cast<uint32_t>(pair) << 16);
+        e4m3_act[i]   = f16x2_from_e4m3x2(pair);
+        const __half2_raw ref = __nv_cvt_fp8x2_to_halfraw2(pair, __NV_E4M3);
+        e4m3_ref[i] = static_cast<uint32_t>(ref.x) | (static_cast<uint32_t>(ref.y) << 16);
     }
 }
 
@@ -478,18 +482,20 @@ void test_nvfp4_sw_codec_parity() {
     DeviceBuffer d_bf16_p0(256 * sizeof(uint32_t)), d_bf16_p1(256 * sizeof(uint32_t));
     DeviceBuffer d_f16_sw(256 * sizeof(uint32_t)), d_f16_act(256 * sizeof(uint32_t));
     DeviceBuffer d_f16_p0(256 * sizeof(uint32_t)), d_f16_p1(256 * sizeof(uint32_t));
-    DeviceBuffer d_e4m3_sw(256 * sizeof(uint32_t)), d_e4m3_act(256 * sizeof(uint32_t));
+    DeviceBuffer d_e4m3_sw(256 * sizeof(uint32_t)), d_e4m3_hi_sw(256 * sizeof(uint32_t));
+    DeviceBuffer d_e4m3_act(256 * sizeof(uint32_t)), d_e4m3_ref(256 * sizeof(uint32_t));
     codec_decode_check_kernel<<<1, 256>>>(
         static_cast<uint32_t*>(d_bf16_sw.p), static_cast<uint32_t*>(d_bf16_act.p),
         static_cast<uint32_t*>(d_bf16_p0.p), static_cast<uint32_t*>(d_bf16_p1.p),
         static_cast<uint32_t*>(d_f16_sw.p), static_cast<uint32_t*>(d_f16_act.p),
         static_cast<uint32_t*>(d_f16_p0.p), static_cast<uint32_t*>(d_f16_p1.p),
-        static_cast<uint32_t*>(d_e4m3_sw.p), static_cast<uint32_t*>(d_e4m3_act.p));
+        static_cast<uint32_t*>(d_e4m3_sw.p), static_cast<uint32_t*>(d_e4m3_hi_sw.p),
+        static_cast<uint32_t*>(d_e4m3_act.p), static_cast<uint32_t*>(d_e4m3_ref.p));
     CUDA_CHECK(cudaDeviceSynchronize());
 
     std::vector<uint32_t> bf16_sw(256), bf16_act(256), bf16_p0(256), bf16_p1(256);
     std::vector<uint32_t> f16_sw(256), f16_act(256), f16_p0(256), f16_p1(256);
-    std::vector<uint32_t> e4m3_sw(256), e4m3_act(256);
+    std::vector<uint32_t> e4m3_sw(256), e4m3_hi_sw(256), e4m3_act(256), e4m3_ref(256);
     CUDA_CHECK(cudaMemcpy(bf16_sw.data(), d_bf16_sw.p, 256 * 4, cudaMemcpyDeviceToHost));
     CUDA_CHECK(cudaMemcpy(bf16_act.data(), d_bf16_act.p, 256 * 4, cudaMemcpyDeviceToHost));
     CUDA_CHECK(cudaMemcpy(bf16_p0.data(), d_bf16_p0.p, 256 * 4, cudaMemcpyDeviceToHost));
@@ -499,7 +505,9 @@ void test_nvfp4_sw_codec_parity() {
     CUDA_CHECK(cudaMemcpy(f16_p0.data(), d_f16_p0.p, 256 * 4, cudaMemcpyDeviceToHost));
     CUDA_CHECK(cudaMemcpy(f16_p1.data(), d_f16_p1.p, 256 * 4, cudaMemcpyDeviceToHost));
     CUDA_CHECK(cudaMemcpy(e4m3_sw.data(), d_e4m3_sw.p, 256 * 4, cudaMemcpyDeviceToHost));
+    CUDA_CHECK(cudaMemcpy(e4m3_hi_sw.data(), d_e4m3_hi_sw.p, 256 * 4, cudaMemcpyDeviceToHost));
     CUDA_CHECK(cudaMemcpy(e4m3_act.data(), d_e4m3_act.p, 256 * 4, cudaMemcpyDeviceToHost));
+    CUDA_CHECK(cudaMemcpy(e4m3_ref.data(), d_e4m3_ref.p, 256 * 4, cudaMemcpyDeviceToHost));
 
     static constexpr uint16_t kExpectedBf16[8] = {
         0x0000, 0x3F00, 0x3F80, 0x3FC0, 0x4000, 0x4040, 0x4080, 0x40C0};
@@ -533,10 +541,24 @@ void test_nvfp4_sw_codec_parity() {
         require(f16_p0[i] == exp_f16 && f16_p1[i] == exp_f16_byte(j2),
                 "f16x2_from_e2m1x2_pair_sw mismatch");
 
-        // Compare E4M3 -> FP16x2 on all non-NaN E4M3 codes (0x7F and 0xFF are NaN in E4M3FN).
+        // Compare E4M3 -> FP16x2 on every finite E4M3 code in both low and high byte lanes
+        // (0x7F and 0xFF are NaN in E4M3FN).
         const int j = i ^ 0x55;
-        if ((i & 0x7F) != 0x7F && (j & 0x7F) != 0x7F) {
-            require(e4m3_sw[i] == e4m3_act[i], "f16x2_from_e4m3x2_sw mismatch vs active");
+        if ((i & 0x7F) != 0x7F) {
+            require((e4m3_sw[i] & 0xFFFFu) == (e4m3_ref[i] & 0xFFFFu),
+                    "f16x2_from_e4m3x2_sw lo mismatch vs CUDA ref");
+            require((e4m3_hi_sw[i] & 0xFFFFu) == (e4m3_ref[i] & 0xFFFFu),
+                    "f16x2_from_e4m3x2_hi_sw lo mismatch vs CUDA ref");
+            require((e4m3_sw[i] & 0xFFFFu) == (e4m3_act[i] & 0xFFFFu),
+                    "f16x2_from_e4m3x2_sw lo mismatch vs active");
+        }
+        if ((j & 0x7F) != 0x7F) {
+            require((e4m3_sw[i] >> 16) == (e4m3_ref[i] >> 16),
+                    "f16x2_from_e4m3x2_sw hi mismatch vs CUDA ref");
+            require((e4m3_hi_sw[i] >> 16) == (e4m3_ref[i] >> 16),
+                    "f16x2_from_e4m3x2_hi_sw hi mismatch vs CUDA ref");
+            require((e4m3_sw[i] >> 16) == (e4m3_act[i] >> 16),
+                    "f16x2_from_e4m3x2_sw hi mismatch vs active");
         }
     }
 

@@ -6,7 +6,7 @@
 //   - Ada (sm_89): native hardware cvt.rn.f16x2.e4m3x2 + PRMT-based E2M1 LUT codecs.
 //   - Ampere (sm_80 / sm_86, e.g. RTX 3090): bit-exact PRMT hardware-byte-permute E2M1 LUT codecs
 //     (~1.75 insts/weight for BF16, ~1.25 insts/weight for FP16; zero memory, zero divergence,
-//     zero subnormal FTZ hazards) + CUDA FP8 software decode.
+//     zero subnormal FTZ hazards) + 5-inst bit-exact PRMT+HMUL2 finite E4M3FN->FP16x2 decode.
 
 #include <cuda_bf16.h>
 #include <cuda_fp16.h>
@@ -28,10 +28,30 @@ __device__ __forceinline__ std::uint32_t prmt_b32(std::uint32_t a, std::uint32_t
 } // namespace detail
 
 // ------------------------------------------------------------------ E4M3x2 -> FP16x2 (packed u32)
+// Bit-exact finite E4M3FN (s:1, e:4, m:3; bias 7) -> IEEE FP16x2 (s:1, e:5, m:10; bias 15):
+//   prmt(v, 0, 0x1404) places byte 0 in bits [15:8] and byte 1 in bits [31:24].
+//   sign sits in bits {15, 31}; shifting (e,m) right by 1 places them in bits {13:7, 29:23} with
+//   bits {14, 30} = 0, yielding exact 2^(-8) * value for every finite E4M3 code (zero, subnormal,
+//   and normal). Multiplying by (256.0h, 256.0h) = 0x5C005C00 recovers exact IEEE FP16 (Ampere+
+//   HMUL2 never flushes FP16 subnormals). NaN codes (0x7F/0xFF) never appear in quantized weights
+//   or KV cache rows (__NV_SATFINITE saturates to +/-448.0).
 
 __device__ __forceinline__ std::uint32_t f16x2_from_e4m3x2_sw(std::uint16_t v) {
-    const __half2_raw h = __nv_cvt_fp8x2_to_halfraw2(v, __NV_E4M3);
-    return static_cast<std::uint32_t>(h.x) | (static_cast<std::uint32_t>(h.y) << 16);
+    const std::uint32_t u   = detail::prmt_b32(static_cast<std::uint32_t>(v), 0u, 0x1404u);
+    const std::uint32_t raw = (u & 0x80008000u) | ((u >> 1) & 0x3F803F80u);
+    const std::uint32_t scale256_bits = 0x5C005C00u;
+    const __half2 h = __hmul2(*reinterpret_cast<const __half2*>(&raw),
+                              *reinterpret_cast<const __half2*>(&scale256_bits));
+    return *reinterpret_cast<const std::uint32_t*>(&h);
+}
+
+__device__ __forceinline__ std::uint32_t f16x2_from_e4m3x2_hi_sw(std::uint32_t word) {
+    const std::uint32_t u   = detail::prmt_b32(word, 0u, 0x3424u);
+    const std::uint32_t raw = (u & 0x80008000u) | ((u >> 1) & 0x3F803F80u);
+    const std::uint32_t scale256_bits = 0x5C005C00u;
+    const __half2 h = __hmul2(*reinterpret_cast<const __half2*>(&raw),
+                              *reinterpret_cast<const __half2*>(&scale256_bits));
+    return *reinterpret_cast<const std::uint32_t*>(&h);
 }
 
 __device__ __forceinline__ std::uint32_t f16x2_from_e4m3x2(std::uint16_t v) {
@@ -42,6 +62,28 @@ __device__ __forceinline__ std::uint32_t f16x2_from_e4m3x2(std::uint16_t v) {
 #else
     return f16x2_from_e4m3x2_sw(v);
 #endif
+}
+
+__device__ __forceinline__ __half2 half2_from_e4m3x2(std::uint16_t v) {
+    const std::uint32_t bits = f16x2_from_e4m3x2(v);
+    return *reinterpret_cast<const __half2*>(&bits);
+}
+
+__device__ __forceinline__ float2 float2_from_e4m3x2(std::uint16_t v) {
+    return __half22float2(half2_from_e4m3x2(v));
+}
+
+__device__ __forceinline__ float4 float4_from_e4m3x4(std::uint32_t word) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 890
+    const float2 lo = float2_from_e4m3x2(static_cast<std::uint16_t>(word & 0xffffu));
+    const float2 hi = float2_from_e4m3x2(static_cast<std::uint16_t>(word >> 16));
+#else
+    const std::uint32_t lo_bits = f16x2_from_e4m3x2_sw(static_cast<std::uint16_t>(word));
+    const std::uint32_t hi_bits = f16x2_from_e4m3x2_hi_sw(word);
+    const float2 lo = __half22float2(*reinterpret_cast<const __half2*>(&lo_bits));
+    const float2 hi = __half22float2(*reinterpret_cast<const __half2*>(&hi_bits));
+#endif
+    return make_float4(lo.x, lo.y, hi.x, hi.y);
 }
 
 // ------------------------------------------------------------------ E2M1 -> BF16x2 (packed u32)
