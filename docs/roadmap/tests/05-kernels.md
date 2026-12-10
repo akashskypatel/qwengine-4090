@@ -1,17 +1,21 @@
 # Test specifications — SM89 CUDA kernel performance
 
+**Active baseline:** merged fork `0b9b3d4322f37c30a1ed979563d4670958eb2c56` (upstream `683d4fbe6715b3053f495cac34aac71e48eeb11a`). [Rebaseline decisions](../../reviews/UPSTREAM-4090-rebaseline.md) and [integration handoff](../../reviews/UPSTREAM-4090-next-handoff.md). Source presence is not build or runtime qualification. Historical T00 and review evidence are immutable, not current candidate evidence. QA01-MERGE must pass before further implementation turns; all real model loading/inference remains FINAL-LIVE after QA04. Do not reimplement inherited features; repair only demonstrated residual defects.
+
+**Rebaseline:** Use merged GR/PRMT/MoE/FP8 implementations as controls. Upstream two-row CTA path and reduced down parallelism already exist; no duplicate implementation or compulsory replacement variant. Distinguish kernel availability from actual Forward dispatch; synthetic tests and measured local benefit govern any further candidate.
+
 [Roadmap](../README.md) | [Domain tasks](../epics/05-kernels.md) | [Shared validation protocol](../validation.md)
 
 These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are model-free and run during implementation/build verification. **FINAL-LIVE** cases are intentionally deferred until QA04 freezes the entire selected implementation scope; do not execute a model-dependent test earlier. See [live qualification](../live-qualification.md). Each test requires the pinned source and input fixtures, exact command/config/seed, actual observed values and exit status in its evidence record. Host/build tests may use mocks; physical GPU tests must actually execute on the named environment. C-NUM, C-DIST, C-QUALITY, C-MEM and C-PERF are defined in [validation.md](../validation.md). Fail conditions are disjunctive; all pass conditions must hold. Missing evidence/fixtures/hardware in an eligible phase => BLOCKED, never PASS. Before QA04, FINAL-LIVE remains DEFERRED-LIVE, not a failure or prerequisite for build readiness.
 
-## E03 — GR FuseRows=2 variant on 128 SMs
+## E03 — Qualify inherited Ada GR dispatch; optional threshold tuning
 
 ### E03-V01
 
 - **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** GPU.
-- **Procedure / input:** Compare 2 vs 4 rows for T=1..16 incl tails, both injection modes, eager/graph, direct unfused reference.
-- **PASS:** C-NUM; stable logits and no sanitizer errors; expected 128 vs 64 CTAs trace for chosen variants.
+- **Procedure / input:** Validate inherited actual Forward dispatch T1/2 fused CTA rows2, T3..16 unfused on Ada; direct CTA kernel T1..8 rows2, T9..16 rows4, T0/17 invalid. Both injection modes, eager/graph, finite and independent unfused reference. Only compare opt-in threshold/row candidate if selected.
+- **PASS:** C-NUM, expected actual path/128 or 64 CTAs as applicable, no unsupported cluster or graph/launch error; inherited path accepted without new variant.
 - **FAIL:** Incorrect normalization, residual injection, wrong launch shape or resource failure.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
 
@@ -19,9 +23,9 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 
 - **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
-- **Procedure / input:** Profile registers/spills, occupancy, DRAM reads, kernel and whole-step latency for coding/short/long contexts.
-- **PASS:** C-PERF end-to-end, no unacceptable resource regression; otherwise keep existing.
-- **FAIL:** Only microbenchmark win, failed quality or no significant end-to-end gain.
+- **Procedure / input:** Measure inherited path/whole-step at frozen corrected baseline (may reuse same QA03 run); if selected, compare one prebuilt threshold/row variant incl resource counters and coding/short/long contexts.
+- **PASS:** Baseline metrics recorded, actual dispatch correct; optional variant promoted only C-PERF/C-NUM or rejected retaining inherited baseline.
+- **FAIL:** Incorrect inherited path, unbound result, or optional variant promoted without end-to-end gain.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
 
 ## E04 — Balanced QSA split partition and policy
@@ -73,13 +77,13 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 - **FAIL:** Standalone fold win only or worse critical path; reject.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
 
-## E06A — NVFP4 MoE up projection tuning
+## E06A — Qualify inherited PRMT NVFP4 MoE up; optional residual tuning
 
 ### E06A-V01
 
 - **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** GPU.
-- **Procedure / input:** Test T=1..8, repeated/distinct routes, all E2M1 codes/scales, reference BF16 accumulations and SwiGLU, eager/graph.
+- **Procedure / input:** Run inherited NVFP4 PRMT codec parity including 256 byte patterns and quantization boundaries plus independent CPU reference, T1..8 actual packed MoE up, repeated/distinct routes and SwiGLU, eager/graph; optional selected variant separately.
 - **PASS:** C-NUM and codec finite-domain exactness; no illegal memory access, no weight expansion.
 - **FAIL:** Incorrect codes/scales/activation, resource failure or expanded storage.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
@@ -88,18 +92,18 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 
 - **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
-- **Procedure / input:** Compare registers, spills, issued instructions, occupancy, bandwidth, up and whole-step latency.
-- **PASS:** C-PERF and C-MEM; record all variant results; reject if only isolated win.
-- **FAIL:** Net slowdown or unsupported performance claim.
+- **Procedure / input:** Record inherited up and whole-step/resource metrics in QA03 or paired run; compare only separately selected residual up candidate.
+- **PASS:** Inherited baseline recorded; any variant promoted only with C-PERF/C-MEM/C-NUM, otherwise reject; no compulsory variant.
+- **FAIL:** Unverified inherited path or unsupported promotion.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
 
-## E06B — NVFP4 MoE down/combine tuning
+## E06B — Qualify inherited Ada MoE down/combine; optional residual tuning
 
 ### E06B-V01
 
 - **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** GPU.
-- **Procedure / input:** T=1..8 with same/distinct routes, injected and shared residual present/absent, compare direct and original kernels.
+- **Procedure / input:** Test inherited pre-SM90 par2 256-thread down vs retained cluster-capable par4 512-thread path as applicable, T1..8, same/distinct routes, residual/shared contributions, independent direct oracle and eager/graph; selected candidate separate.
 - **PASS:** C-NUM and exact route indices; zero duplicate/missing experts and sanitizer errors.
 - **FAIL:** Wrong combination, race, mismatched routing or excessive numerical error.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
@@ -108,9 +112,9 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 
 - **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
-- **Procedure / input:** Capture register/spill/shared-memory occupancy and whole-step metrics for selected variant.
-- **PASS:** C-PERF on actual accepted tokens/s, C-MEM and control p95 guard.
-- **FAIL:** Microbenchmark-only gain, memory/quality violation; reject.
+- **Procedure / input:** Record inherited schedule and whole-step metrics in QA03 or paired run; compare only selected residual down variant.
+- **PASS:** Baseline recorded; optional variant C-PERF/C-MEM and p95 guard or rejected retaining inherited control.
+- **FAIL:** Wrong routing or unbound evidence, variant promoted without qualified gain.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
 
 ## E07 — GDN internal prefill slice policy
@@ -153,13 +157,13 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 - **FAIL:** Faster kernel but degraded request performance or new offload.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
 
-## E09 — Shape-specific dense BF16/FP8 scheduling
+## E09 — Retune only residual dense BF16/FP8 shape bottlenecks
 
 ### E09-V01
 
 - **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** GPU.
-- **Procedure / input:** For chosen shape test T=1..16 and relevant prefill thresholds/tails, epilogue incl router/LM head as applicable against reference.
+- **Procedure / input:** Use current architecture-specific shape schedule as reference, including inherited [2048,4096] GrWrite T1 pre-SM90 GEMV; for selected residual shape T1..16/thresholds/tails/epilogues, independent parity.
 - **PASS:** C-NUM and exact shape/epilogue mapping; no unsupported size or spills causing failure.
 - **FAIL:** Incorrect epilogue or output or untested selected shape.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
@@ -173,13 +177,13 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 - **FAIL:** Only theoretical CTA-wave claim or isolated win; reject.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
 
-## E10A — Repair experimental A8 coverage (F09)
+## E10A — Complete advertised A8 quantizer coverage (F09)
 
 ### E10A-V01
 
 - **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** host/build.
-- **Procedure / input:** Enumerate registry shapes and forced-path behavior including 32K/49K draft heads; verify supported K set and explicit A16 fallback/error contract.
+- **Procedure / input:** Enumerate actual (N,K,epilogue) A8-capable registry and quantizer set, verify current SM89+ hardware gate and SM86 refusal, missing K widths, full/short head forced behavior; Auto A16.
 - **PASS:** Every advertised A8 geometry has quantizer support; A16-only paths documented; Auto selects A16; unsupported requests rejected before execution.
 - **FAIL:** Unsupported K for advertised geometry, missing head behavior or accidental Auto change.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
@@ -188,12 +192,12 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 
 - **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** GPU.
-- **Procedure / input:** Run all registered A8-capable shapes with representative widths; test K=8192 GR path, draft-head fallback and Auto reference.
+- **Procedure / input:** Run all advertised A8 shapes with representative widths on SM89, K=8192 GR, full/short head fallback/error and Auto control; retained SM86 forced A8 refuses before launch, no device path misuse.
 - **PASS:** All advertised paths execute without unsupported-K, finite valid outputs; A16 Auto unchanged; compare A8 to quantized reference using C-NUM.
 - **FAIL:** Unexpected throw, NaNs, incorrect fallback or default precision regression.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
 
-## E10B — Selective A8 prefill evaluation
+## E10B — Selective A8 prefill evaluation after coverage repair
 
 ### E10B-V00
 

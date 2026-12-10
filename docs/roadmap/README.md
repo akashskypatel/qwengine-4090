@@ -1,6 +1,6 @@
 # RTX 4090 engineering roadmap — Agile EPIC plan
 
-**Status:** planned, no implementation or test completion claimed. **Plan input:** [updated independent audit](https://github.com/akashskypatel/qwengine-4090/blob/a433fb1c7d74f99a70e6f701436b9d7cc94641db/qwengine-4090.md) (review blob f0013d3ccf78f07896b675cd0a9086bc2dc487ac, current planning base a433fb1c7d74f99a70e6f701436b9d7cc94641db); audit's source revision d6bbfc889f06817074a512d6c706abfb8ef38c0e. The base differs from audited source by review/README only. The independent review supersedes the earlier broad recommendations.
+**Status:** Rebaselined against merged fork [0b9b3d4](https://github.com/akashskypatel/qwengine-4090/commit/0b9b3d4322f37c30a1ed979563d4670958eb2c56), upstream [683d4fb](https://github.com/satellitedown/qwengine/commit/683d4fbe6715b3053f495cac34aac71e48eeb11a). T00 historical BUILD VERIFIED; QA01 IN REVIEW; QA01-MERGE next; QA04 CLOSED. [Rebaseline report](../reviews/UPSTREAM-4090-rebaseline.md) records source-backed deleted/modified/retained requirements. [Historical audit](https://github.com/akashskypatel/qwengine-4090/blob/a433fb1c7d74f99a70e6f701436b9d7cc94641db/qwengine-4090.md), audited source d6bbfc889f06817074a512d6c706abfb8ef38c0e, remains historical traceability, not current implementation baseline. No merged build or live qualification claimed.
 
 **Outcome:** correct, reproducible and measured Qwen4-35B-A3B NVFP4 single-request inference on a physical 24 GiB RTX 4090, with separately qualified native Windows deployment. Keep SM89 compatibility, packed NVFP4 weights, A16 baseline, and host PLE. Do not claim any measured speed until tests execute. Linux baseline/optimization does not require completion of Windows; native Windows is a separate intended deployment gate. WSL is distinct. No new checkpoint/revision or broad precision change without evidence.
 
@@ -12,6 +12,7 @@
 
 - [Independent reviews, active handoffs and carry-forward findings](../reviews/README.md) — required reading before implementation; each epic now lists task-specific mandatory edge cases.
 
+- [Current model-free upstream integration handoff](../reviews/UPSTREAM-4090-next-handoff.md) — first next turn.
 - [Execution order, dependency gates and story status](execution.md)
 - [Complete backlog and dependency register](backlog.md)
 - [Validation protocol, numeric pass/fail thresholds and evidence contract](validation.md)
@@ -32,10 +33,10 @@
 | [Native Windows 4090 deployment](epics/08-windows.md) | Native Windows is an intended user deployment target, independently gated from Linux tuning. WSL does not satisfy it. | 6 | [9 pre-live / 6 final-live](tests/08-windows.md) |
 | [Qualification and deferred architecture](epics/09-release.md) | Publish only measured profiles; optional architectural work remains separate from single-session release. | 5 | [4 pre-live / 7 final-live](tests/09-release.md) |
 
-**Total:** 49 independently tracked stories (including QA04 and experiment/conditional/optional/deferred work), 120 planned test specifications (69 PRE-LIVE, 51 FINAL-LIVE), nine domains. Each story has priority, scope, prerequisite IDs, source areas, build-readiness and final acceptance, phase-specific test IDs, fail/stop and evidence/rollback. Test specs contain inputs, environment, procedure, PASS and FAIL. E09/E14 require separate child stories per shape/path if repeated. A04 is an RFC only, not an implementation monolith.
+**Total:** 49 stable top-level story IDs (some narrowed to inherited verification; including QA04 and optional/deferred work), 120 retained top-level test specifications (69 PRE-LIVE, 51 FINAL-LIVE), plus QA01 child tests including QA01-MERGE U-01..U-04, nine domains. Each story has priority, scope, prerequisite IDs, source areas, build-readiness and final acceptance, phase-specific test IDs, fail/stop and evidence/rollback. Test specs contain inputs, environment, procedure, PASS and FAIL. E09/E14 require separate child stories per shape/path if repeated. A04 is an RFC only, not an implementation monolith.
 
 ## Release boundaries
 
-F01 looped-offloaded prefill is a silent correctness blocker: do not qualify it before T01 GPU validation. F02/T02 cache budget, F06/T03 PDL policy, F03/F04/T04–T06 admission, F05/T07 vision capacity, F10/T08 host memory, F07/T09–T10 deployment are required remediation. Experimental A8 (F09) must remain off in Auto until repaired and qualified. F08 width selection and other E tasks are controlled experiments, not guaranteed speedups. Audio/video F11 is optional and must report unavailable if not qualified.
+F01/F02 offload ownership/cache budget, F03/F04/T04–T06 admission (including new DFlash selector codebooks), F05/T07 vision and F10/T08 host memory remain required. F06/T03 source gating and F07/T09 fork bootstrap/cuBLAS link inherited/fixed in merge; verify rather than recreate. T10 mixed-device consistency still required. E01/E03/E06 inherited paths require validation; further tuning only if justified. F09 hardware A8 gate exists but missing quantizer K coverage remains, keep Auto A16 until qualified. F08 width controller unchanged. F11 optional audio remains explicit. Upstream profile/benchmark data external only; 64K/2048, 128K k8v4/2048 and 256K k8v8/512 are comparison configurations, not fork guarantees.
 
 No dates, individual assignees, hardware results or issue numbers were invented. All live cases remain DEFERRED-LIVE until the final freeze gate passes. Suggested owner roles and thresholds are planning decisions subject to maintainer review before experiments. See execution.md.

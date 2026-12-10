@@ -2,9 +2,13 @@
 
 [Roadmap](../README.md) | [Execution and dependencies](../execution.md) | [Validation rules](../validation.md) | [Domain test specifications](../tests/06-speculation.md)
 
+**Active baseline:** merged fork `0b9b3d4322f37c30a1ed979563d4670958eb2c56` (upstream `683d4fbe6715b3053f495cac34aac71e48eeb11a`). [Rebaseline decisions](../../reviews/UPSTREAM-4090-rebaseline.md) and [integration handoff](../../reviews/UPSTREAM-4090-next-handoff.md). Source presence is not build or runtime qualification. Historical T00 and review evidence are immutable, not current candidate evidence. QA01-MERGE must pass before further implementation turns; all real model loading/inference remains FINAL-LIVE after QA04. Do not reimplement inherited features; repair only demonstrated residual defects.
+
+**Rebaseline:** Upstream adds pinned DFlash2 download/auto-discovery and selector residency, not a fix to the fork's width controller. Compare explicit no-spec/MTP/DFlash configurations with placement pinned and no implicit installed-drafter substitution.
+
 **Goal:** Improve accepted output per wall-clock second while preserving target distribution and explicit mode semantics.
 
-**Suggested owner role:** Inference / performance (unassigned). All stories initially NOT STARTED. **Implementation dependencies are BUILD VERIFIED gates, not live qualification decisions.** All model loading, actual inference, full-model benchmarks and model-backed tests are FINAL-LIVE only, after [QA04](01-foundation.md#qa04). PRE-LIVE work uses source review, host/build checks and synthetic/model-free GPU kernels. Any profiling used to choose candidate implementations before freeze must be synthetic or pre-existing evidence. See [execution rules](../execution.md) and [live qualification](../live-qualification.md).
+**Suggested owner role:** Inference / performance (unassigned). Live story status is authoritative in [backlog](../backlog.md); inherited source is not automatically BUILD VERIFIED. **Implementation dependencies are BUILD VERIFIED gates, not live qualification decisions.** All model loading, actual inference, full-model benchmarks and model-backed tests are FINAL-LIVE only, after [QA04](01-foundation.md#qa04). PRE-LIVE work uses source review, host/build checks and synthetic/model-free GPU kernels. Any profiling used to choose candidate implementations before freeze must be synthetic or pre-existing evidence. See [execution rules](../execution.md) and [live qualification](../live-qualification.md).
 
 **Epic acceptance:** first complete all in-scope implementation and PRE-LIVE tests; mark BUILD VERIFIED, not DONE/ACCEPTED. Only after QA04 opens FINAL-LIVE may the associated model-backed tests determine DONE/ACCEPTED/REJECTED. No new substantive implementation may occur inside the live window; failure requiring code changes closes the window and returns to build verification. Synthetic GPU results do not establish model qualification.
 
@@ -17,7 +21,7 @@
 
 - **Dependencies:** [QA02](01-foundation.md#qa02), [T03](02-correctness.md#t03), [T06](03-memory.md#t06).
 - **Code/area:** src/engine/speculation.cpp; src/engine/speculation.h; tests/test_text_and_spec.cpp.
-- **Implementation:** Remove full-GPU Auto width pin only for controlled candidate; preserve forced DFlash behavior and lookup/none modes. Use existing online model; reproduce 100 observations accepting 2/7 vs old choice 7. Couple promotion to graph task E02B.
+- **Implementation:** Use existing DFlash2 Auto controller with pinned newly distributed drafter (metadata only before QA04), explicit none/MTP/DFlash and selector residency kept fixed in comparisons. Full-GPU Auto pin remains unchanged; remove width pin only for controlled candidate, preserve forced DFlash semantics and lookup/none. Reproduce 100 observations 2-of-7 vs old choice 7; couple promotion to E02B.
 - **Required edge cases and failure behavior:** 100 observations 2-of-7 vs full width, widths 1–8 and invalid values, zero acceptance/full acceptance, all rejected, lookup and forced DFlash/MTP/none, early stop/EOS, no draft, near-zero probability and residual normalization. Exact emitted vs proposed count and independent seeded distribution tests; Auto candidate opt-in until E02B/final results.
 - **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
 - **Final acceptance:** Host policy correct and experiment opt-in until graph coverage and E02B validated.
@@ -32,7 +36,7 @@
 
 - **Dependencies:** [E02A](06-speculation.md#e02a), [T06](03-memory.md#t06), [QA02](01-foundation.md#qa02).
 - **Code/area:** src/model/step_graph.cpp; src/engine/speculation.cpp; src/engine/engine.cpp.
-- **Implementation:** Capture/warm relevant widths under budget, account capture cost and graph bytes, compare per-width costs and acceptance at 32K/128K/256K and full/hybrid paths. Persist profile only if tied to device/model/config; invalidation on revision or settings change.
+- **Implementation:** Warm/capture relevant widths under exact budget and record graph bytes/cost and per-width accepted output. Include new upstream 64K k8v8/2048 plus 32K/128K/256K, 128K k8v4 and 256K/chunk512 when admitted, explicit full/hybrid and selector residency. Persist only with exact device/model/drafter/config/artifact identity; invalidate on change.
 - **Required edge cases and failure behavior:** Cold/first capture and warm widths 1–8, missing graph/budget insufficient, invalidation on device/flags/model/adapter/context change, failed capture, graph eviction/reuse, forced modes and rollback. No stale graph use, exact phase allocation and same target distribution, synthetic replay pre-live; end-to-end calibration after freeze.
 - **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
 - **Final acceptance:** Promote Auto width selection only with measured total accepted tokens/sec, preserved explicit modes; if no win keep old default.
@@ -62,8 +66,8 @@
 
 - **Dependencies:** [QA02](01-foundation.md#qa02), [T03](02-correctness.md#t03), [T06](03-memory.md#t06).
 - **Code/area:** src/kernels/common/l2.cuh; src/kernels/linear/fp8/shapes/; src/kernels/moe/moe_decode.cu.
-- **Implementation:** Measure default/hints off and one selective hint policy at a time on 72 MiB 4090; keep existing policy as control, separate from vocabulary experiment. Use same CUDA version; no fixed 96->72 constant rewrite.
-- **Required edge cases and failure behavior:** Compare hints off/default/one selectable hint, unsupported PTX/toolkit, short/long contexts and graph replay, interference from simultaneous head/expert/state accesses; no reliance on nominal L2 fit or cache for correctness. Synthetic counters and parity before QA04; actual wall-clock choice final.
+- **Implementation:** Reuse inherited architecture-guarded L2 prefetch and QWENGINE_L2_HINTS=0 fallback; compare default/hints off and at most one justified policy on 72 MiB 4090 with exact same weights and selector placement. No duplicate pre-SM90 prefetch guard, fixed 96->72 rewrite or forced new policy.
+- **Required edge cases and failure behavior:** Compare hints off/default/one selectable hint, inherited pre-SM90 prefetch fallback, unsupported PTX/toolkit, short/long contexts and graph replay, interference from simultaneous head/expert/state accesses; no reliance on nominal L2 fit or cache for correctness. Synthetic counters and parity before QA04; actual wall-clock choice final.
 - **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
 - **Final acceptance:** Only retain policy with reduced effective traffic and C-PERF.
 - **PRE-LIVE test IDs:** [E11B-V01](../tests/06-speculation.md#e11b-v01). 

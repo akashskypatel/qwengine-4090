@@ -2,9 +2,13 @@
 
 [Roadmap](../README.md) | [Execution and dependencies](../execution.md) | [Validation rules](../validation.md) | [Domain test specifications](../tests/02-correctness.md)
 
+**Active baseline:** merged fork `0b9b3d4322f37c30a1ed979563d4670958eb2c56` (upstream `683d4fbe6715b3053f495cac34aac71e48eeb11a`). [Rebaseline decisions](../../reviews/UPSTREAM-4090-rebaseline.md) and [integration handoff](../../reviews/UPSTREAM-4090-next-handoff.md). Source presence is not build or runtime qualification. Historical T00 and review evidence are immutable, not current candidate evidence. QA01-MERGE must pass before further implementation turns; all real model loading/inference remains FINAL-LIVE after QA04. Do not reimplement inherited features; repair only demonstrated residual defects.
+
+**Rebaseline:** F01/F02 are not fixed by native Ada support; expert_offload.cu and runtime.cpp are unchanged. F06's original ungated local launch is corrected in source; T03 is now a required regression/capability check, not a compulsory PDL abstraction rewrite.
+
 **Goal:** Eliminate conditional wrong-weight execution and admission/launch defects without scheduling changes.
 
-**Suggested owner role:** CUDA / runtime (unassigned). All stories initially NOT STARTED. **Implementation dependencies are BUILD VERIFIED gates, not live qualification decisions.** All model loading, actual inference, full-model benchmarks and model-backed tests are FINAL-LIVE only, after [QA04](01-foundation.md#qa04). PRE-LIVE work uses source review, host/build checks and synthetic/model-free GPU kernels. Any profiling used to choose candidate implementations before freeze must be synthetic or pre-existing evidence. See [execution rules](../execution.md) and [live qualification](../live-qualification.md).
+**Suggested owner role:** CUDA / runtime (unassigned). Live story status is authoritative in [backlog](../backlog.md); inherited source is not automatically BUILD VERIFIED. **Implementation dependencies are BUILD VERIFIED gates, not live qualification decisions.** All model loading, actual inference, full-model benchmarks and model-backed tests are FINAL-LIVE only, after [QA04](01-foundation.md#qa04). PRE-LIVE work uses source review, host/build checks and synthetic/model-free GPU kernels. Any profiling used to choose candidate implementations before freeze must be synthetic or pre-existing evidence. See [execution rules](../execution.md) and [live qualification](../live-qualification.md).
 
 **Epic acceptance:** first complete all in-scope implementation and PRE-LIVE tests; mark BUILD VERIFIED, not DONE/ACCEPTED. Only after QA04 opens FINAL-LIVE may the associated model-backed tests determine DONE/ACCEPTED/REJECTED. No new substantive implementation may occur inside the live window; failure requiring code changes closes the window and returns to build verification. Synthetic GPU results do not establish model qualification.
 
@@ -44,14 +48,14 @@
 
 ### T03
 
-**Centralize PDL gating (F06)** · P1 · Required · NOT STARTED
+**Verify inherited capability-aware PDL and launch ordering (F06)** · P1 · Required · REBASELINED — NOT VERIFIED
 
 - **Dependencies:** [T00](01-foundation.md#t00).
-- **Code/area:** src/kernels/moe/moe_decode.cu; src/kernels/common/pdl.cuh; src/core/pdl.cuh; CMakeLists.txt.
-- **Implementation:** Route local MoE launch through a single capability-aware policy. SM89 emits neither PDL launch attributes nor unsupported device instructions. Preserve Blackwell call-level opt-out and existing aux stream ordering; do not claim any specific old driver failure.
-- **Required edge cases and failure behavior:** Exercise requested PDL true/false on SM89 and SM120a; unsupported capability or unsupported toolkit must take safe policy, not local bypass. Inspect all launch call sites and generated instructions; attribute count and opt-out exact; eager/captured, T1–8, aux-stream events and fallback on error. No unsupported device PTX/attribute on SM89. Blackwell build/hardware results distinct; no claim when unavailable.
+- **Code/area:** src/core/device.h; src/core/device.cu; src/core/pdl.cuh; src/kernels/common/pdl.cuh; src/kernels/moe/moe_decode.cu; src/kernels/gr/gr.cu; CMakeLists.txt.
+- **Implementation:** Use inherited capability-aware launch helpers and local MoE pdl && current_device_supports_pdl() condition. Verify all applicable call sites, per-device capability and per-call opt-out, and Ada ordinary-stream ordering. Do not add a redundant PDL API or emulate PDL on Ada. Make minimal corrections only if tests find a bypass or target-specific compile/ordering failure.
+- **Required edge cases and failure behavior:** PDL requested true/false, SM89 and retained SM120a, SM86 if selected; unavailable capability query => safe policy, invalid/masked or switched device, mixed-target binaries only when selected. Inspect actual launch attributes and generated instructions; eager/captured MoE T1–8, GR cluster-vs-CTA choice, aux joins and repeated launches. SM89 emits no PDL attributes/instructions; preserve Blackwell opt-out. Distinct build vs hardware evidence; no driver-failure claim.
 - **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
-- **Final acceptance:** One consistent launch contract and no unrelated fusion changes.
+- **Final acceptance:** T03-V01/V02 pass on applicable targets; inherited source verified with no unguarded alternative or ordering regression. No unnecessary launch-helper rewrite.
 - **PRE-LIVE test IDs:** [T03-V01](../tests/02-correctness.md#t03-v01), [T03-V02](../tests/02-correctness.md#t03-v02). 
 - **FINAL-LIVE test IDs:** None; no model-backed test in this story.
 - **Fail/stop:** Any applicable PRE-LIVE failure blocks BUILD VERIFIED. FINAL-LIVE tests remain DEFERRED-LIVE until QA04 and do not block build readiness. At final qualification, FAIL blocks DONE/ACCEPTED; absent significant benefit => REJECTED, retain control; missing eligible hardware/fixture => BLOCKED. No default change or live qualification during implementation.

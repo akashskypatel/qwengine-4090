@@ -1,5 +1,9 @@
 # Test specifications — Unified memory and feature admission
 
+**Active baseline:** merged fork `0b9b3d4322f37c30a1ed979563d4670958eb2c56` (upstream `683d4fbe6715b3053f495cac34aac71e48eeb11a`). [Rebaseline decisions](../../reviews/UPSTREAM-4090-rebaseline.md) and [integration handoff](../../reviews/UPSTREAM-4090-next-handoff.md). Source presence is not build or runtime qualification. Historical T00 and review evidence are immutable, not current candidate evidence. QA01-MERGE must pass before further implementation turns; all real model loading/inference remains FINAL-LIVE after QA04. Do not reimplement inherited features; repair only demonstrated residual defects.
+
+**Rebaseline:** Upstream adds embedding controls and host/device DFlash2 selector-codebook placement; the fork's planner remains unchanged. Count both memory domains and actual load peaks. The 24g installer tier is a starting configuration, not admission proof.
+
 [Roadmap](../README.md) | [Domain tasks](../epics/03-memory.md) | [Shared validation protocol](../validation.md)
 
 These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are model-free and run during implementation/build verification. **FINAL-LIVE** cases are intentionally deferred until QA04 freezes the entire selected implementation scope; do not execute a model-dependent test earlier. See [live qualification](../live-qualification.md). Each test requires the pinned source and input fixtures, exact command/config/seed, actual observed values and exit status in its evidence record. Host/build tests may use mocks; physical GPU tests must actually execute on the named environment. C-NUM, C-DIST, C-QUALITY, C-MEM and C-PERF are defined in [validation.md](../validation.md). Fail conditions are disjunctive; all pass conditions must hold. Missing evidence/fixtures/hardware in an eligible phase => BLOCKED, never PASS. Before QA04, FINAL-LIVE remains DEFERRED-LIVE, not a failure or prerequisite for build readiness.
@@ -39,7 +43,7 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 
 - **Phase:** PRE-LIVE. Model-free synthetic or mocked inputs only.
 - **Environment:** host/build or synthetic GPU as applicable on selected platform.
-- **Procedure / input:** Verify optional allocations using synthetic tensors. Exercise exact draft/DFlash/MTP/BF16 weight layouts and phase allocation/free using synthetic shapes or mocked allocation trace; no actual checkpoint/drafter weights.
+- **Procedure / input:** Synthetic exact draft/DFlash/MTP/BF16 layout and alloc/free phases; both selector-codebook placements and explicit auto/0/1/invalid, inherited embed=0 fallback and failure cleanup; no real weights.
 - **PASS:** Exact 32K/49K and FP8/BF16 planned vs requested bytes and phase maxima; temporaries released.
 - **FAIL:** Byte mismatch, leak or checkpoint load.
 - **Evidence:** compile/link logs, executed assertions and synthetic inputs, manifest and revision; PASS / FAIL / BLOCKED / N/A with approved scope reason.
@@ -48,8 +52,8 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 
 - **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** host.
-- **Procedure / input:** Assert head rows*(2048+2+4), 32768=64.1875 MiB, 49152=96.28125 MiB; derive DFlash FP8 ~498.90 MiB, BF16 copies ~1008.90 MiB, temporary ~121.25 MiB; validate sidecar/missing/invalid vocab cases.
-- **PASS:** Exact head bytes and exact allocation layout equality; displayed rounded DFlash values agree within 0.02 MiB; no steady/temporary double count.
+- **Procedure / input:** Assert short head rows*(2048+2+4) (32768=64.1875 MiB, 49152=96.28125 MiB). Derive actual DFlash FP8/BF16 arenas and temp lifetimes from merged layouts, include two [248320,256] BF16 codebooks=254279680 bytes before alignment; reconcile device and pinned-host modes. Do not enforce pre-merge 498.90/1008.90 MiB device-only totals.
+- **PASS:** Exact layout/phase equality for both domains, correct codebook placement and derived head bytes, no force past admitted budget or steady/temporary double count.
 - **FAIL:** Any mismatch or unsupported sidecar silently changes plan.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
 
@@ -57,7 +61,7 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 
 - **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
-- **Procedure / input:** Allocate supported 32K/49K head and FP8/BF16 DFlash on sufficient-budget host; trace allocation lifetimes and frees.
+- **Procedure / input:** After freeze trace actual supported head sizes and DFlash FP8/BF16 with admitted host/device selector placement; compare allocation lifetimes and exact phase ledger, both host and device bytes.
 - **PASS:** Per-component allocated bytes equal plan; peak phase covers measured allocator requests; all temporary buffers released.
 - **FAIL:** Unaccounted allocation, underestimated phase or memory leak.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
@@ -68,7 +72,7 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 
 - **Phase:** PRE-LIVE. Model-free synthetic or mocked inputs only.
 - **Environment:** host/build or synthetic GPU as applicable on selected platform.
-- **Procedure / input:** Verify admission and allocation enforcement without checkpoint. Build allocator/runtime; use synthetic device allocations and mocked phase ledger for exact boundaries, explicit counts, reserve and external change; guard against entering actual loader.
+- **Procedure / input:** Synthetic admission and phase allocation with explicit layer and embedding/codebook overrides, reserve/external change and exact pinned/device budgets, including forced codebook VRAM=1 insufficient headroom; no real loader.
 - **PASS:** Expected resident counts/rejections and reserve invariant; synthetic actual allocation calls match planned bytes; no loader called.
 - **FAIL:** Unaccounted allocation, invalid admission or real model load.
 - **Evidence:** compile/link logs, executed assertions and synthetic inputs, manifest and revision; PASS / FAIL / BLOCKED / N/A with approved scope reason.
@@ -77,7 +81,7 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 
 - **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** host.
-- **Procedure / input:** Mock free budgets near each 432 MiB layer boundary; 0/40/auto layers, MTP, DFlash, loop, K8V8/K8V4, 32K/128K/256K, explicit cache minimum; check arithmetic overflow and phase lifetimes.
+- **Procedure / input:** Mock free budgets near each expert layer, embedding and selector-codebook boundary ±1; 0/40/auto layers, forced 0/1/auto/invalid placement, MTP/DFlash/loop/vision, K8V8/K8V4 and 32K/64K/128K/256K, chunks512/2048/4096, cache minimum; overflow and phase lifetimes.
 - **PASS:** Selected largest feasible prefix under policy; explicit impossible rejected with exact deficit/phase; max phase + reserve <= available; 100% allocation entries accounted.
 - **FAIL:** Any over-admission, inconsistent reservation, silent downgrade or budget overflow.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
@@ -86,7 +90,7 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 
 - **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
-- **Procedure / input:** Test 32K/128K/256K on 4090 with display attached and controlled competing allocation, including first graph width capture and first request; compare source subtotals only as sanity check.
+- **Procedure / input:** After freeze test admitted 32K/64K/128K/256K on 4090, include upstream 64K/2048, 128K k8v4/2048, 256K k8v8/512 as explicit candidates. Controlled competing allocation, display-attached reserve, first graph capture, actual embedding/codebook placement and host bytes.
 - **PASS:** Admitted configs run without OOM; measured free VRAM respects declared reserve at sampling points, all planned allocator bytes accounted; infeasible configs fail early; external changes reported cleanly.
 - **FAIL:** Late OOM, hidden cache growth, inaccurate placement, or false guarantee against external allocators.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
@@ -126,7 +130,7 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 
 - **Phase:** PRE-LIVE. Model-free synthetic or mocked inputs only.
 - **Environment:** host/build or synthetic GPU as applicable on selected platform.
-- **Procedure / input:** Verify pin failure and fallback with synthetic buffers. Use fabricated embedding/expert/vision/PLE buffers and fault-injected registration/short pool; exercise lazy snapshots and T>96 staging under synthetic dispatch.
+- **Procedure / input:** Synthetic embedding/expert/vision/PLE/codebook buffers and fault-injected allocate/register/device pointer/short pool; exercise lazy snapshots, T>96 staging and both codebook buffers, exact cleanup.
 - **PASS:** Accurate memory kind and cleanup; no null UVA or unsafe fallback; all budget checks pass.
 - **FAIL:** Wrong memory kind, late fault, leak or real checkpoint load.
 - **Evidence:** compile/link logs, executed assertions and synthetic inputs, manifest and revision; PASS / FAIL / BLOCKED / N/A with approved scope reason.
@@ -135,7 +139,7 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 
 - **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** host.
-- **Procedure / input:** Inject registration failures for embedding/expert/vision and lazy snapshot; mocked pool below one expert layer and host RAM limits; check cleanup and diagnostics.
+- **Procedure / input:** Inject registration/null mapping failures for embedding/expert/vision/DFlash selector codebooks and lazy snapshot; below-one-layer pool, host/pinned limits and partial startup cleanup.
 - **PASS:** Each failure chooses a documented safe fallback or early explicit rejection; correct actual memory kind, no leaked registration/handle, no null device pointer passed.
 - **FAIL:** Late unsafe fallback, false pinned log, resource leak or omitted diagnostic.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
@@ -149,13 +153,13 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 - **FAIL:** Null-UVA error, silent audio/vision downgrade (if requested), late OOM or increasing pinned usage.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
 
-## E01 — Optional embedding residency at short context
+## E01 — Qualify existing embedding residency under unified admission
 
 ### E01-V01
 
 - **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** host/GPU.
-- **Procedure / input:** Boundary budgets around embedding bytes; host vs device gather for text and media positions.
+- **Procedure / input:** Exercise existing QWENGINE_EMBED_VRAM auto/0/1/invalid with ledger budgets around exact embedding allocation; hold DFlash codebook placement and expert count fixed. Host vs device gather, repeated/edge text/media positions.
 - **PASS:** No eviction of expert layer to admit embedding, exact selected BF16 rows, correct rejection if reserve unavailable.
 - **FAIL:** Incorrect row, extra offload or admission failure.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
@@ -164,7 +168,7 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 
 - **Phase:** FINAL-LIVE. Deferred until QA04 PASS; run only in the final live qualification window.
 - **Environment:** GPU.
-- **Procedure / input:** Paired short-context coding/prose latency, repeated turns, capture PCIe read volume and peak phase.
+- **Procedure / input:** Paired 32K/64K then 128K if admitted, explicitly fixed spec/drafter/codebook and resident expert count, existing host/device options; PCIe traffic and peak phase.
 - **PASS:** C-PERF (primary end-to-end latency or accepted tok/s), C-MEM and C-NUM pass; otherwise REJECTED with evidence.
 - **FAIL:** Any correctness/memory regression or statistically unsupported improvement.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).

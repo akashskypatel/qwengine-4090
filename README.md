@@ -14,14 +14,14 @@
 
 <br/>
 
-| RTX 5090 / 4090 / 3090 Peak | 256K Context VRAM | Cold Load Time | Actual Refusals (v3) |
+| Upstream RTX 5090 / 4090 / 3090 Peak | 256K Context VRAM | Cold Load Time | Actual Refusals (v3) |
 | :---: | :---: | :---: | :---: |
 | **1,449 / 843 / 506 tok/s** | **22.5–23.9 GiB** | **~4–7 s** | **0.9%** (`3/340`) |
 
 </div>
 
 
-**RTX 4090 implementation:** [Agile epic roadmap, dependency register, and test specifications](docs/roadmap/README.md).
+**RTX 4090 implementation:** [Rebaselined roadmap](docs/roadmap/README.md) · [Upstream integration findings and next model-free handoff](docs/reviews/UPSTREAM-4090-rebaseline.md). The merged fork is not yet independently built/qualified; upstream performance figures below are external.
 
 ---
 
@@ -72,7 +72,7 @@ The GPU profiles and performance figures above are upstream configurations, not 
 
 ## Benchmarks
 
-Measured on a single **NVIDIA GeForce RTX 5090** (`sm_120a`, CUDA 13.4, `--kv k8v8 --dense fp8 --prefill-chunk 4096`):
+Upstream measured on a single **NVIDIA GeForce RTX 5090** (`sm_120a`, CUDA 13.4, `--kv k8v8 --dense fp8 --prefill-chunk 4096`):
 
 | Workload | No Spec | MTP (`auto`) | DFlash2 (`auto`) |
 | :--- | :---: | :---: | :---: |
@@ -82,7 +82,7 @@ Measured on a single **NVIDIA GeForce RTX 5090** (`sm_120a`, CUDA 13.4, `--kv k8
 | `pp4096 + tg256` | 381 tok/s | 656 tok/s | **1,274 tok/s** *(13.6K pp/s)* |
 | `pp32768 + tg256` | 365 tok/s | 1,346 tok/s | **1,449 tok/s** *(13.2K pp/s)* |
 
-Measured on a single **NVIDIA GeForce RTX 4090** (`sm_89`, 24 GB, CUDA 13.4, `--kv k8v8 --dense fp8 --ctx 65536 --prefill-chunk 2048`):
+Upstream measured on a single **NVIDIA GeForce RTX 4090** (`sm_89`, 24 GB, CUDA 13.4, `--kv k8v8 --dense fp8 --ctx 65536 --prefill-chunk 2048`):
 
 | Workload | No Spec (`20.53 GiB`) | MTP (`21.14 GiB`) | DFlash2 (`20.91 GiB`) |
 | :--- | :---: | :---: | :---: |
@@ -91,7 +91,7 @@ Measured on a single **NVIDIA GeForce RTX 4090** (`sm_89`, 24 GB, CUDA 13.4, `--
 | `pp4096 + tg256` | 214 tok/s *(11.3K pp/s)* | 354 tok/s | **528 tok/s** *(11.1K pp/s)* |
 | `pp32768 + tg256` | 213 tok/s *(11.0K pp/s)* | **843 tok/s** | **835 tok/s** *(10.8K pp/s)* |
 
-Measured on a single **NVIDIA GeForce RTX 3090** (`sm_86`, 24 GB, CUDA 13.4, `--kv k8v8 --dense fp8 --ctx 65536 --prefill-chunk 2048`):
+Upstream measured on a single **NVIDIA GeForce RTX 3090** (`sm_86`, 24 GB, CUDA 13.4, `--kv k8v8 --dense fp8 --ctx 65536 --prefill-chunk 2048`):
 
 | Workload | No Spec (`20.53 GiB`) | MTP (`21.14 GiB`) | DFlash2 (`20.91 GiB`) |
 | :--- | :---: | :---: | :---: |
@@ -101,7 +101,7 @@ Measured on a single **NVIDIA GeForce RTX 3090** (`sm_86`, 24 GB, CUDA 13.4, `--
 | `pp4096 + tg256` | 178 tok/s *(5.0K pp/s)* | — | — |
 | `pp16384 + tg256` | 174 tok/s *(4.9K pp/s)* | — | — |
 
-> On 24 GB cards (RTX 3090 / 4090), DFlash2 automatically keeps its `242.5 MiB` selector codebooks in pinned host memory (`256.4 MiB` VRAM total), fitting **full `256K` `k8v8` + DFlash2** at **`22.45 GiB`** (`--ctx 262144 --prefill-chunk 512 --kv k8v8`) or **`128K` `k8v4` + DFlash2** at **`21.32 GiB`** (`--ctx 131072 --prefill-chunk 2048 --kv k8v4`).
+> Upstream reports that on 24 GB cards (RTX 3090 / 4090), DFlash2 automatically keeps its `242.5 MiB` selector codebooks in pinned host memory (`256.4 MiB` VRAM total), fitting **full `256K` `k8v8` + DFlash2** at **`22.45 GiB`** (`--ctx 262144 --prefill-chunk 512 --kv k8v8`) or **`128K` `k8v4` + DFlash2** at **`21.32 GiB`** (`--ctx 131072 --prefill-chunk 2048 --kv k8v4`).
 
 ---
 

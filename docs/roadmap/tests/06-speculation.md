@@ -1,5 +1,9 @@
 # Test specifications — Speculation, draft heads and L2
 
+**Active baseline:** merged fork `0b9b3d4322f37c30a1ed979563d4670958eb2c56` (upstream `683d4fbe6715b3053f495cac34aac71e48eeb11a`). [Rebaseline decisions](../../reviews/UPSTREAM-4090-rebaseline.md) and [integration handoff](../../reviews/UPSTREAM-4090-next-handoff.md). Source presence is not build or runtime qualification. Historical T00 and review evidence are immutable, not current candidate evidence. QA01-MERGE must pass before further implementation turns; all real model loading/inference remains FINAL-LIVE after QA04. Do not reimplement inherited features; repair only demonstrated residual defects.
+
+**Rebaseline:** Upstream adds pinned DFlash2 download/auto-discovery and selector residency, not a fix to the fork's width controller. Compare explicit no-spec/MTP/DFlash configurations with placement pinned and no implicit installed-drafter substitution.
+
 [Roadmap](../README.md) | [Domain tasks](../epics/06-speculation.md) | [Shared validation protocol](../validation.md)
 
 These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are model-free and run during implementation/build verification. **FINAL-LIVE** cases are intentionally deferred until QA04 freezes the entire selected implementation scope; do not execute a model-dependent test earlier. See [live qualification](../live-qualification.md). Each test requires the pinned source and input fixtures, exact command/config/seed, actual observed values and exit status in its evidence record. Host/build tests may use mocks; physical GPU tests must actually execute on the named environment. C-NUM, C-DIST, C-QUALITY, C-MEM and C-PERF are defined in [validation.md](../validation.md). Fail conditions are disjunctive; all pass conditions must hold. Missing evidence/fixtures/hardware in an eligible phase => BLOCKED, never PASS. Before QA04, FINAL-LIVE remains DEFERRED-LIVE, not a failure or prerequisite for build readiness.
@@ -19,7 +23,7 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 
 - **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** host.
-- **Procedure / input:** Feed 100 observations with two of seven drafts accepted; compare expected_value for widths and choices, adjacent probes, forced modes and lookup.
+- **Procedure / input:** 100 two-of-seven observations, expected_value/probes, forced modes and lookup; explicitly pin drafter metadata and fixed embedding/codebook placement in control, no real loading.
 - **PASS:** Auto chooses 2 in deterministic repro or documented best admissible/probe choice; forced DFlash retains existing full-width semantics; no out-of-range width.
 - **FAIL:** Auto permanently pins width 7 despite preferred 2, forced semantics changed or invalid width.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
@@ -88,7 +92,7 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 
 - **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** GPU.
-- **Procedure / input:** Run default and no-hint/selected hint variants at equal weights/context and compare outputs.
+- **Procedure / input:** Use inherited QWENGINE_L2_HINTS=0 and guarded pre-SM90 prefetch implementation; compare current/no-hint/one selected policy at equal shape, context and weights; no new compatibility guard required.
 - **PASS:** C-NUM and C-DIST where applicable; compile and run valid SM89 hints, no correctness dependency on cache residency.
 - **FAIL:** Unsupported PTX, stale data or output mismatch.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).

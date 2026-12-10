@@ -6,6 +6,8 @@
 
 ## Freeze entry checklist (QA04)
 
+- [ ] [QA01-MERGE](../reviews/UPSTREAM-4090-next-handoff.md) and all remaining QA01 children independently accepted on merged source. Original stock and merged candidate runtime-manifest and artifacts pinned separately; candidate DFlash2 metadata resolved. All merged model-free regressions (including new codec tests) executed. Upstream measured results are external, not qualification.
+
 - [ ] Maintainer-reviewed scope manifest contains all required T/QA implementation, native Windows W01–W05, selected E-series candidates and every selected optional/child task; explicit approved exclusions with reason, no pending substantive work.
 - [ ] Every scoped implementation is BUILD VERIFIED: reviewed commits, successful compile/link of selected release/dev CLI/server/bench/profile/tests and all candidate/control artifacts (stock only on its originally supported OS), applicable PRE-LIVE checks PASS, synthetic kernel/graph/sanitizer checks complete.
 - [ ] QA01 allowlist and fail-closed guards verified; no real target checkpoint/drafter/adapter/vision/audio model runtime load, real service start or generation occurred before gate. Real files may be prepared/checksummed offline only.
@@ -16,7 +18,7 @@ Only then may the first live checkpoint be loaded. A safe stock reference on its
 
 ## Deferred test register
 
-All IDs retain the detailed procedure, environment and original PASS/FAIL criteria in their linked domain specifications. Initial disposition: **DEFERRED-LIVE**. Optional scope is explicit; do not run an unselected feature or claim that its deferred test passed. Schedule L1–L5 only after QA04. Use the same freeze ID across the window and record actual execution order.
+All IDs retain their phase and linked current procedure/environment/PASS/FAIL criteria; superseded implementation assumptions removed per rebaseline. Inherited E03/E06 baseline measurements may reuse exact bound QA03 evidence; extra variant A/B only if selected before freeze. Initial disposition: **DEFERRED-LIVE**. Optional scope is explicit; do not run an unselected feature or claim that its deferred test passed. Schedule L1–L5 only after QA04. Use the same freeze ID across the window and record actual execution order.
 
 ### L1 — Safe reference and harness checks
 
@@ -100,7 +102,7 @@ After disposition of every selected live case and applicable platform gate, choo
 
 ## Qualification and interruption rules
 
-1. Run final correctness tests before performance decisions; stock unsafe cases are not executed, document approved scope exclusion or BLOCKED with reason. Use corrected control (all candidate flags off) for QA03 and comparable A/B. For an eligible missing model, fixture, native GPU or tool record BLOCKED; it never constitutes pass.
+1. Run final correctness tests before performance decisions; stock unsafe cases are not executed, document approved scope exclusion or BLOCKED with reason. Use corrected merged control (all experimental candidate flags off; explicit actual spec/drafter, embedding/codebook placement) for QA03 and comparable A/B. Record upstream comparison profiles only if admitted and all performance figures as external until measured locally. For an eligible missing model, fixture, native GPU or tool record BLOCKED; it never constitutes pass.
 2. Record actual command, test ID, artifact/hash, platform, flags, seeds, phase, expected/observed results and raw logs against QA04 freeze ID. Use C-EXACT/C-NUM/C-DIST/C-MEM/C-SAFE/C-QUALITY/C-PERF as applicable. A synthetic result is not evidence of actual-model inference behavior.
 3. If a failure needs substantive code changes, stop the live window. Record FAIL, reopen the affected implementation(s), rebuild and rerun impacted PRE-LIVE tests, then repeat QA04 and requalify impacted live results on the new frozen build. Do not continue live testing against unfrozen or mixed binaries. An optional failed variant may be disabled/rejected without code changes and the frozen control retained.
 4. E12 may select already-built options and update documentation/configuration defaults only, then execute final integrated re-run. Any artifact-changing implementation work requires re-freeze. No release until all applicable required final tests and platform gates pass; no claimed improvement without measured acceptance.

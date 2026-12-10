@@ -1,5 +1,9 @@
 # Test specifications — MoE staging, cache and launch correctness
 
+**Active baseline:** merged fork `0b9b3d4322f37c30a1ed979563d4670958eb2c56` (upstream `683d4fbe6715b3053f495cac34aac71e48eeb11a`). [Rebaseline decisions](../../reviews/UPSTREAM-4090-rebaseline.md) and [integration handoff](../../reviews/UPSTREAM-4090-next-handoff.md). Source presence is not build or runtime qualification. Historical T00 and review evidence are immutable, not current candidate evidence. QA01-MERGE must pass before further implementation turns; all real model loading/inference remains FINAL-LIVE after QA04. Do not reimplement inherited features; repair only demonstrated residual defects.
+
+**Rebaseline:** F01/F02 are not fixed by native Ada support; expert_offload.cu and runtime.cpp are unchanged. F06's original ungated local launch is corrected in source; T03 is now a required regression/capability check, not a compulsory PDL abstraction rewrite.
+
 [Roadmap](../README.md) | [Domain tasks](../epics/02-correctness.md) | [Shared validation protocol](../validation.md)
 
 These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are model-free and run during implementation/build verification. **FINAL-LIVE** cases are intentionally deferred until QA04 freezes the entire selected implementation scope; do not execute a model-dependent test earlier. See [live qualification](../live-qualification.md). Each test requires the pinned source and input fixtures, exact command/config/seed, actual observed values and exit status in its evidence record. Host/build tests may use mocks; physical GPU tests must actually execute on the named environment. C-NUM, C-DIST, C-QUALITY, C-MEM and C-PERF are defined in [validation.md](../validation.md). Fail conditions are disjunctive; all pass conditions must hold. Missing evidence/fixtures/hardware in an eligible phase => BLOCKED, never PASS. Before QA04, FINAL-LIVE remains DEFERRED-LIVE, not a failure or prerequisite for build readiness.
@@ -53,14 +57,14 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 - **FAIL:** Self-eviction, allocation growth, no-victim failure, bad output or hang.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
 
-## T03 — Centralize PDL gating (F06)
+## T03 — Verify inherited capability-aware PDL and launch ordering (F06)
 
 ### T03-V01
 
 - **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** host/build.
-- **Procedure / input:** Instrument launch-config construction for target 89 and 120a with per-call true/false; compile both targets when toolchains available.
-- **PASS:** 89 true/false attribute count 0; 120a true count 1, false count 0; guarded instructions compile; no unguarded alternative MoE path.
+- **Procedure / input:** Verify inherited core/common/local MoE and GR launch-config paths. Mock current device capability/selection including query failure/switch, explicit PDL true/false, compile SM89 and retained SM120a/SM86 targets (selected multiarch only). Inspect device instructions and actual attribute counts.
+- **PASS:** SM89/pre-Hopper attr count 0, guarded instructions absent; retained SM120a true=1/false=0 for dependent MoE, cluster attrs only supported; actual runtime device/compile dispatch consistent; no duplicate ungated path. No mandatory API rewrite.
 - **FAIL:** Unexpected attribute, lost opt-out, compile failure or duplicate ungated path.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
 
@@ -68,7 +72,7 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 
 - **Phase:** PRE-LIVE. Synthetic or mocked inputs only; no real checkpoint, drafter, adapter, vision/audio model load or end-to-end inference.
 - **Environment:** GPU.
-- **Procedure / input:** Exercise eager and captured MoE route/up/down on 4090 T=1..8, compare ordinary stream reference; on Blackwell rerun opt-in/opt-out control when available.
+- **Procedure / input:** Exercise inherited eager and captured MoE route/up/down T1..8 and GR/aux joins on 4090, repeated graph replay vs ordinary stream reference; retained Blackwell opt-in/out hardware only when available.
 - **PASS:** All applicable widths C-NUM, zero launch/graph errors; trace confirms no PDL on SM89. Blackwell support only qualified if hardware test run.
 - **FAIL:** Any launch failure, ordering error, parity failure or claim of untested Blackwell behavior.
 - **Evidence:** raw logs and assertions, observed vs expected metrics, manifest and revision; mark actual outcome PASS / FAIL / BLOCKED / N/A (with approved scope reason).
