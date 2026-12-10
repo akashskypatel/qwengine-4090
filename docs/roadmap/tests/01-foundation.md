@@ -35,7 +35,7 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 
 ## QA01 — Make host/GPU/fixture test outcomes explicit
 
-**Additional mandatory child acceptance:** [R01A review](../../reviews/QA01-R01A-review.md), [original B/C/D handoff](../../reviews/QA01-next-handoff.md), [R01B review](../../reviews/QA01-R01B-review.md) and [current handoff](../../reviews/QA01-R01B-next-handoff.md) define B/C/D, B2-01..B2-04 and C-08 and carried proof obligations. All applicable PRE-LIVE child assertions and complete consolidated regression must pass before QA01-V00/V01 sign-off; no missing fixture, unexplained numerical mismatch, mock substitution or ignored failed result. QA01-V02 DEFERRED-LIVE.
+**Additional mandatory child acceptance:** [R01A review](../../reviews/QA01-R01A-review.md), [original B/C/D handoff](../../reviews/QA01-next-handoff.md), [R01B review](../../reviews/QA01-R01B-review.md) and [current handoff](../../reviews/QA01-R01B-next-handoff.md) define B/C/D, B2-01..B2-04 and C-08 and carried proof obligations. All applicable PRE-LIVE child assertions and complete consolidated regression must pass before QA01-V00/V01 sign-off; no missing fixture, unexplained numerical mismatch, mock substitution or ignored failed result. QA01-V02 DEFERRED-LIVE. [R01D independent review](../../reviews/QA01-R01D-review.md) accepts production fix and recorded repetitions, with sanitizer unavailable; [current handoff](../../reviews/QA01-R01D-next-handoff.md) adds C-09a..c (environment/dispatch, inventory and fail-closed repetition tooling) to R01C before QA01 closure.
 
 ### QA01-V00
 
