@@ -77,6 +77,15 @@ Measured on a single **NVIDIA GeForce RTX 5090** (`sm_120a`, CUDA 13.4, `--kv k8
 | `pp4096 + tg256` | 381 tok/s | 656 tok/s | **1,274 tok/s** *(13.6K pp/s)* |
 | `pp32768 + tg256` | 365 tok/s | 1,346 tok/s | **1,449 tok/s** *(13.2K pp/s)* |
 
+Measured on a single **NVIDIA GeForce RTX 4090** (`sm_89`, 24 GB, CUDA 13.4, `--kv k8v8 --dense fp8 --ctx 65536 --prefill-chunk 2048`):
+
+| Workload | No Spec (`20.53 GiB`) | MTP (`21.14 GiB`) | DFlash2 (`20.91 GiB`) |
+| :--- | :---: | :---: | :---: |
+| `coding-turn1` (greedy) | 222 tok/s | 420 tok/s | **644 tok/s** |
+| `coding-turn2` (greedy) | 222 tok/s | 387 tok/s | **469 tok/s** |
+| `pp4096 + tg256` | 214 tok/s *(11.3K pp/s)* | 354 tok/s | **528 tok/s** *(11.1K pp/s)* |
+| `pp32768 + tg256` | 213 tok/s *(11.0K pp/s)* | **843 tok/s** | **835 tok/s** *(10.8K pp/s)* |
+
 Measured on a single **NVIDIA GeForce RTX 3090** (`sm_86`, 24 GB, CUDA 13.4, `--kv k8v8 --dense fp8 --ctx 65536 --prefill-chunk 2048`):
 
 | Workload | No Spec (`20.53 GiB`) | MTP (`21.14 GiB`) | DFlash2 (`20.91 GiB`) |
