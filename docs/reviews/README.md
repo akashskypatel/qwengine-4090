@@ -16,7 +16,9 @@ This directory is the durable review authority for the RTX 4090 roadmap. Every s
 | [QA01-R01B-R02 review](QA01-R01B-R02-review.md) | Checked fixture arithmetic, bounded parser, distinct mock identity accepted; residual C obligations |
 | [Original R01C child criteria](QA01-R01C-handoff.md) | C-01..10 remain normative; C-B/C-C unchanged |
 | [QA01-R01C-A review](QA01-R01C-A-review.md) | Core freeze closure, parser, skip mechanism accepted; exact registry/ledger/default host dispatch incomplete |
-| [Current implementation handoff](QA01-R01C-A-R02-handoff.md) | C-A-R02 next (CA2-01..04), then C-B, C-C and consolidated QA01 |
+| [C-A-R02 criteria](QA01-R01C-A-R02-handoff.md) | CA2-01..04 remain normative where not superseded |
+| [QA01-R01C-A-R02 review](QA01-R01C-A-R02-review.md) | Scoped repairs accepted for progression; C-B integration findings B-11a/b/c mandatory |
+| [Current implementation handoff](QA01-R01C-B-handoff.md) | C-B1 next (identity/fixtures), then C-B2 (outcomes/freeze), C-C and consolidated QA01 |
 
 [Carry-forward findings register](carry-forward.md) | [Roadmap backlog](../roadmap/backlog.md) | [Execution policy](../roadmap/execution.md).
 
