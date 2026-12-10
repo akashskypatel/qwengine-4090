@@ -22,6 +22,20 @@ __device__ __forceinline__ float warp_reduce_sum(float v) {
     return v;
 }
 
+// Block-wide sum reduction over `smem[8]` scratch (one slot per warp).
+//
+// WAR protocol (QA01-R01D): the scratch is reused by every kernel that calls
+// this helper more than once per CTA (workspace entry/finish, mixer finish,
+// LoopCD). The final broadcast slot smem[0] is read by ALL threads, then the
+// NEXT call's first store `smem[warp] = v` (warp 0 / lane 0) overwrites it.
+// Without a barrier between that read and the next store, a fast thread could
+// rewrite smem[0] before a slow thread has consumed the previous result, so
+// the slow thread would read a stale/next-call partial sum (the observed
+// transient workspace_entry mismatch). We therefore load the result into a
+// local register and place a trailing __syncthreads() so every thread has
+// consumed smem[0] before any thread may reuse the scratch. All call sites
+// invoke this helper in block-uniform control flow (branches keyed only on
+// kernel parameters), so CTA convergence holds and the barrier is safe.
 __device__ __forceinline__ float block_reduce_sum(float v, float* smem) {
     const int tid  = threadIdx.x;
     const int lane = tid & 31;
@@ -35,7 +49,9 @@ __device__ __forceinline__ float block_reduce_sum(float v, float* smem) {
         if (lane == 0) smem[0] = w;
     }
     __syncthreads();
-    return smem[0];
+    const float result = smem[0];  // load result to a local register
+    __syncthreads();               // barrier: all threads consumed smem[0] before reuse
+    return result;
 }
 
 __global__ void workspace_entry_prep_kernel(const float* __restrict__ anchor,
@@ -111,12 +127,21 @@ __global__ void workspace_entry_prep_kernel(const float* __restrict__ anchor,
     }
 }
 
+// `mixed_f32` and `x_out` are deliberately NOT marked __restrict__: the
+// production caller (Forward::apply_loop_workspace_entry) passes the same
+// residual buffer ws.X as both, i.e. exact in-place. __restrict__ on that pair
+// would be a false no-alias promise the compiler is entitled to exploit. The
+// per-element loop below reads m_ptr[d] and writes out_ptr[d] under a data
+// dependency with each element owned by exactly one thread (d = tid +
+// i*kBlockThreads is unique per thread), so exact in-place and fully disjoint
+// are both correct; partial (offset) overlap is prohibited by the header
+// contract. anchor / delta_bf16 / gm_eff stay __restrict__ (disjoint inputs).
 __global__ void workspace_entry_finish_kernel(const float* __restrict__ anchor,
-                                              const float* __restrict__ mixed_f32,
+                                              const float* mixed_f32,
                                               const __nv_bfloat16* __restrict__ delta_bf16,
                                               const float* __restrict__ gm_eff,
                                               bool delta_rms_match,
-                                              float* __restrict__ x_out) {
+                                              float* x_out) {
     __shared__ float smem[8];
     const int t   = blockIdx.x;
     const int h   = blockIdx.y;

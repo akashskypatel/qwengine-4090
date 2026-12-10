@@ -28,7 +28,15 @@ void loop_workspace_entry_prep(const float* anchor, const float* s_prev,
 
 // WorkspaceEntry back half:
 //   d = delta_rms_match ? rms_match(delta_bf16, anchor) : float(delta_bf16)
-//   x_out = mixed_f32 + gm_eff * d   (x_out may alias mixed_f32)
+//   x_out = mixed_f32 + gm_eff * d
+//
+// Aliasing contract (QA01-R01D): `x_out` must be EITHER fully disjoint from
+// `mixed_f32` OR fully identical to it (exact in-place; production passes the
+// same ws.X buffer for both). Partial (offset) overlap is unsupported and
+// prohibited: the kernel reads mixed_f32[d] and writes x_out[d] per element,
+// so an offset overlap would let one thread's write race another thread's read.
+// `anchor`, `delta_bf16` and `gm_eff` are read-only inputs and must not alias
+// `x_out` or `mixed_f32`.
 void loop_workspace_entry_finish(const float* anchor, const float* mixed_f32,
                                  const __nv_bfloat16* delta_bf16, const float* gm_eff,
                                  bool delta_rms_match, std::int32_t tokens, float* x_out,

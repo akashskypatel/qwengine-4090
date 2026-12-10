@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <limits>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -24,7 +25,30 @@ namespace {
 using namespace qwengine;
 using namespace qwengine::kernels;
 
+// ---------------------------------------------------------------------------
+// Independent CPU reference (QA01-R01D D-01/D-02). Every routine below is
+// derived from the documented Open-Channel v4 math (RMS-norm / RMS-match /
+// workspace-entry / mixer / LoopCD formulas) and NEVER calls the CUDA kernels
+// under test, so a kernel reduction or alias defect cannot mask itself.
+// ---------------------------------------------------------------------------
+
 float bf16_round(float v) { return __bfloat162float(__float2bfloat16(v)); }
+
+// Finiteness guards used BEFORE any max/error aggregation so a NaN or Inf in a
+// kernel output can never slip through a comparison (NaN > x is false). These
+// are exercised by a negative control in test_oracle_negative_controls.
+bool all_finite(const std::vector<float>& v) {
+    for (float f : v) {
+        if (!std::isfinite(f)) return false;
+    }
+    return true;
+}
+bool all_finite_bf16(const std::vector<__nv_bfloat16>& v) {
+    for (__nv_bfloat16 b : v) {
+        if (!std::isfinite(__bfloat162float(b))) return false;
+    }
+    return true;
+}
 
 void cpu_rms_norm_1p(const std::vector<float>& x, const std::vector<float>& w1p, int T,
                      std::vector<float>& out) {
@@ -61,206 +85,491 @@ void cpu_rms_match_stream(std::vector<float>& src, const std::vector<float>& ref
     }
 }
 
-void test_workspace_entry(cudaStream_t s) {
-    const int T = 5;
+// Fill a [T][kStreamHidden] residual tensor with DISTINCT magnitude per stream
+// and per warp, plus deliberate zero / near-zero blocks and finite extremes.
+// The per-warp scaling (warp = (d & 255) >> 5, the warp that owns element d in
+// the 256-thread block) makes every block reduction sensitive to each warp's
+// contribution, so a corrupted shared-scratch reduction (the R01A WAR hazard)
+// cannot accidentally produce a near-correct scalar. Deterministic for a seed.
+void gen_residual(int T, unsigned seed, std::vector<float>& out) {
     constexpr int S = dims::kStreamHidden;
-    std::mt19937 rng(42);
-    std::uniform_real_distribution<float> dist(-2.0f, 2.0f);
-    std::uniform_real_distribution<float> gdist(-0.05f, 0.05f);
+    constexpr int H = dims::kHidden;
+    std::mt19937 rng(seed);
+    std::uniform_real_distribution<float> u(-1.0f, 1.0f);
+    out.assign(std::size_t(T) * S, 0.0f);
+    for (int t = 0; t < T; ++t) {
+        for (int h = 0; h < dims::kStreams; ++h) {
+            const float stream_scale = 1.0f + 0.75f * float(h);  // streams differ: 1.00..3.25
+            const bool zero_block = (t == 1 && h == 2);           // all-zero -> exercises eps
+            const bool tiny_block = (t == 0 && h == 3);           // near-zero RMS
+            for (int d = 0; d < H; ++d) {
+                const int warp       = (d & 255) >> 5;            // 0..7 within the block
+                const float warp_scale = 1.0f + 0.5f * float(warp);
+                float v = u(rng) * stream_scale * warp_scale;
+                // Small-magnitude variety. Large finite extremes are NOT injected
+                // here: s_prev/anchor feed the bf16 cat (2e-2), where a value of
+                // |ns|~8 has a 1-ULP spacing of 0.03125 > 2e-2 and float noise
+                // between the FP32 kernel and the double oracle could straddle a
+                // bf16 boundary. The finite-extreme requirement is met on the
+                // delta path instead (see gen_weights_and_delta), which feeds only
+                // the FP32 x_out comparison and never cat.
+                if ((d & 63) == 5) v *= 0.01f;
+                if (tiny_block) v *= 1e-3f;
+                if (zero_block) v = 0.0f;
+                out[std::size_t(t) * S + std::size_t(h) * H + d] = v;
+            }
+        }
+    }
+}
 
-    std::vector<float> h_anchor(T * S), h_sprev(T * S), h_ns1p(S), h_na1p(S), h_gs(S), h_gm(S);
-    std::vector<__nv_bfloat16> h_delta(T * S);
-    for (float& v : h_anchor) v = dist(rng);
-    for (float& v : h_sprev) v = dist(rng);
-    for (float& v : h_ns1p) v = 1.0f + gdist(rng);
-    for (float& v : h_na1p) v = 1.0f + gdist(rng);
-    for (float& v : h_gs) v = gdist(rng);
-    for (float& v : h_gm) v = gdist(rng);
-    for (auto& v : h_delta) v = __float2bfloat16(gdist(rng));
+// Fill the [kStreamHidden] per-stream weight vectors and the [T][S] bf16 delta.
+void gen_weights_and_delta(int T, unsigned seed, std::vector<float>& ns1p, std::vector<float>& na1p,
+                           std::vector<float>& gs, std::vector<float>& gm,
+                           std::vector<__nv_bfloat16>& delta) {
+    constexpr int S = dims::kStreamHidden;
+    std::mt19937 rng(seed);
+    std::uniform_real_distribution<float> wsmall(-0.05f, 0.05f);
+    ns1p.assign(S, 0.0f);
+    na1p.assign(S, 0.0f);
+    gs.assign(S, 0.0f);
+    gm.assign(S, 0.0f);
+    for (int j = 0; j < S; ++j) {
+        ns1p[j] = 1.0f + wsmall(rng);  // pre-shifted (1 + weight)
+        na1p[j] = 1.0f + wsmall(rng);
+        gs[j]   = wsmall(rng);
+        gm[j]   = wsmall(rng);
+    }
+    delta.resize(std::size_t(T) * S);
+    for (auto& v : delta) v = __float2bfloat16(wsmall(rng));
+    // Finite extremes on the delta path: a sparse set of large-magnitude bf16
+    // deltas. delta reaches x_out only (FP32 comparison, threshold 2e-5) and
+    // never the bf16 cat, so this exercises the finite range (and the kernel's
+    // handling of large inputs) without perturbing cat's bf16 rounding.
+    for (int t = 0; t < T; ++t) {
+        for (int j = 0; j < S; j += 89) {
+            delta[std::size_t(t) * S + j] =
+                __float2bfloat16(((j / 89) % 2 == 0) ? 900.0f : -900.0f);
+        }
+    }
+}
 
-    DeviceBuffer d_a(h_anchor.size() * 4), d_s(h_sprev.size() * 4), d_ns1p(S * 4), d_na1p(S * 4),
-        d_gs(S * 4), d_gm(S * 4), d_cat(std::size_t(T) * 2 * S * 2), d_delta(T * S * 2),
-        d_out(T * S * 4);
-    CUDA_CHECK(cudaMemcpy(d_a.p, h_anchor.data(), d_a.bytes, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(d_s.p, h_sprev.data(), d_s.bytes, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(d_ns1p.p, h_ns1p.data(), d_ns1p.bytes, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(d_na1p.p, h_na1p.data(), d_na1p.bytes, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(d_gs.p, h_gs.data(), d_gs.bytes, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(d_gm.p, h_gm.data(), d_gm.bytes, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(d_delta.p, h_delta.data(), d_delta.bytes, cudaMemcpyHostToDevice));
+// Independent reference for the FULL workspace-entry pipeline (prep + finish).
+struct WorkspaceEntryOracle {
+    std::vector<__nv_bfloat16> cat;  // [T][2S] = [bf16(ns) | bf16(na)]
+    std::vector<float> x_out;        // [T][S]
+};
 
-    for (bool mul_ref : {false, true}) {
-        for (bool delta_rm : {false, true}) {
-            loop_workspace_entry_prep(static_cast<const float*>(d_a.p),
-                                      static_cast<const float*>(d_s.p),
-                                      static_cast<const float*>(d_ns1p.p),
-                                      static_cast<const float*>(d_na1p.p),
-                                      static_cast<const float*>(d_gs.p), mul_ref, T,
-                                      static_cast<__nv_bfloat16*>(d_cat.p),
-                                      static_cast<float*>(d_out.p), s);
-            loop_workspace_entry_finish(static_cast<const float*>(d_a.p),
-                                        static_cast<const float*>(d_out.p),
-                                        static_cast<const __nv_bfloat16*>(d_delta.p),
-                                        static_cast<const float*>(d_gm.p), delta_rm, T,
-                                        static_cast<float*>(d_out.p), s);
-            CUDA_CHECK(cudaStreamSynchronize(s));
+void cpu_workspace_entry(const std::vector<float>& anchor, const std::vector<float>& s_prev,
+                         const std::vector<float>& ns1p, const std::vector<float>& na1p,
+                         const std::vector<float>& gs, const std::vector<float>& gm,
+                         const std::vector<__nv_bfloat16>& delta, bool mul_ref, bool delta_rm,
+                         int T, WorkspaceEntryOracle& out) {
+    constexpr int S = dims::kStreamHidden;
+    out.cat.assign(std::size_t(T) * 2 * S, __float2bfloat16(0.0f));
+    out.x_out.assign(std::size_t(T) * S, 0.0f);
 
-            std::vector<__nv_bfloat16> got_cat(std::size_t(T) * 2 * S);
-            std::vector<float> got_out(T * S);
-            CUDA_CHECK(cudaMemcpy(got_cat.data(), d_cat.p, d_cat.bytes, cudaMemcpyDeviceToHost));
-            CUDA_CHECK(cudaMemcpy(got_out.data(), d_out.p, d_out.bytes, cudaMemcpyDeviceToHost));
+    std::vector<float> ns, na;
+    cpu_rms_norm_1p(s_prev, ns1p, T, ns);  // ns = rms_norm_1p(s_prev, norm_s_1p)
+    cpu_rms_norm_1p(anchor, na1p, T, na);  // na = rms_norm_1p(anchor, norm_a_1p)
 
-            // CPU reference
-            std::vector<float> ns, na;
-            cpu_rms_norm_1p(h_sprev, h_ns1p, T, ns);
-            cpu_rms_norm_1p(h_anchor, h_na1p, T, na);
-            std::vector<float> s_hat = ns;
-            if (mul_ref) {
+    std::vector<float> s_hat = ns;
+    if (mul_ref) {
+        // s_hat = ns * rms(anchor)
+        for (int t = 0; t < T; ++t) {
+            for (int h = 0; h < dims::kStreams; ++h) {
+                const std::size_t off = std::size_t(t) * S + std::size_t(h) * dims::kHidden;
+                double sa = 0.0;
+                for (int d = 0; d < dims::kHidden; ++d) {
+                    sa += double(anchor[off + d]) * anchor[off + d];
+                }
+                const float ra = std::sqrt(float(sa / dims::kHidden) + dims::kRmsEps);
+                for (int d = 0; d < dims::kHidden; ++d) s_hat[off + d] *= ra;
+            }
+        }
+    } else {
+        cpu_rms_match_stream(s_hat, anchor, T);  // s_hat = rms_match(ns, anchor)
+    }
+
+    std::vector<float> d_ref(std::size_t(T) * S);
+    for (std::size_t i = 0; i < d_ref.size(); ++i) d_ref[i] = __bfloat162float(delta[i]);
+    if (delta_rm) cpu_rms_match_stream(d_ref, anchor, T);  // d = rms_match(delta, anchor)
+
+    for (int t = 0; t < T; ++t) {
+        for (int j = 0; j < S; ++j) {
+            const std::size_t ti = std::size_t(t) * S + j;
+            out.cat[std::size_t(t) * 2 * S + j]     = __float2bfloat16(ns[ti]);
+            out.cat[std::size_t(t) * 2 * S + S + j] = __float2bfloat16(na[ti]);
+            const float mixed = anchor[ti] + gs[j] * (s_hat[ti] - anchor[ti]);
+            out.x_out[ti] = mixed + gm[j] * d_ref[ti];
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// D-01: workspace_entry prep/finish vs the independent oracle.
+// Covers all mul_ref_rms x delta_rms_match combinations, T = 1..8 (incl. the
+// 1/4/5/8 required values and tails), distinct per-warp/stream magnitude,
+// zero/near-zero RMS and finite extremes. Explicit finiteness checks run
+// BEFORE max aggregation. The finish kernel is exercised in BOTH contract
+// modes: exact in-place (x_out aliases mixed_f32, as production does) and
+// fully disjoint; the two must agree bit-for-bit. thresholds unchanged:
+// max_cat <= 2e-2, max_out <= 2e-5.
+// ---------------------------------------------------------------------------
+void test_workspace_entry(cudaStream_t s) {
+    constexpr int S = dims::kStreamHidden;
+    const std::vector<int> T_values = {1, 2, 3, 4, 5, 6, 7, 8};
+
+    for (int T : T_values) {
+        std::vector<float> h_anchor, h_sprev, h_ns1p, h_na1p, h_gs, h_gm;
+        std::vector<__nv_bfloat16> h_delta;
+        gen_residual(T, 1000u + unsigned(T), h_anchor);
+        gen_residual(T, 2000u + unsigned(T), h_sprev);
+        gen_weights_and_delta(T, 3000u + unsigned(T), h_ns1p, h_na1p, h_gs, h_gm, h_delta);
+
+        DeviceBuffer d_a(std::size_t(T) * S * 4), d_s(std::size_t(T) * S * 4), d_ns1p(S * 4),
+            d_na1p(S * 4), d_gs(S * 4), d_gm(S * 4), d_cat(std::size_t(T) * 2 * S * 2),
+            d_delta(std::size_t(T) * S * 2), d_mixed(std::size_t(T) * S * 4),
+            d_out(std::size_t(T) * S * 4);
+        CUDA_CHECK(cudaMemcpy(d_a.p, h_anchor.data(), d_a.bytes, cudaMemcpyHostToDevice));
+        CUDA_CHECK(cudaMemcpy(d_s.p, h_sprev.data(), d_s.bytes, cudaMemcpyHostToDevice));
+        CUDA_CHECK(cudaMemcpy(d_ns1p.p, h_ns1p.data(), d_ns1p.bytes, cudaMemcpyHostToDevice));
+        CUDA_CHECK(cudaMemcpy(d_na1p.p, h_na1p.data(), d_na1p.bytes, cudaMemcpyHostToDevice));
+        CUDA_CHECK(cudaMemcpy(d_gs.p, h_gs.data(), d_gs.bytes, cudaMemcpyHostToDevice));
+        CUDA_CHECK(cudaMemcpy(d_gm.p, h_gm.data(), d_gm.bytes, cudaMemcpyHostToDevice));
+        CUDA_CHECK(cudaMemcpy(d_delta.p, h_delta.data(), d_delta.bytes, cudaMemcpyHostToDevice));
+
+        for (bool mul_ref : {false, true}) {
+            for (bool delta_rm : {false, true}) {
+                WorkspaceEntryOracle orc;
+                cpu_workspace_entry(h_anchor, h_sprev, h_ns1p, h_na1p, h_gs, h_gm, h_delta,
+                                    mul_ref, delta_rm, T, orc);
+
+                // --- Mode A: exact in-place (x_out aliases mixed_f32) --------
+                loop_workspace_entry_prep(static_cast<const float*>(d_a.p),
+                                          static_cast<const float*>(d_s.p),
+                                          static_cast<const float*>(d_ns1p.p),
+                                          static_cast<const float*>(d_na1p.p),
+                                          static_cast<const float*>(d_gs.p), mul_ref, T,
+                                          static_cast<__nv_bfloat16*>(d_cat.p),
+                                          static_cast<float*>(d_mixed.p), s);
+                loop_workspace_entry_finish(static_cast<const float*>(d_a.p),
+                                            static_cast<const float*>(d_mixed.p),
+                                            static_cast<const __nv_bfloat16*>(d_delta.p),
+                                            static_cast<const float*>(d_gm.p), delta_rm, T,
+                                            static_cast<float*>(d_mixed.p), s);
+                CUDA_CHECK(cudaStreamSynchronize(s));
+
+                std::vector<__nv_bfloat16> got_cat(std::size_t(T) * 2 * S);
+                std::vector<float> got_inplace(std::size_t(T) * S);
+                CUDA_CHECK(cudaMemcpy(got_cat.data(), d_cat.p, d_cat.bytes, cudaMemcpyDeviceToHost));
+                CUDA_CHECK(cudaMemcpy(got_inplace.data(), d_mixed.p, d_mixed.bytes, cudaMemcpyDeviceToHost));
+
+                // Explicit finiteness check BEFORE any max aggregation.
+                if (!all_finite_bf16(got_cat) || !all_finite(got_inplace)) {
+                    std::fprintf(stderr,
+                                 "FAIL workspace_entry (T=%d mul_ref=%d delta_rm=%d, in-place): "
+                                 "non-finite kernel output\n",
+                                 T, int(mul_ref), int(delta_rm));
+                    std::exit(1);
+                }
+
+                float max_cat = 0.0f;
                 for (int t = 0; t < T; ++t) {
-                    for (int h = 0; h < dims::kStreams; ++h) {
-                        const std::size_t off = std::size_t(t) * S + std::size_t(h) * dims::kHidden;
-                        double sa = 0.0;
-                        for (int d = 0; d < dims::kHidden; ++d) sa += double(h_anchor[off + d]) * h_anchor[off + d];
-                        float ra = std::sqrt(float(sa / dims::kHidden) + dims::kRmsEps);
-                        for (int d = 0; d < dims::kHidden; ++d) s_hat[off + d] *= ra;
+                    for (int j = 0; j < S; ++j) {
+                        const float c0 = std::abs(__bfloat162float(got_cat[std::size_t(t) * 2 * S + j]) -
+                                                  __bfloat162float(orc.cat[std::size_t(t) * 2 * S + j]));
+                        const float c1 = std::abs(__bfloat162float(got_cat[std::size_t(t) * 2 * S + S + j]) -
+                                                  __bfloat162float(orc.cat[std::size_t(t) * 2 * S + S + j]));
+                        max_cat = std::max(max_cat, std::max(c0, c1));
                     }
                 }
-            } else {
-                cpu_rms_match_stream(s_hat, h_anchor, T);
-            }
-            std::vector<float> d_ref(T * S);
-            for (std::size_t i = 0; i < d_ref.size(); ++i) d_ref[i] = __bfloat162float(h_delta[i]);
-            if (delta_rm) cpu_rms_match_stream(d_ref, h_anchor, T);
+                float max_out_a = 0.0f;
+                for (std::size_t i = 0; i < got_inplace.size(); ++i) {
+                    max_out_a = std::max(max_out_a, std::abs(got_inplace[i] - orc.x_out[i]));
+                }
+                if (max_cat > 2e-2f || max_out_a > 2e-5f) {
+                    std::fprintf(stderr,
+                                 "FAIL workspace_entry in-place (T=%d mul_ref=%d delta_rm=%d): "
+                                 "max_cat=%g max_out=%g\n",
+                                 T, int(mul_ref), int(delta_rm), max_cat, max_out_a);
+                    std::exit(1);
+                }
 
-            float max_cat = 0.0f, max_out = 0.0f;
-            for (int t = 0; t < T; ++t) {
-                for (int j = 0; j < S; ++j) {
-                    const float c0 = std::abs(__bfloat162float(got_cat[std::size_t(t) * 2 * S + j]) -
-                                              bf16_round(ns[std::size_t(t) * S + j]));
-                    const float c1 = std::abs(__bfloat162float(got_cat[std::size_t(t) * 2 * S + S + j]) -
-                                              bf16_round(na[std::size_t(t) * S + j]));
-                    max_cat = std::max(max_cat, std::max(c0, c1));
-                    const float ref = h_anchor[std::size_t(t) * S + j] +
-                                      h_gs[j] * (s_hat[std::size_t(t) * S + j] - h_anchor[std::size_t(t) * S + j]) +
-                                      h_gm[j] * d_ref[std::size_t(t) * S + j];
-                    max_out = std::max(max_out, std::abs(got_out[std::size_t(t) * S + j] - ref));
+                // --- Mode B: fully disjoint (x_out is a separate buffer) -----
+                loop_workspace_entry_prep(static_cast<const float*>(d_a.p),
+                                          static_cast<const float*>(d_s.p),
+                                          static_cast<const float*>(d_ns1p.p),
+                                          static_cast<const float*>(d_na1p.p),
+                                          static_cast<const float*>(d_gs.p), mul_ref, T,
+                                          static_cast<__nv_bfloat16*>(d_cat.p),
+                                          static_cast<float*>(d_mixed.p), s);
+                loop_workspace_entry_finish(static_cast<const float*>(d_a.p),
+                                            static_cast<const float*>(d_mixed.p),
+                                            static_cast<const __nv_bfloat16*>(d_delta.p),
+                                            static_cast<const float*>(d_gm.p), delta_rm, T,
+                                            static_cast<float*>(d_out.p), s);
+                CUDA_CHECK(cudaStreamSynchronize(s));
+
+                std::vector<float> got_disjoint(std::size_t(T) * S);
+                CUDA_CHECK(cudaMemcpy(got_disjoint.data(), d_out.p, d_out.bytes, cudaMemcpyDeviceToHost));
+                if (!all_finite(got_disjoint)) {
+                    std::fprintf(stderr,
+                                 "FAIL workspace_entry (T=%d mul_ref=%d delta_rm=%d, disjoint): "
+                                 "non-finite kernel output\n",
+                                 T, int(mul_ref), int(delta_rm));
+                    std::exit(1);
+                }
+                float max_out_b = 0.0f;
+                for (std::size_t i = 0; i < got_disjoint.size(); ++i) {
+                    max_out_b = std::max(max_out_b, std::abs(got_disjoint[i] - orc.x_out[i]));
+                }
+                if (max_out_b > 2e-5f) {
+                    std::fprintf(stderr,
+                                 "FAIL workspace_entry disjoint (T=%d mul_ref=%d delta_rm=%d): "
+                                 "max_out=%g\n",
+                                 T, int(mul_ref), int(delta_rm), max_out_b);
+                    std::exit(1);
+                }
+                // Alias contract: exact in-place and disjoint must be identical.
+                for (std::size_t i = 0; i < got_disjoint.size(); ++i) {
+                    if (got_disjoint[i] != got_inplace[i]) {
+                        std::fprintf(stderr,
+                                     "FAIL workspace_entry alias (T=%d mul_ref=%d delta_rm=%d): "
+                                     "in-place != disjoint at %zu (%g vs %g)\n",
+                                     T, int(mul_ref), int(delta_rm), i, got_inplace[i], got_disjoint[i]);
+                        std::exit(1);
+                    }
                 }
             }
-            if (max_cat > 2e-2f || max_out > 2e-5f) {
-                std::fprintf(stderr, "FAIL workspace_entry (mul_ref=%d delta_rm=%d): max_cat=%g max_out=%g\n",
-                             int(mul_ref), int(delta_rm), max_cat, max_out);
-                std::exit(1);
+        }
+
+        // --- Zero-token no-op (tokens <= 0 must not launch or corrupt) -------
+        {
+            std::vector<float> sentinel(std::size_t(T) * S, std::numeric_limits<float>::quiet_NaN());
+            CUDA_CHECK(cudaMemcpy(d_mixed.p, sentinel.data(), d_mixed.bytes, cudaMemcpyHostToDevice));
+            loop_workspace_entry_prep(static_cast<const float*>(d_a.p), static_cast<const float*>(d_s.p),
+                                      static_cast<const float*>(d_ns1p.p),
+                                      static_cast<const float*>(d_na1p.p),
+                                      static_cast<const float*>(d_gs.p), true, /*tokens=*/0,
+                                      static_cast<__nv_bfloat16*>(d_cat.p),
+                                      static_cast<float*>(d_mixed.p), s);
+            loop_workspace_entry_finish(static_cast<const float*>(d_a.p),
+                                        static_cast<const float*>(d_mixed.p),
+                                        static_cast<const __nv_bfloat16*>(d_delta.p),
+                                        static_cast<const float*>(d_gm.p), true, /*tokens=*/0,
+                                        static_cast<float*>(d_mixed.p), s);
+            CUDA_CHECK(cudaStreamSynchronize(s));
+            std::vector<float> after(std::size_t(T) * S);
+            CUDA_CHECK(cudaMemcpy(after.data(), d_mixed.p, d_mixed.bytes, cudaMemcpyDeviceToHost));
+            for (std::size_t i = 0; i < after.size(); ++i) {
+                if (!std::isnan(after[i])) {  // sentinel NaN must survive a no-op
+                    std::fprintf(stderr,
+                                 "FAIL workspace_entry zero-token no-op (T=%d): buffer modified at %zu\n",
+                                 T, i);
+                    std::exit(1);
+                }
             }
         }
     }
     std::printf("PASS test_workspace_entry\n");
 }
 
+// ---------------------------------------------------------------------------
+// D-02: production loop_mixer_norm / loop_mixer_finish and loop_cd_hidden
+// (global + per-stream) vs the independent reference. omega = 0 / positive /
+// negative, delta match in both directions, distinct per-warp/stream data,
+// repeated shared reductions, and the in-place (identical) vs disjoint (s_ref)
+// buffer contract. omega == 0 must be an EXACT no-op. thresholds unchanged.
+// ---------------------------------------------------------------------------
 void test_mixer_and_cd(cudaStream_t s) {
-    const int T = 4;
     constexpr int S = dims::kStreamHidden;
-    std::mt19937 rng(123);
-    std::uniform_real_distribution<float> dist(-2.0f, 2.0f);
-    std::uniform_real_distribution<float> gdist(-0.02f, 0.02f);
+    const std::vector<int> T_values = {1, 4, 5, 8};
 
-    std::vector<float> h_x(T * S), h_m(T * S), h_nw(S), h_dk(S), h_gm(S);
-    std::vector<__nv_bfloat16> h_delta(T * S);
-    for (float& v : h_x) v = dist(rng);
-    for (float& v : h_m) v = dist(rng);
-    for (float& v : h_nw) v = 1.0f + gdist(rng);
-    for (float& v : h_dk) v = 1.0f + gdist(rng);
-    for (float& v : h_gm) v = gdist(rng);
-    for (auto& v : h_delta) v = __float2bfloat16(gdist(rng));
-
-    DeviceBuffer d_x(T * S * 4), d_m(T * S * 4), d_nw(S * 4), d_dk(S * 4), d_gm(S * 4),
-        d_u(T * S * 2), d_delta(T * S * 2);
-    CUDA_CHECK(cudaMemcpy(d_m.p, h_m.data(), d_m.bytes, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(d_nw.p, h_nw.data(), d_nw.bytes, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(d_dk.p, h_dk.data(), d_dk.bytes, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(d_gm.p, h_gm.data(), d_gm.bytes, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(d_delta.p, h_delta.data(), d_delta.bytes, cudaMemcpyHostToDevice));
-
-    loop_mixer_norm(static_cast<const float*>(d_m.p), static_cast<const float*>(d_nw.p), T,
-                    static_cast<__nv_bfloat16*>(d_u.p), s);
-    CUDA_CHECK(cudaStreamSynchronize(s));
-    std::vector<float> u_ref;
-    cpu_rms_norm_1p(h_m, h_nw, T, u_ref);
-    std::vector<__nv_bfloat16> got_u(T * S);
-    CUDA_CHECK(cudaMemcpy(got_u.data(), d_u.p, d_u.bytes, cudaMemcpyDeviceToHost));
-    float max_u = 0.0f;
-    for (std::size_t i = 0; i < got_u.size(); ++i) {
-        max_u = std::max(max_u, std::abs(__bfloat162float(got_u[i]) - bf16_round(u_ref[i])));
-    }
-    if (max_u > 2e-2f) {
-        std::fprintf(stderr, "FAIL mixer_norm: max_u=%g\n", max_u);
-        std::exit(1);
-    }
-
-    for (bool delta_rm : {false, true}) {
-        CUDA_CHECK(cudaMemcpy(d_x.p, h_x.data(), d_x.bytes, cudaMemcpyHostToDevice));
-        loop_mixer_finish(static_cast<float*>(d_x.p), static_cast<const __nv_bfloat16*>(d_delta.p),
-                          static_cast<const float*>(d_dk.p), static_cast<const float*>(d_gm.p),
-                          delta_rm, T, s);
-        CUDA_CHECK(cudaStreamSynchronize(s));
-        std::vector<float> got_x(T * S);
-        CUDA_CHECK(cudaMemcpy(got_x.data(), d_x.p, d_x.bytes, cudaMemcpyDeviceToHost));
-
-        std::vector<float> d_ref(T * S);
-        for (std::size_t i = 0; i < d_ref.size(); ++i) d_ref[i] = __bfloat162float(h_delta[i]);
-        if (delta_rm) cpu_rms_match_stream(d_ref, h_x, T);
-
-        float max_e = 0.0f;
-        for (int t = 0; t < T; ++t) {
+    for (int T : T_values) {
+        std::vector<float> h_x, h_m, h_nw, h_dk, h_gm;
+        std::vector<__nv_bfloat16> h_delta;
+        gen_residual(T, 4000u + unsigned(T), h_x);
+        gen_residual(T, 5000u + unsigned(T), h_m);
+        {
+            std::mt19937 rng(6000u + unsigned(T));
+            std::uniform_real_distribution<float> wsmall(-0.02f, 0.02f);
+            h_nw.assign(S, 0.0f);
+            h_dk.assign(S, 0.0f);
+            h_gm.assign(S, 0.0f);
             for (int j = 0; j < S; ++j) {
-                const float ref = h_dk[j] * h_x[std::size_t(t) * S + j] +
-                                  h_gm[j] * d_ref[std::size_t(t) * S + j];
-                max_e = std::max(max_e, std::abs(got_x[std::size_t(t) * S + j] - ref));
+                h_nw[j] = 1.0f + wsmall(rng);  // norm_1p (pre-shifted)
+                h_dk[j] = 1.0f + wsmall(rng);  // one_plus_dkappa_eff ~ 1
+                h_gm[j] = wsmall(rng);         // gamma_eff small
             }
+            h_delta.resize(std::size_t(T) * S);
+            for (auto& v : h_delta) v = __float2bfloat16(wsmall(rng));
         }
-        if (max_e > 2e-5f) {
-            std::fprintf(stderr, "FAIL mixer_finish (delta_rm=%d): max_e=%g\n", int(delta_rm), max_e);
-            std::exit(1);
-        }
-    }
 
-    // LoopCD-Hidden per-stream and global.
-    const float omega = 0.15f;
-    for (bool global_rms : {false, true}) {
-        CUDA_CHECK(cudaMemcpy(d_x.p, h_x.data(), d_x.bytes, cudaMemcpyHostToDevice));
-        loop_cd_hidden(static_cast<float*>(d_x.p), static_cast<const float*>(d_m.p), omega,
-                       global_rms, T, s);
+        DeviceBuffer d_x(std::size_t(T) * S * 4), d_m(std::size_t(T) * S * 4), d_nw(S * 4),
+            d_dk(S * 4), d_gm(S * 4), d_u(std::size_t(T) * S * 2), d_delta(std::size_t(T) * S * 2);
+        CUDA_CHECK(cudaMemcpy(d_m.p, h_m.data(), d_m.bytes, cudaMemcpyHostToDevice));
+        CUDA_CHECK(cudaMemcpy(d_nw.p, h_nw.data(), d_nw.bytes, cudaMemcpyHostToDevice));
+        CUDA_CHECK(cudaMemcpy(d_dk.p, h_dk.data(), d_dk.bytes, cudaMemcpyHostToDevice));
+        CUDA_CHECK(cudaMemcpy(d_gm.p, h_gm.data(), d_gm.bytes, cudaMemcpyHostToDevice));
+        CUDA_CHECK(cudaMemcpy(d_delta.p, h_delta.data(), d_delta.bytes, cudaMemcpyHostToDevice));
+
+        // --- mixer_norm -----------------------------------------------------
+        loop_mixer_norm(static_cast<const float*>(d_m.p), static_cast<const float*>(d_nw.p), T,
+                        static_cast<__nv_bfloat16*>(d_u.p), s);
         CUDA_CHECK(cudaStreamSynchronize(s));
-        std::vector<float> got_cd(T * S);
-        CUDA_CHECK(cudaMemcpy(got_cd.data(), d_x.p, d_x.bytes, cudaMemcpyDeviceToHost));
-
-        std::vector<float> ref_cd(T * S);
-        for (std::size_t i = 0; i < ref_cd.size(); ++i) {
-            ref_cd[i] = h_x[i] + omega * (h_x[i] - h_m[i]);
+        std::vector<float> u_ref;
+        cpu_rms_norm_1p(h_m, h_nw, T, u_ref);
+        std::vector<__nv_bfloat16> got_u(std::size_t(T) * S);
+        CUDA_CHECK(cudaMemcpy(got_u.data(), d_u.p, d_u.bytes, cudaMemcpyDeviceToHost));
+        if (!all_finite_bf16(got_u)) {
+            std::fprintf(stderr, "FAIL mixer_norm (T=%d): non-finite output\n", T);
+            std::exit(1);
         }
-        if (!global_rms) {
-            cpu_rms_match_stream(ref_cd, h_x, T);
-        } else {
-            for (int t = 0; t < T; ++t) {
-                double sm = 0.0, sr = 0.0;
-                for (int j = 0; j < S; ++j) {
-                    sm += double(h_x[std::size_t(t) * S + j]) * h_x[std::size_t(t) * S + j];
-                    sr += double(ref_cd[std::size_t(t) * S + j]) * ref_cd[std::size_t(t) * S + j];
+        float max_u = 0.0f;
+        for (std::size_t i = 0; i < got_u.size(); ++i) {
+            max_u = std::max(max_u, std::abs(__bfloat162float(got_u[i]) - bf16_round(u_ref[i])));
+        }
+        if (max_u > 2e-2f) {
+            std::fprintf(stderr, "FAIL mixer_norm (T=%d): max_u=%g\n", T, max_u);
+            std::exit(1);
+        }
+
+        // --- mixer_finish (in-place), delta match both, repeated reductions --
+        for (bool delta_rm : {false, true}) {
+            for (int rep = 0; rep < 4; ++rep) {  // repeated shared reductions
+                CUDA_CHECK(cudaMemcpy(d_x.p, h_x.data(), d_x.bytes, cudaMemcpyHostToDevice));
+                loop_mixer_finish(static_cast<float*>(d_x.p),
+                                  static_cast<const __nv_bfloat16*>(d_delta.p),
+                                  static_cast<const float*>(d_dk.p), static_cast<const float*>(d_gm.p),
+                                  delta_rm, T, s);
+                CUDA_CHECK(cudaStreamSynchronize(s));
+                std::vector<float> got_x(std::size_t(T) * S);
+                CUDA_CHECK(cudaMemcpy(got_x.data(), d_x.p, d_x.bytes, cudaMemcpyDeviceToHost));
+                if (!all_finite(got_x)) {
+                    std::fprintf(stderr, "FAIL mixer_finish (T=%d delta_rm=%d rep=%d): non-finite\n",
+                                 T, int(delta_rm), rep);
+                    std::exit(1);
                 }
-                const float sc = std::sqrt(float(sm / S) + dims::kRmsEps) /
-                                 std::sqrt(float(sr / S) + dims::kRmsEps);
-                for (int j = 0; j < S; ++j) ref_cd[std::size_t(t) * S + j] *= sc;
+                std::vector<float> d_ref(std::size_t(T) * S);
+                for (std::size_t i = 0; i < d_ref.size(); ++i) d_ref[i] = __bfloat162float(h_delta[i]);
+                if (delta_rm) cpu_rms_match_stream(d_ref, h_x, T);
+                float max_e = 0.0f;
+                for (int t = 0; t < T; ++t) {
+                    for (int j = 0; j < S; ++j) {
+                        const float ref = h_dk[j] * h_x[std::size_t(t) * S + j] +
+                                          h_gm[j] * d_ref[std::size_t(t) * S + j];
+                        max_e = std::max(max_e, std::abs(got_x[std::size_t(t) * S + j] - ref));
+                    }
+                }
+                if (max_e > 2e-5f) {
+                    std::fprintf(stderr, "FAIL mixer_finish (T=%d delta_rm=%d rep=%d): max_e=%g\n",
+                                 T, int(delta_rm), rep, max_e);
+                    std::exit(1);
+                }
             }
         }
-        float max_cd = 0.0f;
-        for (std::size_t i = 0; i < got_cd.size(); ++i) {
-            max_cd = std::max(max_cd, std::abs(got_cd[i] - ref_cd[i]));
-        }
-        if (max_cd > 2e-5f) {
-            std::fprintf(stderr, "FAIL loop_cd (global=%d): max_cd=%g\n", int(global_rms), max_cd);
-            std::exit(1);
+
+        // --- LoopCD-Hidden: omega = 0 / + / -, global + per-stream ----------
+        const std::vector<float> omegas = {0.0f, 0.15f, -0.15f};
+        for (bool global_rms : {false, true}) {
+            for (float omega : omegas) {
+                CUDA_CHECK(cudaMemcpy(d_x.p, h_x.data(), d_x.bytes, cudaMemcpyHostToDevice));
+                loop_cd_hidden(static_cast<float*>(d_x.p), static_cast<const float*>(d_m.p), omega,
+                               global_rms, T, s);
+                CUDA_CHECK(cudaStreamSynchronize(s));
+                std::vector<float> got_cd(std::size_t(T) * S);
+                CUDA_CHECK(cudaMemcpy(got_cd.data(), d_x.p, d_x.bytes, cudaMemcpyDeviceToHost));
+
+                if (omega == 0.0f) {
+                    // Exact no-op: launcher returns before launching; buffer unchanged.
+                    for (std::size_t i = 0; i < got_cd.size(); ++i) {
+                        if (got_cd[i] != h_x[i]) {
+                            std::fprintf(stderr,
+                                         "FAIL loop_cd omega=0 (T=%d global=%d): not a no-op at %zu "
+                                         "(%g vs %g)\n",
+                                         T, int(global_rms), i, got_cd[i], h_x[i]);
+                            std::exit(1);
+                        }
+                    }
+                    continue;
+                }
+
+                if (!all_finite(got_cd)) {
+                    std::fprintf(stderr, "FAIL loop_cd (T=%d global=%d omega=%g): non-finite\n",
+                                 T, int(global_rms), omega);
+                    std::exit(1);
+                }
+                std::vector<float> ref_cd(std::size_t(T) * S);
+                for (std::size_t i = 0; i < ref_cd.size(); ++i) {
+                    ref_cd[i] = h_x[i] + omega * (h_x[i] - h_m[i]);
+                }
+                if (!global_rms) {
+                    cpu_rms_match_stream(ref_cd, h_x, T);
+                } else {
+                    for (int t = 0; t < T; ++t) {
+                        double sm = 0.0, sr = 0.0;
+                        for (int j = 0; j < S; ++j) {
+                            sm += double(h_x[std::size_t(t) * S + j]) * h_x[std::size_t(t) * S + j];
+                            sr += double(ref_cd[std::size_t(t) * S + j]) * ref_cd[std::size_t(t) * S + j];
+                        }
+                        const float sc = std::sqrt(float(sm / S) + dims::kRmsEps) /
+                                         std::sqrt(float(sr / S) + dims::kRmsEps);
+                        for (int j = 0; j < S; ++j) ref_cd[std::size_t(t) * S + j] *= sc;
+                    }
+                }
+                float max_cd = 0.0f;
+                for (std::size_t i = 0; i < got_cd.size(); ++i) {
+                    max_cd = std::max(max_cd, std::abs(got_cd[i] - ref_cd[i]));
+                }
+                if (max_cd > 2e-5f) {
+                    std::fprintf(stderr, "FAIL loop_cd (T=%d global=%d omega=%g): max_cd=%g\n",
+                                 T, int(global_rms), omega, max_cd);
+                    std::exit(1);
+                }
+            }
         }
     }
     std::printf("PASS test_mixer_and_cd\n");
+}
+
+// ---------------------------------------------------------------------------
+// D-04 negative control (host-only, no CUDA): prove the finiteness guard used
+// before max aggregation actually rejects NaN/Inf (is not dead code), and that
+// the independent oracle stays finite (eps-guarded) for an all-zero / zero-RMS
+// input rather than manufacturing NaN/Inf of its own.
+// ---------------------------------------------------------------------------
+void test_oracle_negative_controls() {
+    const std::vector<float> finite_v{1.0f, -2.5f, 0.0f, 3.25f, 1e-30f, 1e30f};
+    if (!all_finite(finite_v)) {
+        std::fprintf(stderr, "FAIL oracle_negative: finite vector rejected\n");
+        std::exit(1);
+    }
+    const std::vector<float> nan_v{1.0f, std::nanf(""), 2.0f};
+    if (all_finite(nan_v)) {
+        std::fprintf(stderr, "FAIL oracle_negative: NaN accepted by finiteness guard\n");
+        std::exit(1);
+    }
+    const float inf = std::numeric_limits<float>::infinity();
+    const std::vector<float> inf_v{1.0f, inf, -inf, 2.0f};
+    if (all_finite(inf_v)) {
+        std::fprintf(stderr, "FAIL oracle_negative: Inf accepted by finiteness guard\n");
+        std::exit(1);
+    }
+
+    // Zero / zero-RMS input must yield a finite (all-zero) reference, never NaN.
+    const int T = 2;
+    constexpr int S = dims::kStreamHidden;
+    std::vector<float> z(std::size_t(T) * S, 0.0f);
+    std::vector<float> w(S, 1.0f);
+    std::vector<float> zgs(S, 0.0f), zgm(S, 0.0f);
+    std::vector<__nv_bfloat16> zdelta(std::size_t(T) * S, __float2bfloat16(0.0f));
+    WorkspaceEntryOracle orc;
+    cpu_workspace_entry(z, z, w, w, zgs, zgm, zdelta, /*mul_ref=*/true, /*delta_rm=*/true, T, orc);
+    if (!all_finite(orc.x_out) || !all_finite_bf16(orc.cat)) {
+        std::fprintf(stderr, "FAIL oracle_negative: zero-input oracle produced a non-finite reference\n");
+        std::exit(1);
+    }
+    std::printf("PASS test_oracle_negative_controls\n");
 }
 
 void test_state_multi_pass(cudaStream_t s) {
@@ -288,7 +597,7 @@ void test_state_multi_pass(cudaStream_t s) {
     // Verify GDN recurrent/conv pointers differ per pass.
     if (st.gdn_recurrent(9, 0) == st.gdn_recurrent(9, 1) ||
         st.gdn_recurrent(9, 1) == st.gdn_recurrent(9, 2)) {
-        std::fprintf(stderr, "FAIL state gdn_recurrent aliasing across passes\n");
+        std::fprintf(stderr, "FAIL state GDN recurrent pointer aliasing across passes\n");
         std::exit(1);
     }
     std::printf("PASS test_state_multi_pass\n");
@@ -345,9 +654,13 @@ void test_loop_weights_real(const std::string& adapter_dir_str) {
 int main(int argc, char** argv) {
     static const std::vector<qa01::Subcase> kSubcases = {
         {"workspace_entry", qa01::Phase::kPreLive,
-         "synthetic loop workspace entry prep/finish vs CPU RMS oracle"},
+         "synthetic loop workspace entry prep/finish vs CPU RMS oracle (D-01: all flags, T tails, "
+         "distinct warp/stream magnitude, zero/near-zero RMS, finite extremes, in-place+disjoint)"},
         {"mixer_cd", qa01::Phase::kPreLive,
-         "synthetic mixer + LoopCD-Hidden global/per-stream RMS vs CPU reference"},
+         "synthetic mixer + LoopCD-Hidden global/per-stream RMS vs CPU reference (D-02: omega 0/±, "
+         "delta match both, repeated reductions, in-place+disjoint)"},
+        {"oracle_negative", qa01::Phase::kPreLive,
+         "host-only negative control: finiteness guard rejects NaN/Inf; zero-RMS oracle stays finite"},
         {"state_multi_pass", qa01::Phase::kPreLive,
          "multi-pass ModelState QSA cache index / GDN pointer layout checks"},
         {"loop_weights_real", qa01::Phase::kFinalLive,
@@ -387,6 +700,12 @@ int main(int argc, char** argv) {
                 return ledger.finish("test_loop");
             }
             adapter_dir = g.path;
+        }
+
+        // The host-only negative control (D-04) runs before any CUDA context.
+        if (want_pre("oracle_negative")) {
+            test_oracle_negative_controls();
+            ledger.record("oracle_negative", qa01::Outcome::kExecuted);
         }
 
         const bool run_pre = want_pre("workspace_entry") || want_pre("mixer_cd") ||
