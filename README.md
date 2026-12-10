@@ -14,9 +14,9 @@
 
 <br/>
 
-| Peak Decode (RTX 5090) | 256K Context VRAM | Cold Load Time | Actual Refusals (v3) |
+| RTX 5090 / 4090 / 3090 Peak | 256K Context VRAM | Cold Load Time | Actual Refusals (v3) |
 | :---: | :---: | :---: | :---: |
-| **1,449 tok/s** | **23.85 GiB** | **~4.1 s** | **0.9%** (`3/340`) |
+| **1,449 / 843 / 506 tok/s** | **22.5–23.9 GiB** | **~4–7 s** | **0.9%** (`3/340`) |
 
 </div>
 
@@ -57,8 +57,8 @@ qwengine update   # pull updates, rebuild, and delta-download only changed shard
 | Capability | Details |
 | :--- | :--- |
 | **Zero-Conversion Loading** | Reads Hugging Face NVFP4 safetensors directly in ~4 s with all 10,240 MoE experts resident in VRAM. |
-| **Native DFlash2 Speculation** | 5-layer block-diffusion drafter (`--dflash-dir`) reaching **1,145–1,449 tok/s**; built-in MTP fallback when omitted. |
-| **256K Context in 32 GB** | `23.85 GiB` VRAM at 256K ctx with DFlash2; auto VRAM-resident PLE on 48–96+ GB GPUs, parallel `mmap` + pre-warming on 32 GB. |
+| **Native DFlash2 Speculation** | Auto-downloaded 5-layer block-diffusion drafter reaching **506 tok/s** (3090), **644–843 tok/s** (4090), and **1,145–1,449 tok/s** (5090); built-in MTP fallback when disabled. |
+| **256K Context in 24–32 GB** | `22.45 GiB` VRAM on 24 GB cards (3090/4090, auto host codebooks + `--prefill-chunk 512`) and `23.85 GiB` on 32 GB+; auto VRAM-resident PLE on 48–96+ GB GPUs. |
 | **Recurrent Looping (`--loop`)** | Native CUDA-graphed `T=2/3` Open-Channel v4 loop bridges (`22.8 MiB`) with DFlash2 & prefix-cache reuse; off by default. |
 | **OpenAI-Compatible API** | Streaming SSE `/v1/chat/completions`, `reasoning_effort` (`xhigh`/`high`/`low`/`off`), tool calling, and prefix caching. |
 | **Delta Model Upgrades** | `qwengine update` hashes local shards and downloads only changed files (~14.8 GB instead of 46.1 GB). |
