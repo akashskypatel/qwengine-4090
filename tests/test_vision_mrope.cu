@@ -55,6 +55,7 @@
 #include "qa01_guards.h"
 #include "qa01_golden_fixture.h"
 #include "qa01_mrope_oracle.h"
+#include "qa01_suite_plans.h"
 
 #include <cuda_bf16.h>
 #include <cuda_runtime.h>
@@ -419,44 +420,32 @@ void test_embed_inject(cudaStream_t stream) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    static const std::vector<qa01::Subcase> kSubcases = {
-        {"embed_inject", qa01::Phase::kPreLive,
-         "exact embed_inject_vision residual writes across all 4 streams (synthetic)"},
-        {"mrope_parity", qa01::Phase::kPreLive,
-         "3D MRoPE QSA + decode rope_delta + indexer ring_mrope vs the independent synthetic "
-         "oracle fixture (fixture-gated via QWENGINE_VISION_MROPE_ORACLE; a missing mandatory "
-         "fixture is BLOCKED, never PASS; the parser enforces the exact mandatory six-case "
-         "inventory — QA01-R01B-R02 / B-R02-01)"},
-        {"vision_fixture_mock", qa01::Phase::kPreLive,
-         "PRE_LIVE mock qualification (QA01-R01B-R02 / B-R02-03; role-separated QA01-R01C-A / "
-         "C-10a): the synthetic legacy golden fixture (QWENGINE_VISION_MOCK_GOLDEN — the MOCK role "
-         "channel; the real-role QWENGINE_VISION_GOLDEN is never read here) is validated by the "
-         "shared typed boundary and handed to an injected host mock exactly once; no model artifact "
-         "is opened, the FINAL_LIVE gate is never called and QWENGINE_MODEL_DIR is never read; NOT "
-         "part of default dispatch — independently selectable only"},
-        {"vision_weights", qa01::Phase::kFinalLive,
-         "image/video ViT encode vs golden with real vision weights; FINAL_LIVE: explicit "
-         "--subcase + QWENGINE_ALLOW_FINAL_LIVE=1 + QWENGINE_MODEL_DIR + QWENGINE_VISION_GOLDEN "
-         "(real-role golden). Real execution is CLOSED until the QA04 freeze authorization contract "
-         "exists (QA01-R01C-B / C-07): allow flag + path is env-only authorization and is refused "
-         "(QA01-FINAL-CLOSED) before any fixture/artifact/loader access. Mock-flag PRESENCE "
-         "(QWENGINE_QA01_MOCK_LOADER set to ANY value INCLUDING the empty string) is refused "
-         "first — a malformed mock option never falls back to real mode; mock qualification "
-         "belongs to the PRE_LIVE vision_fixture_mock subcase"},
-    };
-    const std::string sel = qa01::select_subcase(argc, argv, kSubcases);
+    // QA01-R01C-A-R02 / CA2-04: the shared CUDA-independent dispatch contract.
+    // The plan is the SINGLE SOURCE (tests/qa01_suite_plans.h) that the
+    // host-only dispatch contract test (qa01_dispatch_host_selftest) binds its
+    // expected selection from: default dispatch runs exactly the
+    // default-eligible subcases (embed_inject + mrope_parity — NOT the
+    // explicit-only vision_fixture_mock); FINAL_LIVE is reachable only
+    // explicitly and stays gated (never a default-dispatch gate or loader
+    // call).
+    const std::vector<qa01::Subcase>& kSubcases = qa01::vision_plan();
+    const qa01::DispatchPlanResult dispatch = qa01::plan_dispatch(kSubcases, argc, argv);
+    qa01::enforce_dispatch(dispatch, argv[0]);
     // QA01-R01A (review finding R01): default dispatch is structurally
     // PRE_LIVE-only. FINAL_LIVE subcases are reachable ONLY through explicit
     // --subcase selection; default dispatch never calls the FINAL_LIVE gate
     // and never reads the artifact env vars, so a contaminated environment
     // cannot cause a PRE_LIVE invocation to reach a real artifact loader.
-    const bool default_dispatch = sel.empty();
-    const auto want     = [&](const char* n) { return sel == n; };
-    const auto want_pre = [&](const char* n) { return default_dispatch || sel == n; };
+    const auto want = [&](const char* n) {
+        for (const auto* sc : dispatch.selected) {
+            if (std::strcmp(sc->name, n) == 0) return true;
+        }
+        return false;
+    };
 
     std::printf("=== test_vision_mrope ===\n");
     qa01::OutcomeLedger ledger;
-    if (default_dispatch) qa01::note_structural_deferrals(kSubcases, &ledger);
+    if (dispatch.is_default) qa01::note_structural_deferrals(dispatch, &ledger);
 
     // -----------------------------------------------------------------------
     // HOST-ONLY PHASE (QA01-R01B / B-03; QA01-R01B-R02 / B-R02-01..03): every
@@ -480,7 +469,7 @@ int main(int argc, char** argv) {
     std::unique_ptr<qa01::GoldenFixture> golden;
     std::unique_ptr<qa01::MropeOracleFixture> oracle;
 
-    if (want_pre("mrope_parity")) {
+    if (want("mrope_parity")) {
         const qa01::FixtureResult f =
             qa01::gate_fixture("mrope_parity", "QWENGINE_VISION_MROPE_ORACLE");
         if (f.decision == qa01::FixtureDecision::kExecute) {
@@ -623,12 +612,12 @@ int main(int argc, char** argv) {
     // BLOCKED (exit 2), never silently skipped.
     // -----------------------------------------------------------------------
     std::vector<const char*> pending;
-    if (default_dispatch || want("embed_inject")) pending.push_back("embed_inject");
+    if (want("embed_inject")) pending.push_back("embed_inject");
     if (oracle_ready) pending.push_back("mrope_parity");
     const bool run_vision = want("vision_weights") && golden_ready;  // real mode only
     if (run_vision) pending.push_back("vision_weights");
 
-    if (pending.empty()) return ledger.finish("test_vision_mrope");
+    if (pending.empty()) return ledger.finish("test_vision_mrope", dispatch);
 
     int device_count = 0;
     const cudaError_t dev_err = cudaGetDeviceCount(&device_count);
@@ -644,7 +633,7 @@ int main(int argc, char** argv) {
                      "(explicit BLOCKED, never a silent skip)\n",
                      cudaGetErrorName(dev_err), device_count, names.c_str());
         for (const char* n : pending) ledger.record(n, qa01::Outcome::kBlocked);
-        return ledger.finish("test_vision_mrope");
+        return ledger.finish("test_vision_mrope", dispatch);
     }
 
     cudaStream_t stream = nullptr;
@@ -656,7 +645,7 @@ int main(int argc, char** argv) {
     // for that subcase and the remaining subcases still run and record their own
     // outcome. The failure diagnostic always carries the "FAIL test_vision_mrope"
     // token asserted by the guard selftest.
-    if (default_dispatch || want("embed_inject")) {
+    if (want("embed_inject")) {
         try {
             test_embed_inject(stream);
             ledger.record("embed_inject", qa01::Outcome::kExecuted);
@@ -723,5 +712,5 @@ int main(int argc, char** argv) {
 
     if (run_vision) cudaStreamDestroy(dma_stream);
     cudaStreamDestroy(stream);
-    return ledger.finish("test_vision_mrope");
+    return ledger.finish("test_vision_mrope", dispatch);
 }

@@ -87,6 +87,29 @@ else()
                  "sanitizer instrumentation (B2-01 'if available'; recorded in evidence)")
 endif()
 
+# QA01-R01C-A-R02 (CA2-04): host-only dispatch contract test — consumes the
+# SAME shared dispatch contract (qa01::plan_dispatch / enforce_dispatch in
+# tests/qa01_guards.h) and the SAME single-source plan tables
+# (tests/qa01_suite_plans.h) as the three mixed suite executables; injects
+# synthetic callbacks and asserts the exact default selection (loop 4 / text
+# 3 / vision 2) under clean AND contaminated env with zero final-gate/loader/
+# mock-fixture calls, the real shared mock boundary's exact counts, the
+# guarded FINAL_LIVE gate decisions, the plan-aware ledger classification
+# (CA2-02) and altered-plan detection. No CUDA, no model, no fixture files,
+# no library links (t00_repro pattern); built with UBSan when the compiler
+# supports it (same pattern as qa01_oracle_host_test).
+add_executable(qa01_dispatch_host_test qa01_dispatch_host_test.cpp)
+qwengine_internal_includes(qa01_dispatch_host_test)
+if(QA01_UBSAN_COMPILE AND QA01_UBSAN_NO_RECOVER)
+  target_compile_options(qa01_dispatch_host_test PRIVATE
+    -fsanitize=undefined -fno-sanitize-recover=all)
+  target_link_options(qa01_dispatch_host_test PRIVATE -fsanitize=undefined)
+  message(STATUS "QA01: qa01_dispatch_host_test built WITH UBSan instrumentation")
+else()
+  message(STATUS "QA01: UBSan unavailable for qa01_dispatch_host_test — building WITHOUT "
+                 "sanitizer instrumentation (recorded in evidence)")
+endif()
+
 # ------------------------------------------------------------------------------------------------
 # QA01: phase classification, subcase registration and the required-test inventory.
 #
@@ -173,6 +196,15 @@ add_test(NAME vision_mrope.vision_fixture_mock
 set_tests_properties(vision_mrope.embed_inject vision_mrope.mrope_parity
                      vision_mrope.vision_fixture_mock
   PROPERTIES LABELS "PRE_LIVE")
+
+# QA01-R01C-A-R02 (CA2-04): the host-only dispatch contract test registered as
+# a PRE_LIVE entry. Its expected plan is bound from the SAME single-source
+# tables (tests/qa01_suite_plans.h) the mixed suites run, through the SAME
+# selection routine (qa01::plan_dispatch) — the default-dispatch contract is
+# proven without CUDA and without a real loader, and the inventory check binds
+# this entry exactly like every other registered test.
+add_test(NAME qa01_dispatch_host_selftest COMMAND qa01_dispatch_host_test)
+set_tests_properties(qa01_dispatch_host_selftest PROPERTIES LABELS "PRE_LIVE")
 
 # ------------------------------------------------------------------------------------------------
 # Python host tests. Required tests must NEVER silently disappear from the

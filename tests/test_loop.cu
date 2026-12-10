@@ -6,6 +6,7 @@
 #include "model/loop_weights.h"
 #include "model/state.h"
 #include "qa01_guards.h"
+#include "qa01_suite_plans.h"
 
 #include <cuda_bf16.h>
 #include <cuda_runtime.h>
@@ -652,33 +653,29 @@ void test_loop_weights_real(const std::string& adapter_dir_str) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    static const std::vector<qa01::Subcase> kSubcases = {
-        {"workspace_entry", qa01::Phase::kPreLive,
-         "synthetic loop workspace entry prep/finish vs CPU RMS oracle (D-01: all flags, T tails, "
-         "distinct warp/stream magnitude, zero/near-zero RMS, finite extremes, in-place+disjoint)"},
-        {"mixer_cd", qa01::Phase::kPreLive,
-         "synthetic mixer + LoopCD-Hidden global/per-stream RMS vs CPU reference (D-02: omega 0/±, "
-         "delta match both, repeated reductions, in-place+disjoint)"},
-        {"oracle_negative", qa01::Phase::kPreLive,
-         "host-only negative control: finiteness guard rejects NaN/Inf; zero-RMS oracle stays finite"},
-        {"state_multi_pass", qa01::Phase::kPreLive,
-         "multi-pass ModelState QSA cache index / GDN pointer layout checks"},
-        {"loop_weights_real", qa01::Phase::kFinalLive,
-         "real loop-adapter safetensors sidecars (mlx vs sushi gm_eff parity); FINAL_LIVE: "
-         "explicit --subcase + QWENGINE_ALLOW_FINAL_LIVE=1 + QWENGINE_LOOP_ADAPTER_DIR"},
-    };
-    const std::string sel = qa01::select_subcase(argc, argv, kSubcases);
+    // QA01-R01C-A-R02 / CA2-04: the shared CUDA-independent dispatch contract.
+    // The plan is the SINGLE SOURCE (tests/qa01_suite_plans.h) that the
+    // host-only dispatch contract test (qa01_dispatch_host_selftest) binds its
+    // expected selection from: default dispatch runs exactly the
+    // default-eligible subcases; FINAL_LIVE is reachable only explicitly and
+    // stays gated (never a default-dispatch gate or loader call).
+    const std::vector<qa01::Subcase>& kSubcases = qa01::loop_plan();
+    const qa01::DispatchPlanResult dispatch = qa01::plan_dispatch(kSubcases, argc, argv);
+    qa01::enforce_dispatch(dispatch, argv[0]);
     // QA01-R01A (review finding R01): default dispatch is structurally
     // PRE_LIVE-only. FINAL_LIVE subcases are reachable ONLY through explicit
     // --subcase selection; default dispatch never calls gate_final_live and
     // never reads the artifact env var, so a contaminated environment cannot
     // cause a PRE_LIVE invocation to reach a real artifact loader.
-    const bool default_dispatch = sel.empty();
-    const auto want     = [&](const char* n) { return sel == n; };
-    const auto want_pre = [&](const char* n) { return default_dispatch || sel == n; };
+    const auto want = [&](const char* n) {
+        for (const auto* sc : dispatch.selected) {
+            if (std::strcmp(sc->name, n) == 0) return true;
+        }
+        return false;
+    };
 
     qa01::OutcomeLedger ledger;
-    if (default_dispatch) qa01::note_structural_deferrals(kSubcases, &ledger);
+    if (dispatch.is_default) qa01::note_structural_deferrals(dispatch, &ledger);
 
     try {
         // Gate the FINAL_LIVE subcase BEFORE creating any CUDA context: the
@@ -696,14 +693,14 @@ int main(int argc, char** argv) {
                 // contract (C-07 / C-B) — the gate printed the QA01-FINAL-CLOSED
                 // diagnostic. Either way: no artifact open, never PASS.
                 ledger.record("loop_weights_real", qa01::Outcome::kFailed);
-                return ledger.finish("test_loop");
+                return ledger.finish("test_loop", dispatch);
             }
             if (g.decision != qa01::GateDecision::kExecute) {
                 ledger.record("loop_weights_real",
                               g.decision == qa01::GateDecision::kDeferredLive
                                   ? qa01::Outcome::kDeferredLive
                                   : qa01::Outcome::kBlocked);
-                return ledger.finish("test_loop");
+                return ledger.finish("test_loop", dispatch);
             }
             // kExecute: DORMANT since QA01-R01C-A — the gate returns kClosed
             // for allow+path; this is the documented re-wiring point for the
@@ -712,24 +709,24 @@ int main(int argc, char** argv) {
         }
 
         // The host-only negative control (D-04) runs before any CUDA context.
-        if (want_pre("oracle_negative")) {
+        if (want("oracle_negative")) {
             test_oracle_negative_controls();
             ledger.record("oracle_negative", qa01::Outcome::kExecuted);
         }
 
-        const bool run_pre = want_pre("workspace_entry") || want_pre("mixer_cd") ||
-                             want_pre("state_multi_pass");
+        const bool run_pre = want("workspace_entry") || want("mixer_cd") ||
+                             want("state_multi_pass");
         cudaStream_t s = nullptr;
         if (run_pre) CUDA_CHECK(cudaStreamCreate(&s));
-        if (want_pre("workspace_entry")) {
+        if (want("workspace_entry")) {
             test_workspace_entry(s);
             ledger.record("workspace_entry", qa01::Outcome::kExecuted);
         }
-        if (want_pre("mixer_cd")) {
+        if (want("mixer_cd")) {
             test_mixer_and_cd(s);
             ledger.record("mixer_cd", qa01::Outcome::kExecuted);
         }
-        if (want_pre("state_multi_pass")) {
+        if (want("state_multi_pass")) {
             test_state_multi_pass(s);
             ledger.record("state_multi_pass", qa01::Outcome::kExecuted);
         }
@@ -740,7 +737,7 @@ int main(int argc, char** argv) {
             test_loop_weights_real(adapter_dir);
             ledger.record("loop_weights_real", qa01::Outcome::kExecuted);
         }
-        return ledger.finish("test_loop");
+        return ledger.finish("test_loop", dispatch);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL test_loop: %s\n", e.what());
         return 1;

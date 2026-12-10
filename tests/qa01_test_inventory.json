@@ -1,11 +1,11 @@
 {
-  "version": 2,
+  "version": 3,
   "task": "QA01",
-  "description": "Required-test inventory and phase classification for every registered CTest test in the qwengine-4090 dev build. Verified against the live CTest registry by tests/qa01_inventory_check.py (R01-04; QA01-R01C-A / C-01 extends it to exact name-set equality, duplicate detection, command/argv binding, phase consistency and forbidden properties — disabled tests, output-regex skips, baked-in env/dependencies): a required test missing from the registry, a registry test absent from this inventory, a label mismatch, a duplicate registry name, a command/subcase mismatch or a forbidden property fails the qualification closed. v2 schema additions (QA01-R01C-A / C-01): selected_subcases (the exact subcases a default-dispatch entry runs — PRE_LIVE only, structural isolation), subcase (the explicitly selected subcase of a suite.subcase entry) and skip_return_code (the reserved deferral skip code of a FINAL_LIVE entry). Subcase detail documents the review requirement to inspect every executable and its reachable subcases.",
+  "description": "Required-test inventory and phase classification for every registered CTest test in the qwengine-4090 dev build. Verified against the live CTest registry by tests/qa01_inventory_check.py (R01-04; QA01-R01C-A / C-01; QA01-R01C-A-R02 / CA2-01..03): a required test missing from the registry, a registry test absent from this inventory, a label mismatch, a duplicate registry name, an invocation-template mismatch or a property outside the CLOSED allow-list fails the qualification closed. v3 schema (QA01-R01C-A-R02): every entry declares kind/executable/selected_subcases (the normalized expected execution plan — preserved for the C-B runner, which may also receive it via the checker's --dump-plan); python entries declare the exact 'args' argv tail (placeholders: $BUILD_DIR, $TESTS_DIR, $SOURCE_DIR — the checker resolves them from --build-dir/--tests-dir and the inventory location); native entries derive their argv tail from the subcase mapping (single source — 'args' is forbidden there); explicit <parent>.<subcase> entries are validated against the parent suite declaration (exact parent/explicit mapping); skip_return_code is the reserved integer 3 on eligible FINAL_LIVE entries only. The registry side is checked with EXACT per-entry invocation binding (executable path + full argv; Python interpreter role + exact script position/path/arguments; target-platform .exe and Python-missing BLOCKED stubs supported — stubs are explicitly NON-QUALIFYING) and a CLOSED CTest property allow-list (LABELS + verified WORKING_DIRECTORY + conditional SKIP_RETURN_CODE=3; everything else — WILL_FAIL, PASS/SKIP/FAIL_REGULAR_EXPRESSION, ENVIRONMENT(_MODIFICATION), FIXTURES_*, DEPENDS, DISABLED, unknown — fails closed).",
   "classification_rules": {
-    "PRE_LIVE": "Model-free: synthetic data or fixture mocks only. May run during implementation/build verification on any platform that can build it (synthetic CUDA kernel tests execute on the qualification GPU; a physical GPU is never a reason to defer a model-free test). Default suite dispatch (no --subcase) is STRUCTURALLY PRE_LIVE-only (QA01-R01A / review finding R01): it never calls the FINAL_LIVE gate, never reads artifact env vars and never reaches a real artifact loader, regardless of environment contamination. selected_subcases records the exact subcases a default entry runs (QA01-R01C-A / C-01); a default entry may never list a FINAL_LIVE subcase as selected.",
+    "PRE_LIVE": "Model-free: synthetic data or fixture mocks only. May run during implementation/build verification on any platform that can build it (synthetic CUDA kernel tests execute on the qualification GPU; a physical GPU is never a reason to defer a model-free test). Default suite dispatch (no --subcase) is STRUCTURALLY PRE_LIVE-only (QA01-R01A / review finding R01) and selects exactly the DEFAULT-ELIGIBLE subcases (QA01-R01C-A-R02 / CA2-04 — tests/qa01_suite_plans.h is the single source; the host-only qa01_dispatch_host_selftest pins the selection over the same tables): it never calls the FINAL_LIVE gate, never reads artifact env vars and never reaches a real artifact loader, regardless of environment contamination. selected_subcases records the exact subcases a default entry runs (QA01-R01C-A / C-01); a default entry may never list a FINAL_LIVE subcase as selected, and the explicit-only PRE_LIVE mock subcase (vision_fixture_mock) is never default-selected.",
     "FINAL_LIVE": "Loads real model artifacts (checkpoint weights, drafters, loop adapters, vision weights) or model-repo fixture directories. DEFERRED-LIVE until QA04 PASS. In test binaries these subcases require an explicit --subcase selection AND QWENGINE_ALLOW_FINAL_LIVE=1 AND an explicit artifact env var. Explicit selection outcomes (QA01-R01C-A / C-10a / B2-C01, superseding the R01A wording): path + allow flag => REFUSED with QA01-FINAL-CLOSED BEFORE any fixture resolution, artifact open or loader call — real execution stays CLOSED until the QA04 freeze authorization contract exists (C-07 / QA01-R01C-B); env-only authorization is NOT authorization; path without allow flag => refused nonzero BEFORE any file opens (fail-closed); no path without flag => recorded DEFERRED-LIVE with the RESERVED skip exit code 3 (the registered CTest entry carries SKIP_RETURN_CODE 3, so CTest reports Skipped — never Passed; exit 1/2 is never skipped even if the QA01-DEFERRED-LIVE token appears in output — C-02); allow flag without path => BLOCKED (nonzero), never PASS. Under the vision_weights identity ANY presence of QWENGINE_QA01_MOCK_LOADER (including the empty string) is refused before the gate and before any fixture resolution.",
-    "fixture_gated": "PRE_LIVE subcases with a mandatory fixture (e.g. golden tensors). Absent mandatory fixture => BLOCKED (nonzero) — a missing mandatory fixture can never produce PASS (QA01-R01A / review finding R03); provided-but-missing or malformed fixture => FAIL (nonzero), validated before any allocation or CUDA context where feasible. No hardcoded fallback paths. Suite outcomes are tracked per subcase (executed/failed/blocked/deferred); exit codes: 0 = executed, 1 = FAIL (including invalid usage — refused before any callback), 2 = BLOCKED, 3 = reserved SKIP (intentional FINAL_LIVE deferral only)."
+    "fixture_gated": "PRE_LIVE subcases with a mandatory fixture (e.g. golden tensors). Absent mandatory fixture => BLOCKED (nonzero) — a missing mandatory fixture can never produce PASS (QA01-R01A / review finding R03); provided-but-missing or malformed fixture => FAIL (nonzero), validated before any allocation or CUDA context where feasible. No hardcoded fallback paths. Suite outcomes are tracked per subcase (executed/failed/blocked/deferred); exit codes: 0 = executed, 1 = FAIL (including invalid usage — refused before any callback; and every dishonest-ledger state — empty/duplicate/contradictory/unknown records, QA01-R01C-A-R02 / CA2-02), 2 = BLOCKED, 3 = reserved SKIP (eligible explicit recorded FINAL_LIVE deferral only)."
   },
   "artifact_env_vars": {
     "QWENGINE_MODEL_DIR": "real target-checkpoint directory (vision_weights subcase)",
@@ -30,7 +30,8 @@
          "notes": "synthetic random NVFP4 expert weights; decode/prefill T=1,4,8,35 vs FP64 CPU oracle (routing, gate/up factors, SwiGLU, GR write)"},
         {"name": "quantizers", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false,
          "notes": "FP8 row, NVFP4 expert and FP8-block128->NVFP4 quantizer round-trips vs decoded references"}
-      ]
+      ],
+      "notes": "Suite without a mixed dispatcher (no --subcase CLI): the required assertion groups are the subcases above — selected_subcases lists them explicitly; no selectable CLI is invented (QA01-R01C-A-R02 / CA2-03)"
     },
     {
       "name": "ple_and_kernels",
@@ -46,7 +47,8 @@
         {"name": "ple_gather_dequant_device", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false, "notes": "synthetic"},
         {"name": "warp_bitonic_sampling", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false, "notes": "synthetic"},
         {"name": "gr_norm_down_equivalence", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false, "notes": "fused vs unfused equivalence, synthetic"}
-      ]
+      ],
+      "notes": "Suite without a mixed dispatcher: the required assertion groups are the subcases above (QA01-R01C-A-R02 / CA2-03)"
     },
     {
       "name": "text_and_spec",
@@ -80,7 +82,8 @@
         {"name": "swa_attention", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false, "notes": "synthetic"},
         {"name": "selector", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false, "notes": "exact greedy candidate selection, synthetic"},
         {"name": "supplement_merge", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false, "notes": "FP8 supplement scoring + merge, synthetic"}
-      ]
+      ],
+      "notes": "Suite without a mixed dispatcher: the required assertion groups are the subcases above (QA01-R01C-A-R02 / CA2-03)"
     },
     {
       "name": "loop",
@@ -112,7 +115,8 @@
       "subcases": [
         {"name": "hybrid_offload_modes", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false,
          "notes": "synthetic seeded expert data across MoeOffloadMode Cache/Cpu/Hybrid, decode widths M incl. boundary cases"}
-      ]
+      ],
+      "notes": "Suite without a mixed dispatcher: the required assertion group is the subcase above (QA01-R01C-A-R02 / CA2-03)"
     },
     {
       "name": "vision_mrope",
@@ -127,7 +131,7 @@
         {"name": "mrope_parity", "phase": "PRE_LIVE", "fixtures": ["QWENGINE_VISION_MROPE_ORACLE"], "real_artifacts": false,
          "notes": "3D MRoPE QSA + decode rope_delta + indexer ring_mrope vs the INDEPENDENT synthetic oracle fixture (QWMO v1, generated by tests/qa01_mrope_reference.py from the documented configuration only — never from the kernels under test, review finding R04: no self-derived golden); fixture-gated: absent mandatory fixture => BLOCKED (nonzero, never PASS — QA01-R01A/R03), provided-but-missing/malformed => FAIL before GPU execution via the bounded host-only parser (tests/qa01_mrope_oracle.h); the parser enforces checked signed/grid arithmetic, canonical fields and the EXACT mandatory six-case inventory (QA01-R01B-R02 / B-R02-01); independently selectable as vision_mrope.mrope_parity (QA01-R01B / B-05)"},
         {"name": "vision_fixture_mock", "phase": "PRE_LIVE", "fixtures": ["QWENGINE_VISION_MOCK_GOLDEN"], "real_artifacts": false,
-         "notes": "QA01-R01B-R02 (B-R02-03 / B2-03): PRE_LIVE mock qualification subcase — the synthetic legacy golden fixture is validated by the shared typed boundary (tests/qa01_golden_fixture.h) and handed to an injected host mock exactly once (individual QA01-MOCK-ASSERT IDs + QA01-MOCK-CALLS=1); invalid fixture => FAIL with zero callbacks, absent fixture => BLOCKED; role-separated channel since QA01-R01C-A (C-10a / B2-C01): reads QWENGINE_VISION_MOCK_GOLDEN (the MOCK role) and NEVER the real-role QWENGINE_VISION_GOLDEN — a mock result can never consume the real reference channel; never reads QWENGINE_MODEL_DIR, never calls the FINAL_LIVE gate, never opens a model artifact, even under a contaminated environment; independently selectable as vision_mrope.vision_fixture_mock; NOT part of default dispatch (selected_subcases excludes it)"},
+         "notes": "QA01-R01B-R02 (B-R02-03 / B2-03): PRE_LIVE mock qualification subcase — the synthetic legacy golden fixture is validated by the shared typed boundary (tests/qa01_golden_fixture.h) and handed to an injected host mock exactly once (individual QA01-MOCK-ASSERT IDs + QA01-MOCK-CALLS=1); invalid fixture => FAIL with zero callbacks, absent fixture => BLOCKED; role-separated channel since QA01-R01C-A (C-10a / B2-C01): reads QWENGINE_VISION_MOCK_GOLDEN (the MOCK role) and NEVER the real-role QWENGINE_VISION_GOLDEN — a mock result can never consume the real reference channel; never reads QWENGINE_MODEL_DIR, never calls the FINAL_LIVE gate, never opens a model artifact, even under a contaminated environment; independently selectable as vision_mrope.vision_fixture_mock; PRE_LIVE but explicitly-flagged (default_eligible=false, QA01-R01C-A-R02 / CA2-04): NOT part of default dispatch (selected_subcases excludes it; the host dispatch contract test pins this)"},
         {"name": "vision_weights", "phase": "FINAL_LIVE", "fixtures": ["QWENGINE_MODEL_DIR", "QWENGINE_VISION_GOLDEN"], "real_artifacts": true,
          "notes": "image/video ViT encode vs golden with real vision weights; registered as vision_mrope.vision_weights. The real-role golden (QWENGINE_VISION_GOLDEN) would be validated host-side by the shared typed boundary (tests/qa01_golden_fixture.h) before any CUDA context — but real execution is CLOSED until the QA04 freeze authorization contract exists (QA01-R01C-A / C-10a / B2-C01): allow flag + path is env-only authorization and is refused (QA01-FINAL-CLOSED) before any fixture resolution or loader call. Mock-flag PRESENCE (QWENGINE_QA01_MOCK_LOADER set to ANY value INCLUDING the empty string, whitespace, '0' or malformed) is refused FIRST, before the gate and before any fixture resolution (C-10a / B2-C01: env_set's empty-is-unset semantics would fall through to real mode); zero mock callbacks, never PASS; mock qualification belongs to the PRE_LIVE vision_fixture_mock subcase"}
       ]
@@ -142,7 +146,8 @@
       "subcases": [
         {"name": "f01_f02_host_repro", "phase": "PRE_LIVE", "fixtures": [], "real_artifacts": false,
          "notes": "F01 stale-tag trace (requested=28/actual=27) + F02 byte arithmetic (113246976 B -> 63 slots) host reproducers; covered by T00/T00-R01 evidence — not re-run in QA01 per review disposition (no code change)"}
-      ]
+      ],
+      "notes": "Host binary without a mixed dispatcher: the required assertion group is the subcase above (QA01-R01C-A-R02 / CA2-03)"
     },
     {
       "name": "text_and_spec.frontend",
@@ -151,8 +156,8 @@
       "phase": "FINAL_LIVE",
       "labels": ["FINAL_LIVE"],
       "subcase": "frontend",
+      "selected_subcases": ["frontend"],
       "skip_return_code": 3,
-      "subcases": [],
       "notes": "FINAL_LIVE registration of the text_and_spec frontend subcase; reserved skip code 3 (QA01-R01C-A / C-02: SKIP_RETURN_CODE replaces the output-regex skip); real execution CLOSED until the freeze authorization contract (C-10a / C-07)"
     },
     {
@@ -162,8 +167,8 @@
       "phase": "FINAL_LIVE",
       "labels": ["FINAL_LIVE"],
       "subcase": "loop_weights_real",
+      "selected_subcases": ["loop_weights_real"],
       "skip_return_code": 3,
-      "subcases": [],
       "notes": "FINAL_LIVE registration of the loop real-adapter subcase; reserved skip code 3 (QA01-R01C-A / C-02); real execution CLOSED until the freeze authorization contract (C-10a / C-07)"
     },
     {
@@ -173,8 +178,8 @@
       "phase": "FINAL_LIVE",
       "labels": ["FINAL_LIVE"],
       "subcase": "vision_weights",
+      "selected_subcases": ["vision_weights"],
       "skip_return_code": 3,
-      "subcases": [],
       "notes": "FINAL_LIVE registration of the vision_weights subcase; reserved skip code 3 (QA01-R01C-A / C-02); real execution CLOSED until the freeze authorization contract (C-10a / C-07); mock-flag presence refused (C-10a / B2-C01)"
     },
     {
@@ -184,7 +189,7 @@
       "phase": "PRE_LIVE",
       "labels": ["PRE_LIVE"],
       "subcase": "oracle_negative",
-      "subcases": [],
+      "selected_subcases": ["oracle_negative"],
       "notes": "PRE_LIVE registration of the loop host-only negative control (QA01-R01C-A / C-09b / finding D-C02): independently selectable; also covered by the loop default dispatch; bound to the expected registry so a missing/disabled entry fails the qualification closed"
     },
     {
@@ -194,7 +199,7 @@
       "phase": "PRE_LIVE",
       "labels": ["PRE_LIVE"],
       "subcase": "embed_inject",
-      "subcases": [],
+      "selected_subcases": ["embed_inject"],
       "notes": "PRE_LIVE registration of the embed_inject subcase: independently selectable model-free test (QA01-R01B / B-05)"
     },
     {
@@ -204,7 +209,7 @@
       "phase": "PRE_LIVE",
       "labels": ["PRE_LIVE"],
       "subcase": "mrope_parity",
-      "subcases": [],
+      "selected_subcases": ["mrope_parity"],
       "notes": "PRE_LIVE registration of the mrope_parity subcase: independently selectable model-free test against the independent synthetic oracle fixture (QA01-R01B / B-05); fixture supplied by tests/qa01_pre_live.sh step 3"
     },
     {
@@ -214,8 +219,17 @@
       "phase": "PRE_LIVE",
       "labels": ["PRE_LIVE"],
       "subcase": "vision_fixture_mock",
-      "subcases": [],
-      "notes": "PRE_LIVE registration of the vision_fixture_mock subcase: the DISTINCT mock qualification ID (QA01-R01B-R02 / B-R02-03 / B2-03); the MOCK-role synthetic legacy golden fixture (QWENGINE_VISION_MOCK_GOLDEN, role-separated QA01-R01C-A / C-10a) is supplied by tests/qa01_pre_live.sh step 3b; the injected host mock is the only callback path a PRE_LIVE mock result can take; NOT part of default dispatch"
+      "selected_subcases": ["vision_fixture_mock"],
+      "notes": "PRE_LIVE registration of the vision_fixture_mock subcase: the DISTINCT mock qualification ID (QA01-R01B-R02 / B-R02-03 / B2-03); the MOCK-role synthetic legacy golden fixture (QWENGINE_VISION_MOCK_GOLDEN, role-separated QA01-R01C-A / C-10a) is supplied by tests/qa01_pre_live.sh step 3b; the injected host mock is the only callback path a PRE_LIVE mock result can take; PRE_LIVE but explicitly-flagged (default_eligible=false, QA01-R01C-A-R02 / CA2-04): NOT part of default dispatch"
+    },
+    {
+      "name": "qa01_dispatch_host_selftest",
+      "kind": "ctest",
+      "executable": "qa01_dispatch_host_test",
+      "phase": "PRE_LIVE",
+      "labels": ["PRE_LIVE"],
+      "selected_subcases": ["qa01_dispatch_host_selftest"],
+      "notes": "QA01-R01C-A-R02 (CA2-04): host-only dispatch contract test — consumes the SAME shared dispatch contract (qa01::plan_dispatch / enforce_dispatch) and the SAME single-source plan tables (qa01_suite_plans.h) as the mixed suites; proves the exact default selection (loop 4 / text 3 / vision 2) under clean AND contaminated env with zero final-gate/loader/mock-fixture calls, the real shared mock boundary's exact counts, the guarded FINAL_LIVE gate decisions, the plan-aware ledger classification (CA2-02) and altered-plan detection. CUDA-free, fixture-file-free, no library links. Atomic entry: the whole registered test is the required assertion group (no selectable CLI)"
     },
     {
       "name": "t00_manifest_selftest",
@@ -223,8 +237,9 @@
       "executable": "python:t00_manifest_check_selftest.py",
       "phase": "PRE_LIVE",
       "labels": ["PRE_LIVE"],
-      "subcases": [],
-      "notes": "T00-R01 R00-04: 30-case positive/negative host tests for tests/t00_manifest_check.py. Registered as an explicit BLOCKED stub when Python3 is missing (R01-04)"
+      "args": [],
+      "selected_subcases": ["t00_manifest_selftest"],
+      "notes": "T00-R01 R00-04: 30-case positive/negative host tests for tests/t00_manifest_check.py. Registered as an explicit BLOCKED stub when Python3 is missing (R01-04). Atomic entry: the whole registered test is the required assertion group (no selectable CLI — QA01-R01C-A-R02 / CA2-03)"
     },
     {
       "name": "qa01_guard_selftest",
@@ -232,8 +247,9 @@
       "executable": "python:qa01_guard_selftest.py",
       "phase": "PRE_LIVE",
       "labels": ["PRE_LIVE"],
-      "subcases": [],
-      "notes": "QA01-R01A: structural phase-isolation + negative guards — contaminated env cannot make default (PRE_LIVE) dispatch reach a real artifact loader (QA01-BOUNDARY absent); unauthorized paths refused (fail-closed); missing mandatory fixtures => BLOCKED (never PASS); deferred selections recorded QA01-DEFERRED-LIVE with the reserved skip exit code 3. QA01-R01B-R02 (B-R02-01/03): the extended malformed-oracle class matrix (INT32_MIN/MAX deltas, effective positions, grid bounds, canonical fields, mandatory inventory) and the mock-separation cases (FINAL_LIVE mock substitution refused; PRE_LIVE vision_fixture_mock exactly-once / zero-callback). QA01-R01C-A (C-01/02/03/09a/b/10a): full-argv validation negatives (unknown/duplicate/conflicting/trailing/missing/empty; help/list exclusivity) refused before any callback; C-02 CTest fixture (old skip token in path/error with exit 1/2 => Failed, never Skipped) + live-registry property audit (no SKIP_REGULAR_EXPRESSION/DISABLED/ENVIRONMENT/DEPENDS; SKIP_RETURN_CODE 3 on the FINAL_LIVE entries); C-10a closure cases (allow flag + path => QA01-FINAL-CLOSED refused before any artifact access — QA01-BOUNDARY absent everywhere) and the mock-presence matrix (empty/whitespace/0/1/malformed all refused) + mock/real fixture role separation (QWENGINE_VISION_MOCK_GOLDEN vs QWENGINE_VISION_GOLDEN); C-09a explicit full-env sanitization before every negative child + exact refusal 1/blocked 2/deferred 3 on dummy cases; C-09b host-only oracle_negative dispatch with exact outcomes (loop contamination case no longer accepts any exit). Model-free (temporary fake paths only)"
+      "args": ["--tests-dir", "$TESTS_DIR", "--generator", "$SOURCE_DIR/qa01_mrope_reference.py"],
+      "selected_subcases": ["qa01_guard_selftest"],
+      "notes": "QA01-R01A: structural phase-isolation + negative guards — contaminated env cannot make default (PRE_LIVE) dispatch reach a real artifact loader (QA01-BOUNDARY absent); unauthorized paths refused (fail-closed); missing mandatory fixtures => BLOCKED (never PASS); deferred selections recorded QA01-DEFERRED-LIVE with the reserved skip exit code 3. QA01-R01B-R02 (B-R02-01/03): the extended malformed-oracle class matrix (INT32_MIN/MAX deltas, effective positions, grid bounds, canonical fields, mandatory inventory) and the mock-separation cases (FINAL_LIVE mock substitution refused; PRE_LIVE vision_fixture_mock exactly-once / zero-callback). QA01-R01C-A (C-01/02/03/09a/b/10a): full-argv validation negatives (unknown/duplicate/conflicting/trailing/missing/empty; help/list exclusivity) refused before any callback; C-02 CTest fixture (old skip token in path/error with exit 1/2 => Failed, never Skipped) + live-registry property audit (no SKIP_REGULAR_EXPRESSION/DISABLED/ENVIRONMENT/DEPENDS; SKIP_RETURN_CODE 3 on the FINAL_LIVE entries); C-10a closure cases (allow flag + path => QA01-FINAL-CLOSED refused before any artifact access — QA01-BOUNDARY absent everywhere) and the mock-presence matrix (empty/whitespace/0/1/malformed all refused) + mock/real fixture role separation (QWENGINE_VISION_MOCK_GOLDEN vs QWENGINE_VISION_GOLDEN); C-09a explicit full-env sanitization before every negative child + exact refusal 1/blocked 2/deferred 3 on dummy cases; C-09b host-only oracle_negative dispatch with exact outcomes (loop contamination case no longer accepts any exit). QA01-R01C-A-R02 (CA2-01/02): the real CTest property fixture (masking properties turn nonzero exits into Passed; the checker rejects the registry BEFORE execution) and exact-rc assertion on every defined failure (no generic non-zero acceptance). Model-free (temporary fake paths only). Atomic entry: the whole registered test is the required assertion group (no selectable CLI)"
     },
     {
       "name": "qa01_oracle_host_selftest",
@@ -241,8 +257,9 @@
       "executable": "python:qa01_oracle_host_selftest.py",
       "phase": "PRE_LIVE",
       "labels": ["PRE_LIVE"],
-      "subcases": [],
-      "notes": "QA01-R01B-R02 (B2-01/B2-02/B2-03): host-only wrapper — supplies every fixture from the sanctioned generator, runs qa01_oracle_host_test (bounded QWMO parser + typed golden validator + injected mock boundary unit coverage) with UBSAN_OPTIONS=halt_on_error=1 when the binary is UBSan-built; registered as an explicit BLOCKED stub when Python3 is missing (R01-04)"
+      "args": ["--tests-dir", "$TESTS_DIR", "--generator", "$SOURCE_DIR/qa01_mrope_reference.py"],
+      "selected_subcases": ["qa01_oracle_host_selftest"],
+      "notes": "QA01-R01B-R02 (B2-01/B2-02/B2-03): host-only wrapper — supplies every fixture from the sanctioned generator, runs qa01_oracle_host_test (bounded QWMO parser + typed golden validator + injected mock boundary unit coverage) with UBSAN_OPTIONS=halt_on_error=1 when the binary is UBSan-built; registered as an explicit BLOCKED stub when Python3 is missing (R01-04). Atomic entry: the whole registered test is the required assertion group (no selectable CLI)"
     },
     {
       "name": "qa01_mrope_reference_selftest",
@@ -250,8 +267,9 @@
       "executable": "python:qa01_mrope_reference.py",
       "phase": "PRE_LIVE",
       "labels": ["PRE_LIVE"],
-      "subcases": [],
-      "notes": "QA01-R01B (B-01): host-only selftest of the independent deterministic MRoPE reference — documented inv_freq formula, axis rule, closed-form agreement, unit-norm boundedness, structural invariants, serialization determinism and negative-mode registration. Registered as an explicit BLOCKED stub when Python3 is missing (R01-04)"
+      "args": ["--selftest"],
+      "selected_subcases": ["qa01_mrope_reference_selftest"],
+      "notes": "QA01-R01B (B-01): host-only selftest of the independent deterministic MRoPE reference — documented inv_freq formula, axis rule, closed-form agreement, unit-norm boundedness, structural invariants, serialization determinism and negative-mode registration. Registered as an explicit BLOCKED stub when Python3 is missing (R01-04). Atomic entry: the whole registered test is the required assertion group (no selectable CLI)"
     },
     {
       "name": "qa01_inventory_check",
@@ -259,8 +277,9 @@
       "executable": "python:qa01_inventory_check.py",
       "phase": "PRE_LIVE",
       "labels": ["PRE_LIVE"],
-      "subcases": [],
-      "notes": "QA01 R01-04: live CTest registry vs this inventory; missing/unclassified tests and label mismatches fail closed"
+      "args": ["--build-dir", "$BUILD_DIR", "--inventory", "$SOURCE_DIR/qa01_test_inventory.json"],
+      "selected_subcases": ["qa01_inventory_check"],
+      "notes": "QA01 R01-04; QA01-R01C-A-R02 (CA2-01/02/03): live CTest registry vs this inventory — exact per-entry invocation binding (executable path + full argv; Python interpreter role + exact script position/path/arguments), the CLOSED CTest property allow-list and strict schema validation; missing/unclassified tests and any mismatch fail closed. Atomic entry: the whole registered test is the required assertion group (no selectable CLI)"
     },
     {
       "name": "qa01_inventory_selftest",
@@ -268,8 +287,9 @@
       "executable": "python:qa01_inventory_check_selftest.py",
       "phase": "PRE_LIVE",
       "labels": ["PRE_LIVE"],
-      "subcases": [],
-      "notes": "QA01: positive/negative cases for the inventory checker using synthetic registry fixtures"
+      "args": [],
+      "selected_subcases": ["qa01_inventory_selftest"],
+      "notes": "QA01: positive/negative cases for the inventory checker using synthetic registry fixtures; QA01-R01C-A-R02 (CA2-01/02/03): exact invocation-template negatives (wrong basename/path, same basename different directory, default --help/--list-subcases, extra/trailing/duplicate/wrong args, non-Python executable carrying the script name, wrong script/args), the closed property allow-list negatives (WILL_FAIL/PASS_REGULAR_EXPRESSION/ENVIRONMENT(_MODIFICATION)/FIXTURES_*/DEPENDS/DISABLED/unknown; altered skip codes; unexpected skip on PRE_LIVE), strict-schema negatives (unsupported version, missing executable/args/selected cases, empty/duplicate names and case lists, invalid nested types, contradictory phases, nameless registry records, duplicate JSON/property keys), controlled failures (exact rc=1 explicit diagnostic, no traceback) and the normalized-plan dump. Atomic entry: the whole registered test is the required assertion group (no selectable CLI)"
     },
     {
       "name": "qa01_reference_selftest",
@@ -277,8 +297,9 @@
       "executable": "python:qa01_reference_check_selftest.py",
       "phase": "PRE_LIVE",
       "labels": ["PRE_LIVE"],
-      "subcases": [],
-      "notes": "QA01 R01-01/R01-02: reference identity + manifest checksum verification; negative demonstrations prove modified source or unexpected checkpoint identity cannot pass"
+      "args": [],
+      "selected_subcases": ["qa01_reference_selftest"],
+      "notes": "QA01 R01-01/R01-02: reference identity + manifest checksum verification; negative demonstrations prove modified source or unexpected checkpoint identity cannot pass. Atomic entry: the whole registered test is the required assertion group (no selectable CLI)"
     },
     {
       "name": "qa01_artifact_selftest",
@@ -286,8 +307,9 @@
       "executable": "python:qa01_artifact_check_selftest.py",
       "phase": "PRE_LIVE",
       "labels": ["PRE_LIVE"],
-      "subcases": [],
-      "notes": "QA01 R01-06: artifact verification fails closed on missing/unhashable required artifacts; negative demonstrations use temporary fixtures only"
+      "args": [],
+      "selected_subcases": ["qa01_artifact_selftest"],
+      "notes": "QA01 R01-06: artifact verification fails closed on missing/unhashable required artifacts; negative demonstrations use temporary fixtures only. Atomic entry: the whole registered test is the required assertion group (no selectable CLI)"
     }
   ]
 }

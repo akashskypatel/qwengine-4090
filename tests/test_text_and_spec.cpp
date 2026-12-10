@@ -5,6 +5,7 @@
 #include "serve/cli_common.h"
 #include "serve/openai_responses.h"
 #include "qa01_guards.h"
+#include "qa01_suite_plans.h"
 #include "text/frontend.h"
 #include "text/output_session.h"
 
@@ -368,31 +369,30 @@ void test_openai_responses_protocol() {
 }  // namespace
 
 int main(int argc, char** argv) {
-    static const std::vector<qa01::Subcase> kSubcases = {
-        {"reasoning_cli", qa01::Phase::kPreLive,
-         "reasoning-effort parsing + CLI EngineOptions flag parsing"},
-        {"speculation_controller", qa01::Phase::kPreLive,
-         "speculation width/source/adaptation/probe controller behaviour"},
-        {"responses_protocol", qa01::Phase::kPreLive,
-         "OpenAI responses request parsing + sync/stream response encoding"},
-        {"frontend", qa01::Phase::kFinalLive,
-         "Qwen4 frontend/chat-template/output-session vs tokenizer fixture "
-         "(QWENGINE_TOKENIZER_DIR; model-repo fixture, FINAL_LIVE: explicit --subcase + "
-         "QWENGINE_ALLOW_FINAL_LIVE=1 + QWENGINE_TOKENIZER_DIR)"},
-    };
-    const std::string sel = qa01::select_subcase(argc, argv, kSubcases);
+    // QA01-R01C-A-R02 / CA2-04: the shared CUDA-independent dispatch contract.
+    // The plan is the SINGLE SOURCE (tests/qa01_suite_plans.h) that the
+    // host-only dispatch contract test (qa01_dispatch_host_selftest) binds its
+    // expected selection from: default dispatch runs exactly the
+    // default-eligible subcases; FINAL_LIVE is reachable only explicitly and
+    // stays gated (never a default-dispatch gate or loader call).
+    const std::vector<qa01::Subcase>& kSubcases = qa01::text_plan();
+    const qa01::DispatchPlanResult dispatch = qa01::plan_dispatch(kSubcases, argc, argv);
+    qa01::enforce_dispatch(dispatch, argv[0]);
     // QA01-R01A (review finding R01): default dispatch is structurally
     // PRE_LIVE-only. FINAL_LIVE subcases are reachable ONLY through explicit
     // --subcase selection; default dispatch never calls gate_final_live and
     // never reads the artifact env var, so a contaminated environment cannot
     // cause a PRE_LIVE invocation to reach a real artifact loader.
-    const bool default_dispatch = sel.empty();
-    const auto want     = [&](const char* n) { return sel == n; };
-    const auto want_pre = [&](const char* n) { return default_dispatch || sel == n; };
+    const auto want = [&](const char* n) {
+        for (const auto* sc : dispatch.selected) {
+            if (std::strcmp(sc->name, n) == 0) return true;
+        }
+        return false;
+    };
 
     std::cout << "[test_text_and_spec]\n";
     qa01::OutcomeLedger ledger;
-    if (default_dispatch) qa01::note_structural_deferrals(kSubcases, &ledger);
+    if (dispatch.is_default) qa01::note_structural_deferrals(dispatch, &ledger);
 
     try {
         // Gate the FINAL_LIVE subcase host-only, before any test work.
@@ -419,22 +419,22 @@ int main(int argc, char** argv) {
                                   ? qa01::Outcome::kDeferredLive
                                   : qa01::Outcome::kBlocked);
             }
-            return ledger.finish("test_text_and_spec");
+            return ledger.finish("test_text_and_spec", dispatch);
         }
 
-        if (want_pre("reasoning_cli")) {
+        if (want("reasoning_cli")) {
             test_reasoning_effort_and_cli();
             ledger.record("reasoning_cli", qa01::Outcome::kExecuted);
         }
-        if (want_pre("speculation_controller")) {
+        if (want("speculation_controller")) {
             test_speculation_controller();
             ledger.record("speculation_controller", qa01::Outcome::kExecuted);
         }
-        if (want_pre("responses_protocol")) {
+        if (want("responses_protocol")) {
             test_openai_responses_protocol();
             ledger.record("responses_protocol", qa01::Outcome::kExecuted);
         }
-        return ledger.finish("test_text_and_spec");
+        return ledger.finish("test_text_and_spec", dispatch);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL test_text_and_spec: %s\n", e.what());
         return 1;

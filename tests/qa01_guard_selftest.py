@@ -77,6 +77,27 @@ A-04/A-05, D-C01/D-C02, B2-C01/B2-C03):
     oracle is not a dispatch test); the loop default-contamination case no
     longer accepts any exit (the accepted R01D fix makes it deterministic).
 
+Review requirements covered (QA01-R01C-A-R02 — CA2-01/02/03; findings
+CA-R02-01..04):
+
+  CA2-02 (closed property allow-list + honest ledger classification): the
+    live-registry audit now enforces the CLOSED allow-list (LABELS + verified
+    WORKING_DIRECTORY + conditional SKIP_RETURN_CODE integer 3 on eligible
+    FINAL_LIVE entries; everything else — including WILL_FAIL,
+    PASS/SKIP/FAIL_REGULAR_EXPRESSION, ENVIRONMENT(_MODIFICATION), FIXTURES_*
+    and unknown properties — is a problem); a synthetic CTest property
+    fixture proves WILL_FAIL / PASS_REGULAR_EXPRESSION mask nonzero exits as
+    Passed (overall ctest exit 0) AND that the inventory checker rejects the
+    captured registry BEFORE execution (exact rc=1, allow-list diagnostics);
+    the plan-aware ledger classification (empty/duplicate/contradictory/
+    unknown => 1, eligible explicit deferral => 3, structural deferral
+    without the required pre execution => 1) is unit-proven by the host-only
+    dispatch contract test (qa01_dispatch_host_selftest).
+
+  CA2-03 (exact rc, no generic acceptance): every case asserts its EXACT
+    known exit code — the case() helper's generic "any"/"nonzero" modes are
+    removed (the malformed/nonexistent-oracle cases now assert rc=1).
+
 GPU note: every guard/refusal/blocked/deferred/parse/mock/argv case is
 host-only (no CUDA context is created before the gates pass; the parser
 rejections, the golden validation rejections, the argv rejections and the
@@ -189,20 +210,18 @@ def stream_run(args, env):
 
 
 def case(name, exe_args, env_extra, expect_rc, expect_substr=None, expect_absent=None):
-    """expect_rc: 0, "nonzero", "any" (do not assert the exit code), or an
-    exact exit code (e.g. 2 for BLOCKED, 3 for the reserved skip).
+    """expect_rc: the EXACT exit code — 0 (PASS), 1 (FAIL / refusal, including
+    invalid usage), 2 (BLOCKED) or 3 (the reserved skip). QA01-R01C-A-R02 /
+    CA2-03: there is NO generic "any"/"nonzero" acceptance — every defined
+    failure asserts its exact known rc (the old generic modes are removed so a
+    regression can never hide behind them).
     expect_substr: a string or list of strings that must ALL appear in the
     combined output. expect_absent: a string or list of strings that must
     NONE appear (e.g. the loader boundary marker under contamination)."""
     global CASES_RUN, CASES_FAILED
     CASES_RUN += 1
     rc, out = stream_run(exe_args, clean_env(env_extra))
-    if expect_rc == "any":
-        ok = True  # exit code deliberately not asserted (see the case comment)
-    elif expect_rc == "nonzero":
-        ok = rc != 0
-    else:
-        ok = rc == expect_rc
+    ok = rc == expect_rc
     required = expect_substr if isinstance(expect_substr, (list, tuple)) else (
         [expect_substr] if expect_substr is not None else [])
     forbidden = expect_absent if isinstance(expect_absent, (list, tuple)) else (
@@ -256,12 +275,21 @@ def gen_fixture(generator, out_path, negative=None, golden=False, golden_negativ
     return True
 
 
+ALLOWED_REGISTRY_PROPERTIES = ("LABELS", "WORKING_DIRECTORY", "SKIP_RETURN_CODE")
+
+
 def registry_audit(tests_dir):
     """C-02 live-registry property audit (ctest enumeration only — nothing is
-    executed): no entry may carry SKIP_REGULAR_EXPRESSION/DISABLED/ENVIRONMENT/
-    DEPENDS; exactly the FINAL_LIVE-labeled entries carry SKIP_RETURN_CODE 3;
-    PRE_LIVE entries never carry a skip code. Returns (ok, details)."""
+    executed), QA01-R01C-A-R02 / CA2-02 CLOSED allow-list: every property of
+    every entry must be on the approved allow-list (LABELS, WORKING_DIRECTORY,
+    SKIP_RETURN_CODE) — anything else (WILL_FAIL, PASS/SKIP/FAIL_REGULAR_
+    EXPRESSION, ENVIRONMENT(_MODIFICATION), FIXTURES_*, DEPENDS, DISABLED,
+    unknown) is a problem; WORKING_DIRECTORY must equal the verified tests
+    directory; exactly the FINAL_LIVE-labeled entries carry SKIP_RETURN_CODE
+    (integer 3); PRE_LIVE entries never carry a skip code. Returns
+    (ok, details)."""
     build_dir = Path(tests_dir).parent
+    expected_wd = str(Path(build_dir) / "tests")
     ctest = shutil.which("ctest")
     if not ctest:
         return False, ("ctest not found on PATH — the live-registry audit cannot run "
@@ -277,7 +305,6 @@ def registry_audit(tests_dir):
     tests = data.get("tests") if isinstance(data, dict) else None
     if not isinstance(tests, list) or not tests:
         return False, "registry has no tests list"
-    forbidden = ("SKIP_REGULAR_EXPRESSION", "DISABLED", "ENVIRONMENT", "DEPENDS")
     problems = []
     final_live = 0
     for t in tests:
@@ -290,14 +317,24 @@ def registry_audit(tests_dir):
             labels = {str(x) for x in lv}
         elif lv is not None:
             labels = {str(lv)}
-        for prop in forbidden:
-            if prop in props:
-                problems.append(f"{name!r} carries forbidden property {prop}")
+        # CLOSED allow-list (CA2-02): the old blacklist was incomplete.
+        for prop in sorted(props):
+            if prop not in ALLOWED_REGISTRY_PROPERTIES:
+                problems.append(f"{name!r} carries property {prop!r} outside the approved "
+                                f"allow-list {list(ALLOWED_REGISTRY_PROPERTIES)}")
+        # Verified working directory (CA2-02).
+        if "WORKING_DIRECTORY" in props and \
+                os.path.realpath(str(props["WORKING_DIRECTORY"])) != \
+                os.path.realpath(expected_wd):
+            problems.append(f"{name!r} WORKING_DIRECTORY {props['WORKING_DIRECTORY']!r} != "
+                            f"the verified tests directory {expected_wd!r}")
         has_skip = "SKIP_RETURN_CODE" in props
         if "FINAL_LIVE" in labels:
             final_live += 1
-            if not has_skip or str(props["SKIP_RETURN_CODE"]) != "3":
-                problems.append(f"{name!r} (FINAL_LIVE) must carry SKIP_RETURN_CODE 3, "
+            if not has_skip or not (isinstance(props["SKIP_RETURN_CODE"], int)
+                                    and not isinstance(props["SKIP_RETURN_CODE"], bool)
+                                    and props["SKIP_RETURN_CODE"] == 3):
+                problems.append(f"{name!r} (FINAL_LIVE) must carry SKIP_RETURN_CODE integer 3, "
                                 f"got {props.get('SKIP_RETURN_CODE')!r}")
         elif has_skip:
             problems.append(f"{name!r} (not FINAL_LIVE) carries SKIP_RETURN_CODE "
@@ -305,7 +342,8 @@ def registry_audit(tests_dir):
     if final_live == 0:
         problems.append("no FINAL_LIVE entry found in the registry")
     return (not problems), ("; ".join(problems) if problems else
-                            f"{len(tests)} entries audited, {final_live} FINAL_LIVE with "
+                            f"{len(tests)} entries audited against the closed allow-list "
+                            f"{list(ALLOWED_REGISTRY_PROPERTIES)}, {final_live} FINAL_LIVE with "
                             f"SKIP_RETURN_CODE 3")
 
 
@@ -376,6 +414,133 @@ def ctest_skip_fixture(td, ctest, cmake):
             problems.append(f"{name}: got {results.get(name)!r}, expected {expect!r}")
     return (not problems), ("; ".join(problems) if not problems else
                             f"results: {results}")
+
+
+def ctest_property_fixture(td, ctest, cmake, checker):
+    """QA01-R01C-A-R02 / CA2-02: a REAL CTest synthetic property fixture
+    proving the masking behaviour the closed allow-list exists for, AND that
+    the inventory checker rejects the registry BEFORE execution:
+
+      * a test exiting 1 with WILL_FAIL TRUE is reported PASSED (overall ctest
+        exit 0 for that subset) — a nonzero exit masked as a pass;
+      * a test exiting 1 with PASS_REGULAR_EXPRESSION matching its output is
+        reported PASSED the same way;
+      * ENVIRONMENT_MODIFICATION and FIXTURES_SETUP/FIXTURES_REQUIRED ride
+        along in the same registry (the properties the old blacklist never
+        covered);
+      * the inventory checker — given a CLEAN synthetic v3 inventory that
+        approves none of these properties — rejects the captured registry
+        with rc=1 and an explicit allow-list diagnostic (enumeration only:
+        the rejection happens at check time, before anything can execute or
+        be masked).
+
+    Returns (ok, details)."""
+    proj = Path(td) / "ctest_property_fixture"
+    (proj / "build").mkdir(parents=True, exist_ok=True)
+    scripts = {
+        "willfail.py": "import sys\nsys.exit(1)\n",
+        "passre.py": "import sys\nsys.stdout.write('EXPECTED_MARKER\\n')\nsys.exit(1)\n",
+        "envmod.py": "import sys\nsys.exit(1)\n",
+        "fxsetup.py": "import sys\nsys.exit(0)\n",
+        "fxreq.py": "import sys\nsys.exit(1)\n",
+    }
+    for fname, body in scripts.items():
+        (proj / fname).write_text(body, encoding="utf-8")
+    py = sys.executable
+    lines = [
+        "cmake_minimum_required(VERSION 3.20)",
+        "project(qa01_ctest_property_fixture C)",
+        "enable_testing()",
+    ]
+    for name in scripts:
+        lines.append(f"add_test(NAME {name[:-3]} COMMAND \"{py}\" \"{proj / name}\")")
+    lines += [
+        "set_tests_properties(willfail PROPERTIES WILL_FAIL TRUE LABELS \"PRE_LIVE\")",
+        "set_tests_properties(passre PROPERTIES PASS_REGULAR_EXPRESSION \"EXPECTED_MARKER\" "
+        "LABELS \"PRE_LIVE\")",
+        "set_tests_properties(envmod PROPERTIES ENVIRONMENT_MODIFICATION \"FOO=bar\" "
+        "LABELS \"PRE_LIVE\")",
+        "set_tests_properties(fxsetup PROPERTIES FIXTURES_SETUP \"fx\" LABELS \"PRE_LIVE\")",
+        "set_tests_properties(fxreq PROPERTIES FIXTURES_REQUIRED \"fx\" LABELS \"PRE_LIVE\")",
+    ]
+    (proj / "CMakeLists.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    cfg = subprocess.run([cmake, "-S", str(proj), "-B", str(proj / "build")],
+                         capture_output=True, text=True, timeout=300)
+    if cfg.returncode != 0:
+        return False, f"property fixture cmake configure failed: {cfg.stderr.strip()}"
+
+    # (1) The masking demonstration: the WILL_FAIL / PASS_REGULAR_EXPRESSION
+    #     subset exits 1 inside the scripts, yet ctest reports them Passed and
+    #     the OVERALL ctest exit code is 0 (the danger the allow-list closes).
+    mask_run = subprocess.run([ctest, "--test-dir", str(proj / "build"),
+                               "-R", "^(willfail|passre)$"],
+                              capture_output=True, text=True, timeout=300)
+    problems = []
+    if mask_run.returncode != 0:
+        problems.append(f"masking subset overall ctest exit {mask_run.returncode}, expected 0 "
+                        f"(masked passes): {mask_run.stdout[-300:]}")
+    if "willfail" not in mask_run.stdout or "Passed" not in mask_run.stdout:
+        problems.append("WILL_FAIL test not reported Passed")
+    if mask_run.stdout.count("Passed") < 2:
+        problems.append(f"both masking tests must report Passed: {mask_run.stdout[-300:]}")
+
+    # (2) The full registry exposes the unapproved properties.
+    enum = subprocess.run([ctest, "--test-dir", str(proj / "build"), "--show-only=json-v1"],
+                          capture_output=True, text=True, timeout=120)
+    if enum.returncode != 0:
+        problems.append(f"registry enumeration failed: {enum.stderr.strip()}")
+        return False, "; ".join(problems)
+    try:
+        data = json.loads(enum.stdout)
+    except json.JSONDecodeError as exc:
+        return False, f"cannot parse property fixture registry JSON: {exc}"
+    exposed = set()
+    for t in data.get("tests", []):
+        for p in t.get("properties") or []:
+            if isinstance(p, dict):
+                exposed.add(p.get("name"))
+    for want in ("WILL_FAIL", "PASS_REGULAR_EXPRESSION", "ENVIRONMENT_MODIFICATION",
+                 "FIXTURES_SETUP", "FIXTURES_REQUIRED"):
+        if want not in exposed:
+            problems.append(f"property {want} not exposed in the fixture registry "
+                            f"(exposed: {sorted(str(x) for x in exposed)})")
+
+    # (3) The checker rejects this registry against a CLEAN v3 inventory
+    #     (approve-none) BEFORE execution: rc=1 + explicit allow-list
+    #     diagnostics, never a traceback, never a silent pass.
+    entries = []
+    for name in scripts:
+        entries.append({
+            "name": name[:-3], "kind": "ctest", "phase": "PRE_LIVE",
+            "labels": ["PRE_LIVE"], "executable": f"python:{name}", "args": [],
+            "selected_subcases": [name[:-3]],
+        })
+    inv_path = proj / "inventory.json"
+    inv_path.write_text(json.dumps({"version": 3, "tests": entries}), encoding="utf-8")
+    reg_path = proj / "registry.json"
+    reg_path.write_text(enum.stdout, encoding="utf-8")
+    chk = subprocess.run([sys.executable, str(checker), "--inventory", str(inv_path),
+                          "--registry-json", str(reg_path),
+                          "--tests-dir", str(proj / "build")],
+                         capture_output=True, text=True, timeout=120)
+    chk_out = chk.stdout + chk.stderr
+    if chk.returncode != 1:
+        problems.append(f"checker exited {chk.returncode}, expected exactly 1 (reject before "
+                        f"execution):\n{chk_out[-400:]}")
+    if "Traceback" in chk_out:
+        problems.append("checker produced a traceback (controlled rejection required)")
+    for want in ("WILL_FAIL", "PASS_REGULAR_EXPRESSION", "ENVIRONMENT_MODIFICATION",
+                 "FIXTURES_SETUP", "FIXTURES_REQUIRED"):
+        if want not in chk_out:
+            problems.append(f"checker diagnostic does not name {want}")
+    if "NOT on the approved allow-list" not in chk_out:
+        problems.append("checker diagnostic does not cite the closed allow-list")
+
+    return (not problems), ("; ".join(problems) if problems else
+                            "masking demonstrated (exit-1 scripts reported Passed, overall "
+                            "ctest exit 0) and the checker rejected the registry before "
+                            "execution (rc=1, allow-list diagnostics)")
 
 
 def main():
@@ -569,15 +734,17 @@ def main():
              expect_absent="PASS test_vision_mrope")
 
         # ---- G. provided-but-nonexistent / malformed fixture paths are hard
-        #      failures, never silent skips (fail-closed) ----
+        #      failures, never silent skips (fail-closed). QA01-R01C-A-R02 /
+        #      CA2-03: EXACT known rc (1 = FAIL), never a generic non-zero
+        #      acceptance. ----
         case("vision: malformed oracle fixture fails (mrope_parity, before GPU execution)",
              [exes["test_vision_mrope"], "--subcase", "mrope_parity"],
              {"QWENGINE_VISION_MROPE_ORACLE": str(neg_paths["truncated"])},
-             expect_rc="nonzero", expect_substr="FAIL test_vision_mrope")
+             expect_rc=1, expect_substr="FAIL test_vision_mrope")
         case("vision: nonexistent oracle path fails (no silent skip)",
              [exes["test_vision_mrope"], "--subcase", "mrope_parity"],
              {"QWENGINE_VISION_MROPE_ORACLE": str(td / "does-not-exist.bin")},
-             expect_rc="nonzero", expect_substr="does not exist or is not readable")
+             expect_rc=1, expect_substr="does not exist or is not readable")
 
         # ---- B-03. robust parser: every malformed oracle class is rejected
         #      host-only with an explicit diagnostic (exact exit 1, no CUDA
@@ -767,6 +934,18 @@ def main():
             check("C-02 synthetic CTest fixture: old skip token in path/error with exit 1/2 "
                   "=> FAILED (never Skipped); exit 3 + SKIP_RETURN_CODE 3 => Skipped",
                   ok, details)
+            # QA01-R01C-A-R02 / CA2-02: the masking properties the old
+            # blacklist never covered — a REAL CTest fixture proves WILL_FAIL /
+            # PASS_REGULAR_EXPRESSION turn nonzero exits into Passed (overall
+            # ctest exit 0), and the inventory checker rejects the captured
+            # registry BEFORE execution (closed allow-list, rc=1).
+            checker = Path(__file__).resolve().parent / "qa01_inventory_check.py"
+            ok, details = ctest_property_fixture(td, ctest, cmake, checker)
+            check("C-A-R02/CA2-02 synthetic CTest property fixture: WILL_FAIL + "
+                  "PASS_REGULAR_EXPRESSION mask nonzero exits as Passed (overall ctest exit 0); "
+                  "ENVIRONMENT_MODIFICATION / FIXTURES_* ride along; the inventory checker "
+                  "rejects the registry BEFORE execution (exact rc=1, closed allow-list)",
+                  ok, details)
 
     print(f"\n{CASES_RUN} cases, {CASES_FAILED} failed")
     if CASES_FAILED:
@@ -774,8 +953,8 @@ def main():
         return 1
     print("PASS: qa01_guard_selftest (structural isolation, refusals, freeze closure, "
           "reserved-skip deferrals, blocked outcomes, fixture failures, parser rejections, "
-          "mock-presence/role separation, full argv validation and registry/skip-property "
-          "audits all behaved)")
+          "mock-presence/role separation, full argv validation, exact-rc assertions and "
+          "registry/skip/property-allow-list audits all behaved)")
     return 0
 
 

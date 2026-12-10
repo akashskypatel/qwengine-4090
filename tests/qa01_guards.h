@@ -51,6 +51,27 @@
 //                    the registered CTest entry's SKIP_RETURN_CODE 3 maps it
 //                    to Skipped, never Passed; C-02).
 //
+// 4. SHARED CUDA-INDEPENDENT DISPATCH CONTRACT (QA01-R01C-A-R02 / CA2-04):
+//    ONE pure selection routine (plan_dispatch — no exit, no env reads, no
+//    I/O) plus the suite plan tables (tests/qa01_suite_plans.h — the SINGLE
+//    SOURCE) are consumed identically by the three mixed-suite executables
+//    AND by the host-only dispatch contract test
+//    (tests/qa01_dispatch_host_test.cpp). Default dispatch selects exactly
+//    the DEFAULT-ELIGIBLE subcases (Subcase::default_eligible) under clean
+//    AND contaminated environments with zero gate/loader calls; the host
+//    test injects synthetic callbacks and asserts the exact selection, so
+//    the contract is proven without CUDA and without a real loader, and a
+//    negative case detects an intentionally altered plan.
+//
+// 5. HONEST LEDGER CLASSIFICATION (QA01-R01C-A-R02 / CA2-02): the exit-code
+//    classification is plan-aware — an EMPTY ledger is an execution failure
+//    (rc 1; never the old reserved-skip 3); duplicate / contradictory /
+//    unknown subcase or outcome records are rc 1; the reserved skip rc 3
+//    requires an ELIGIBLE explicit recorded deferral (exactly the explicitly
+//    selected FINAL_LIVE subcase, nothing executed); a default structural
+//    deferral is valid only WITH the required pre execution; executed +
+//    unexpected deferred never implies success.
+//
 // No developer absolute paths are permitted in test code: fixture/artifact
 // locations come only from the explicit env vars named below.
 #pragma once
@@ -68,6 +89,14 @@ enum class Phase { kPreLive, kFinalLive };
 struct Subcase {
     const char* name;
     Phase phase;
+    // QA01-R01C-A-R02 / CA2-04: default-dispatch eligibility — TRUE: the
+    // subcase runs under default dispatch (no --subcase); FALSE: reachable
+    // only through an explicit --subcase NAME selection. FINAL_LIVE subcases
+    // are always FALSE (structural phase isolation). A PRE_LIVE subcase is
+    // FALSE only when it is deliberately explicit-only (vision_fixture_mock:
+    // its fixture channel is supplied by the sanctioned runner, never
+    // implicitly by default dispatch — QA01-R01B-R02 / B-R02-03).
+    bool default_eligible;
     const char* description;
 };
 
@@ -115,7 +144,186 @@ inline bool final_live_allow_flag_set() {
 }
 
 // ---------------------------------------------------------------------------
-// Per-subcase outcome ledger (review finding R03).
+// Shared CUDA-independent dispatch contract (QA01-R01C-A-R02 / CA2-04).
+//
+// ONE pure selection routine consumed identically by (a) the three mixed-suite
+// executables (test_loop, test_text_and_spec, test_vision_mrope) and (b) the
+// host-only dispatch contract test (tests/qa01_dispatch_host_test.cpp), which
+// injects synthetic callbacks and asserts the exact selection — so the
+// default-dispatch proof runs over the SAME code and the SAME plan tables
+// (tests/qa01_suite_plans.h — single source) the executables run, with zero
+// real-loader calls and no CUDA.
+//
+// FULL argv validation (QA01-R01C-A / C-03; findings A-05/B2-C03: the old
+// parser returned at the first --subcase match and never saw trailing,
+// duplicate or conflicting arguments). The ENTIRE argv is validated against
+// the four valid invocation forms BEFORE any dispatch, callback, fixture
+// access or GPU use:
+//   (no arguments)      -> DEFAULT dispatch: every DEFAULT-ELIGIBLE subcase
+//                          (Subcase::default_eligible — PRE_LIVE only by
+//                          construction; FINAL_LIVE and deliberately
+//                          explicit-only PRE_LIVE cases such as
+//                          vision_fixture_mock are NEVER selected by default —
+//                          structural phase isolation, review finding R01);
+//                          the FINAL_LIVE subcases become the plan's
+//                          structural deferrals.
+//   --subcase NAME      -> explicit selection of exactly NAME (any phase; the
+//                          FINAL_LIVE gate decides execution, never this
+//                          selection layer)
+//   --help | -h         -> usage; EXCLUSIVE — must be the only argument
+//   --list-subcases     -> subcase table; EXCLUSIVE — must be the only argument
+// Unknown, duplicate, conflicting, trailing, missing or empty arguments are
+// refused with an exact diagnostic (plan.ok=false; enforce_dispatch prints it
+// and exits 1 in the executables — BEFORE any callback, fixture access or GPU
+// use).
+//
+// plan_dispatch is PURE: no exit, no env reads, no I/O — diagnostics come back
+// in DispatchPlanResult::error so the host test can assert them without
+// killing its own process.
+// ---------------------------------------------------------------------------
+enum class DispatchIntent { kRun, kHelp, kListSubcases };
+
+struct DispatchPlanResult {
+    bool ok = false;                           // false => error holds the exact diagnostic
+    std::string error;                         // exact diagnostic when !ok
+    DispatchIntent intent = DispatchIntent::kRun;
+    bool is_default = false;                   // true: no --subcase argument
+    std::string explicit_case;                 // valid only when !is_default
+    std::vector<const Subcase*> selected;      // ordered: the cases to execute
+    std::vector<const Subcase*> deferred;      // ordered: structural deferrals (default dispatch)
+    const std::vector<Subcase>* table = nullptr;  // the plan this result was computed from
+};
+
+inline DispatchPlanResult plan_dispatch(const std::vector<Subcase>& table,
+                                        int argc, const char* const* argv) {
+    DispatchPlanResult r;
+    r.table = &table;
+    // Pre-scan: an empty argument anywhere is refused (it can never be a valid
+    // flag or NAME; C-03 "empty options").
+    for (int i = 1; i < argc; ++i) {
+        if (argv[i][0] == '\0') {
+            r.error = "FAIL: empty argument at position " + std::to_string(i) + " (see --help)";
+            return r;
+        }
+    }
+    const int nargs = argc - 1;
+    if (nargs == 0) {
+        // DEFAULT dispatch: every default-eligible subcase (structural phase
+        // isolation: FINAL_LIVE and explicit-only PRE_LIVE cases are excluded);
+        // the FINAL_LIVE subcases are the structural deferrals.
+        r.ok = true;
+        r.is_default = true;
+        for (const auto& sc : table) {
+            if (sc.default_eligible) r.selected.push_back(&sc);
+            if (sc.phase == Phase::kFinalLive) r.deferred.push_back(&sc);
+        }
+        return r;
+    }
+    if (nargs == 1 &&
+        (std::strcmp(argv[1], "--help") == 0 || std::strcmp(argv[1], "-h") == 0)) {
+        r.ok = true;
+        r.intent = DispatchIntent::kHelp;
+        return r;
+    }
+    if (nargs == 1 && std::strcmp(argv[1], "--list-subcases") == 0) {
+        r.ok = true;
+        r.intent = DispatchIntent::kListSubcases;
+        return r;
+    }
+    if (nargs == 2 && std::strcmp(argv[1], "--subcase") == 0) {
+        const std::string name = argv[2];
+        if (name.rfind("--", 0) == 0) {
+            r.error = "FAIL: --subcase requires a NAME, got flag-like '" + name + "' (see --help)";
+            return r;
+        }
+        for (const auto& sc : table) {
+            if (name == sc.name) {
+                r.ok = true;
+                r.explicit_case = name;
+                r.selected.push_back(&sc);
+                return r;
+            }
+        }
+        std::string known;
+        for (const auto& sc : table) known += std::string(" ") + sc.name;
+        r.error = "FAIL: unknown subcase '" + name + "'; known subcases:" + known;
+        return r;
+    }
+    // Everything else: an exact diagnostic distinguishing the cause.
+    const std::string a1 = argv[1];
+    if (a1 == "--subcase") {
+        if (nargs == 1) {
+            r.error = "FAIL: --subcase requires a NAME (see --help)";
+        } else {
+            // nargs >= 3: more arguments beyond the single valid NAME.
+            bool duplicate = false;
+            for (int i = 2; i <= nargs; ++i) {
+                if (std::strcmp(argv[i], "--subcase") == 0) { duplicate = true; break; }
+            }
+            if (duplicate) {
+                r.error = "FAIL: duplicate --subcase — only one subcase may be selected (see --help)";
+            } else {
+                r.error = "FAIL: trailing argument '" + std::string(argv[2]) +
+                          "' after --subcase NAME — exactly one invocation form is valid (see --help)";
+            }
+        }
+    } else if (a1 == "--help" || a1 == "-h") {
+        r.error = "FAIL: --help is exclusive — it must be the only argument (got " +
+                  std::to_string(nargs) + " arguments; see --help)";
+    } else if (a1 == "--list-subcases") {
+        r.error = "FAIL: --list-subcases is exclusive — it must be the only argument (got " +
+                  std::to_string(nargs) + " arguments; see --help)";
+    } else {
+        r.error = "FAIL: unrecognized argument '" + a1 + "' (see --help)";
+    }
+    return r;
+}
+
+// Suite-facing wrapper around plan_dispatch (QA01-R01C-A-R02 / CA2-04): the
+// exact process behavior lives HERE so the pure selection above stays
+// host-testable. Invalid argv: the exact diagnostic to stderr and exit 1
+// (BEFORE any callback, fixture access or GPU use). --help / --list-subcases:
+// the established output and exit 0. kRun: returns; the caller proceeds with
+// plan.selected / plan.deferred.
+inline void enforce_dispatch(const DispatchPlanResult& plan, const char* argv0) {
+    if (!plan.ok) {
+        std::fprintf(stderr, "%s\n", plan.error.c_str());
+        std::exit(1);
+    }
+    const std::vector<Subcase>& table = *plan.table;
+    if (plan.intent == DispatchIntent::kHelp) {
+        std::printf("usage: %s [--subcase NAME | --list-subcases]\n", argv0);
+        std::printf("subcases (no --subcase: default dispatch runs the DEFAULT-ELIGIBLE subcases\n"
+                    "only — structurally PRE_LIVE; FINAL_LIVE and explicitly-flagged PRE_LIVE\n"
+                    "subcases are never selected by default):\n");
+        for (const auto& sc : table) {
+            std::printf("  %-22s %-11s %s\n", sc.name,
+                        sc.phase == Phase::kPreLive ? "PRE_LIVE" : "FINAL_LIVE", sc.description);
+        }
+        std::printf("--help and --list-subcases are exclusive: each must be the only argument.\n"
+                    "FINAL_LIVE subcases require an explicit --subcase NAME; real execution stays\n"
+                    "CLOSED until the QA04 freeze authorization contract exists (QA01-R01C-B / C-07):\n"
+                    "allow flag + path is env-only authorization and is refused (QA01-FINAL-CLOSED)\n"
+                    "before any fixture/artifact/loader access; a path without the allow flag is\n"
+                    "refused (fail-closed); an unauthorized selection is recorded DEFERRED-LIVE\n"
+                    "(reserved skip exit 3); an authorized selection with a missing mandatory path\n"
+                    "is BLOCKED (exit 2), never PASS.\n"
+                    "Exit codes: 0 = executed, 1 = FAIL (including invalid usage), 2 = BLOCKED,\n"
+                    "3 = reserved SKIP (intentional deferral; CTest SKIP_RETURN_CODE 3).\n");
+        std::exit(0);
+    }
+    if (plan.intent == DispatchIntent::kListSubcases) {
+        for (const auto& sc : table) {
+            std::printf("%s\t%s\t%s\n", sc.name,
+                        sc.phase == Phase::kPreLive ? "PRE_LIVE" : "FINAL_LIVE", sc.description);
+        }
+        std::exit(0);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Per-subcase outcome ledger (review finding R03; QA01-R01C-A-R02 / CA2-02
+// plan-aware classification).
 // ---------------------------------------------------------------------------
 enum class Outcome {
     kExecuted,     // assertions ran to completion and passed
@@ -137,23 +345,94 @@ struct OutcomeLedger {
     const std::vector<OutcomeEntry>& entries() const { return entries_; }
 
     // Prints the honest aggregate for the suite and returns the process exit
-    // code. A failure dominates; a blocked subcase (missing mandatory
-    // fixture/infrastructure) prevents PASS (exit 2); with nothing executed the
-    // only legitimate outcome is a recorded deferral — the RESERVED skip exit
-    // code 3 (QA01-R01C-A / C-02). The registered FINAL_LIVE CTest entry
-    // carries SKIP_RETURN_CODE 3, so CTest reports Skipped — never Passed —
-    // and an exit 1/2 is NEVER skipped even if the QA01-DEFERRED-LIVE token
-    // appears in a path or error message (the old SKIP_REGULAR_EXPRESSION
-    // could mask a real failure that way — finding A-04/A-05). An empty ledger
-    // (nothing recorded at all) also lands here: nonzero, never a silent pass.
-    int finish(const char* suite) const {
+    // code, classifying EVERY recorded outcome against the dispatch plan the
+    // invocation actually ran (QA01-R01C-A-R02 / CA2-02):
+    //   empty ledger                -> 1 (execution failure — never the old
+    //                                 reserved-skip 3, never a pass)
+    //   unknown subcase / duplicate
+    //   record / contradictory
+    //   outcomes / unknown outcome  -> 1 (the ledger is not an honest record)
+    //   failed                      -> 1 (dominates)
+    //   blocked                     -> 2
+    //   full pre execution          -> 0 (default dispatch: every default-
+    //                                 eligible subcase executed; the recorded
+    //                                 structural FINAL_LIVE deferrals are
+    //                                 listed)
+    //   eligible explicit recorded
+    //   deferral (exactly the
+    //   explicitly selected FINAL_LIVE subcase, nothing executed) -> 3 (the
+    //                                 RESERVED skip code; the registered
+    //                                 FINAL_LIVE CTest entry carries
+    //                                 SKIP_RETURN_CODE 3, so CTest reports
+    //                                 Skipped — never Passed; exit 1/2 is
+    //                                 never skipped even if the
+    //                                 QA01-DEFERRED-LIVE token appears in a
+    //                                 path or error message — C-02)
+    //   default structural deferral
+    //   WITHOUT the required pre
+    //   execution / executed +
+    //   unexpected deferred         -> 1 (never implies success)
+    int finish(const char* suite, const DispatchPlanResult& plan) const {
+        const std::vector<Subcase>& table = *plan.table;
+        // (1) An EMPTY ledger is an execution failure — never a deferral and
+        //     never a pass (CA2-02: the pre-R02 code landed an empty ledger on
+        //     the reserved skip code 3).
+        if (entries_.empty()) {
+            std::fprintf(stderr,
+                         "FAIL %s: empty outcome ledger — no subcase outcome was recorded; an "
+                         "empty ledger is an execution failure, never a deferral and never a pass "
+                         "(QA01-R01C-A-R02 / CA2-02)\n",
+                         suite);
+            return 1;
+        }
+        // (2) Structural honesty: every record must carry a known outcome, a
+        //     subcase declared in the plan, and be recorded EXACTLY ONCE with
+        //     one outcome (duplicate / contradictory records are unknown-state
+        //     records — rc 1).
+        for (std::size_t i = 0; i < entries_.size(); ++i) {
+            const OutcomeEntry& e = entries_[i];
+            bool known = false;
+            switch (e.outcome) {
+                case Outcome::kExecuted:
+                case Outcome::kFailed:
+                case Outcome::kBlocked:
+                case Outcome::kDeferredLive: known = true; break;
+            }
+            if (!known) {
+                std::printf("FAIL %s: subcase '%s' carries an unknown outcome value — the ledger "
+                            "cannot classify it (execution failure; QA01-R01C-A-R02 / CA2-02)\n",
+                            suite, e.subcase.c_str());
+                return 1;
+            }
+            bool declared = false;
+            for (const auto& sc : table) {
+                if (e.subcase == sc.name) { declared = true; break; }
+            }
+            if (!declared) {
+                std::printf("FAIL %s: recorded outcome for UNKNOWN subcase '%s' — not declared in "
+                            "the suite plan (QA01-R01C-A-R02 / CA2-02)\n",
+                            suite, e.subcase.c_str());
+                return 1;
+            }
+            for (std::size_t j = 0; j < i; ++j) {
+                if (entries_[j].subcase == e.subcase) {
+                    std::printf("FAIL %s: %s outcome record for subcase '%s' — every subcase "
+                                "records exactly one outcome (QA01-R01C-A-R02 / CA2-02)\n",
+                                suite,
+                                entries_[j].outcome == e.outcome ? "duplicate" : "contradictory",
+                                e.subcase.c_str());
+                    return 1;
+                }
+            }
+        }
+        // (3) Classify the recorded outcomes.
         std::vector<std::string> executed, failed, blocked, deferred;
         for (const OutcomeEntry& e : entries_) {
             switch (e.outcome) {
-                case Outcome::kExecuted:      executed.push_back(e.subcase); break;
-                case Outcome::kFailed:        failed.push_back(e.subcase);   break;
-                case Outcome::kBlocked:       blocked.push_back(e.subcase);  break;
-                case Outcome::kDeferredLive:  deferred.push_back(e.subcase); break;
+                case Outcome::kExecuted:     executed.push_back(e.subcase); break;
+                case Outcome::kFailed:       failed.push_back(e.subcase);   break;
+                case Outcome::kBlocked:      blocked.push_back(e.subcase);  break;
+                case Outcome::kDeferredLive: deferred.push_back(e.subcase); break;
             }
         }
         auto join = [](const std::vector<std::string>& v) {
@@ -175,7 +454,65 @@ struct OutcomeLedger {
                         suite, join(blocked).c_str());
             return 2;
         }
+        // (4) The expected deferral set of THIS invocation: default dispatch
+        //     structurally defers every FINAL_LIVE subcase; an explicit
+        //     invocation defers only its explicitly selected FINAL_LIVE
+        //     subcase (if any). Executed + unexpected deferred never implies
+        //     success (CA2-02).
+        std::vector<std::string> expected_deferred;
+        if (plan.is_default) {
+            for (const auto& sc : table) {
+                if (sc.phase == Phase::kFinalLive) expected_deferred.push_back(sc.name);
+            }
+        } else {
+            for (const auto& sc : table) {
+                if (sc.name == plan.explicit_case && sc.phase == Phase::kFinalLive) {
+                    expected_deferred.push_back(sc.name);
+                }
+            }
+        }
+        auto same_set = [](const std::vector<std::string>& a, const std::vector<std::string>& b) {
+            if (a.size() != b.size()) return false;
+            for (const std::string& x : a) {
+                bool found = false;
+                for (const std::string& y : b) if (x == y) { found = true; break; }
+                if (!found) return false;
+            }
+            return true;
+        };
+        if (!same_set(deferred, expected_deferred)) {
+            std::printf("FAIL %s: recorded deferral(s) [%s] do not match this invocation's "
+                        "expected structural deferral(s) [%s] — executed + unexpected deferred "
+                        "never implies success (QA01-R01C-A-R02 / CA2-02)\n",
+                        suite, join(deferred).c_str(), join(expected_deferred).c_str());
+            return 1;
+        }
+        // (5) Every executed subcase must be one this invocation selected.
+        for (const std::string& name : executed) {
+            bool selected = false;
+            for (const Subcase* sc : plan.selected) {
+                if (name == sc->name) { selected = true; break; }
+            }
+            if (!selected) {
+                std::printf("FAIL %s: executed subcase '%s' was not selected by this invocation "
+                            "(QA01-R01C-A-R02 / CA2-02)\n", suite, name.c_str());
+                return 1;
+            }
+        }
         if (executed.empty()) {
+            if (plan.is_default) {
+                // Default dispatch recorded ONLY structural FINAL_LIVE
+                // deferrals: the required PRE_LIVE execution is missing.
+                std::printf("FAIL %s: default dispatch recorded only structural FINAL_LIVE "
+                            "deferrals — the required PRE_LIVE execution is missing (a default "
+                            "structural deferral is valid only WITH the required pre execution; "
+                            "QA01-R01C-A-R02 / CA2-02)\n", suite);
+                return 1;
+            }
+            // Eligible explicit recorded deferral — the ONLY legitimate
+            // nothing-executed outcome: exactly the explicitly selected
+            // FINAL_LIVE subcase, unauthorized (the gate recorded
+            // kDeferredLive). Reserved skip exit code 3.
             std::printf("QA01-DEFERRED-LIVE: %s — no subcase executed in this invocation "
                         "(recorded deferred: %s); reserved skip exit code 3 — the registered "
                         "FINAL_LIVE CTest entry carries SKIP_RETURN_CODE 3, so CTest reports "
@@ -183,6 +520,24 @@ struct OutcomeLedger {
                         "appears in output (QA01-R01C-A / C-02)\n",
                         suite, join(deferred).c_str());
             return 3;
+        }
+        // (6) Default dispatch success requires the REQUIRED pre execution:
+        //     every default-eligible subcase must have executed (failed /
+        //     blocked already returned above).
+        if (plan.is_default) {
+            for (const auto& sc : table) {
+                if (!sc.default_eligible) continue;
+                bool done = false;
+                for (const std::string& name : executed) {
+                    if (name == sc.name) { done = true; break; }
+                }
+                if (!done) {
+                    std::printf("FAIL %s: required pre subcase '%s' has no recorded execution in "
+                                "a default dispatch (QA01-R01C-A-R02 / CA2-02)\n",
+                                suite, sc.name);
+                    return 1;
+                }
+            }
         }
         std::printf("PASS %s (executed: %s; recorded deferred: %s)\n", suite,
                     join(executed).c_str(),
@@ -195,105 +550,12 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// Subcase selection with FULL argv validation (QA01-R01C-A / C-03; findings
-// A-05/B2-C03: the old parser returned at the first --subcase match and never
-// saw trailing, duplicate or conflicting arguments). The ENTIRE argv is
-// validated against the four valid invocation forms BEFORE any dispatch,
-// callback, fixture access or GPU use:
-//   (no arguments)      -> DEFAULT dispatch: PRE_LIVE subcases ONLY (structural
-//                          phase isolation, review finding R01)
-//   --subcase NAME      -> explicit selection; NAME non-empty and not flag-like
-//   --help | -h         -> usage; EXCLUSIVE — must be the only argument
-//   --list-subcases     -> subcase table; EXCLUSIVE — must be the only argument
-// Unknown, duplicate, conflicting, trailing, missing or empty arguments are
-// refused with an exact diagnostic and exit 1 (nonzero before any callback).
+// Subcase selection: see the SHARED DISPATCH CONTRACT above
+// (plan_dispatch / enforce_dispatch — QA01-R01C-A-R02 / CA2-04). The old
+// select_subcase (exit-on-error string parser) is replaced by the pure
+// plan_dispatch + the suite-facing enforce_dispatch wrapper, consumed
+// identically by the executables and the host-only dispatch contract test.
 // ---------------------------------------------------------------------------
-inline std::string select_subcase(int argc, char** argv, const std::vector<Subcase>& table) {
-    // Pre-scan: an empty argument anywhere is refused (it can never be a valid
-    // flag or NAME; C-03 "empty options").
-    for (int i = 1; i < argc; ++i) {
-        if (argv[i][0] == '\0') {
-            std::fprintf(stderr, "FAIL: empty argument at position %d (see --help)\n", i);
-            std::exit(1);
-        }
-    }
-    const int nargs = argc - 1;
-    if (nargs == 0) {
-        // default dispatch: PRE_LIVE subcases only (structural phase isolation)
-    } else if (nargs == 1 &&
-               (std::strcmp(argv[1], "--help") == 0 || std::strcmp(argv[1], "-h") == 0)) {
-        std::printf("usage: %s [--subcase NAME | --list-subcases]\n", argv[0]);
-        std::printf("subcases (no --subcase: default dispatch runs PRE_LIVE subcases ONLY —\n"
-                    "structurally; FINAL_LIVE subcases are never selected by default):\n");
-        for (const auto& sc : table) {
-            std::printf("  %-22s %-11s %s\n", sc.name,
-                        sc.phase == Phase::kPreLive ? "PRE_LIVE" : "FINAL_LIVE", sc.description);
-        }
-        std::printf("--help and --list-subcases are exclusive: each must be the only argument.\n"
-                    "FINAL_LIVE subcases require an explicit --subcase NAME; real execution stays\n"
-                    "CLOSED until the QA04 freeze authorization contract exists (QA01-R01C-B / C-07):\n"
-                    "allow flag + path is env-only authorization and is refused (QA01-FINAL-CLOSED)\n"
-                    "before any fixture/artifact/loader access; a path without the allow flag is\n"
-                    "refused (fail-closed); an unauthorized selection is recorded DEFERRED-LIVE\n"
-                    "(reserved skip exit 3); an authorized selection with a missing mandatory path\n"
-                    "is BLOCKED (exit 2), never PASS.\n"
-                    "Exit codes: 0 = executed, 1 = FAIL (including invalid usage), 2 = BLOCKED,\n"
-                    "3 = reserved SKIP (intentional deferral; CTest SKIP_RETURN_CODE 3).\n");
-        std::exit(0);
-    } else if (nargs == 1 && std::strcmp(argv[1], "--list-subcases") == 0) {
-        for (const auto& sc : table) {
-            std::printf("%s\t%s\t%s\n", sc.name,
-                        sc.phase == Phase::kPreLive ? "PRE_LIVE" : "FINAL_LIVE", sc.description);
-        }
-        std::exit(0);
-    } else if (nargs == 2 && std::strcmp(argv[1], "--subcase") == 0) {
-        const std::string name = argv[2];
-        if (name.rfind("--", 0) == 0) {
-            std::fprintf(stderr, "FAIL: --subcase requires a NAME, got flag-like '%s' (see --help)\n",
-                         name.c_str());
-            std::exit(1);
-        }
-        for (const auto& sc : table) {
-            if (name == sc.name) return name;
-        }
-        std::fprintf(stderr, "FAIL: unknown subcase '%s'; known subcases:", name.c_str());
-        for (const auto& sc : table) std::fprintf(stderr, " %s", sc.name);
-        std::fprintf(stderr, "\n");
-        std::exit(1);
-    } else {
-        // Everything else: an exact diagnostic distinguishing the cause.
-        const std::string a1 = argv[1];
-        if (a1 == "--subcase") {
-            if (nargs == 1) {
-                std::fprintf(stderr, "FAIL: --subcase requires a NAME (see --help)\n");
-            } else {
-                // nargs >= 3: more arguments beyond the single valid NAME.
-                bool duplicate = false;
-                for (int i = 2; i <= nargs; ++i) {
-                    if (std::strcmp(argv[i], "--subcase") == 0) { duplicate = true; break; }
-                }
-                if (duplicate) {
-                    std::fprintf(stderr, "FAIL: duplicate --subcase — only one subcase may be "
-                                         "selected (see --help)\n");
-                } else {
-                    std::fprintf(stderr, "FAIL: trailing argument '%s' after --subcase NAME — "
-                                         "exactly one invocation form is valid (see --help)\n",
-                                 argv[2]);
-                }
-            }
-        } else if (a1 == "--help" || a1 == "-h") {
-            std::fprintf(stderr, "FAIL: --help is exclusive — it must be the only argument "
-                                 "(got %d arguments; see --help)\n", nargs);
-        } else if (a1 == "--list-subcases") {
-            std::fprintf(stderr, "FAIL: --list-subcases is exclusive — it must be the only "
-                                 "argument (got %d arguments; see --help)\n", nargs);
-        } else {
-            std::fprintf(stderr, "FAIL: unrecognized argument '%s' (see --help)\n", a1.c_str());
-        }
-        std::exit(1);
-    }
-    return std::string();  // default dispatch: PRE_LIVE subcases only
-}
 
 // ---------------------------------------------------------------------------
 // Gate for a FINAL_LIVE subcase that loads a real model artifact (pure — it
@@ -413,20 +675,20 @@ inline void note_boundary(const char* subcase, const char* artifact_env, const s
 
 // ---------------------------------------------------------------------------
 // Default dispatch (no --subcase): structurally exclude every FINAL_LIVE
-// subcase with a recorded QA01-DEFERRED-LIVE note. The gate and the loaders
-// are never called and the artifact env vars are never read for these
-// subcases, so a contaminated environment cannot change this outcome
-// (review finding R01).
+// subcase with a recorded QA01-DEFERRED-LIVE note — the plan's deferred set
+// (QA01-R01C-A-R02 / CA2-04: the SAME selection layer the host dispatch
+// contract test consumes). The gate and the loaders are never called and the
+// artifact env vars are never read for these subcases, so a contaminated
+// environment cannot change this outcome (review finding R01).
 // ---------------------------------------------------------------------------
-inline void note_structural_deferrals(const std::vector<Subcase>& table, OutcomeLedger* ledger) {
-    for (const auto& sc : table) {
-        if (sc.phase != Phase::kFinalLive) continue;
+inline void note_structural_deferrals(const DispatchPlanResult& plan, OutcomeLedger* ledger) {
+    for (const Subcase* sc : plan.deferred) {
         std::printf("QA01-DEFERRED-LIVE: %s — structurally excluded from default dispatch "
-                    "(default runs PRE_LIVE subcases only); FINAL_LIVE requires explicit "
-                    "--subcase %s plus QWENGINE_ALLOW_FINAL_LIVE=1 and its explicit artifact env "
-                    "var\n",
-                    sc.name, sc.name);
-        if (ledger != nullptr) ledger->record(sc.name, Outcome::kDeferredLive);
+                    "(default runs the default-eligible PRE_LIVE subcases only); FINAL_LIVE "
+                    "requires explicit --subcase %s plus QWENGINE_ALLOW_FINAL_LIVE=1 and its "
+                    "explicit artifact env var\n",
+                    sc->name, sc->name);
+        if (ledger != nullptr) ledger->record(sc->name, Outcome::kDeferredLive);
     }
 }
 
