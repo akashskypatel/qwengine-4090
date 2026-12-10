@@ -8,7 +8,9 @@ This directory is the durable review authority for the RTX 4090 roadmap. Every s
 | T00 / T00-R01 (reviewed 252c6f7) | Accepted with assigned follow-ups; [evidence](../../evidence/T00-R01/summary.md) and [carry-forward](carry-forward.md) |
 | QA01 (reviewed 6728af6) | Changes requested; original eight findings preserved in [carry-forward](carry-forward.md) and [R01A review](QA01-R01A-review.md) |
 | [QA01-R01A review](QA01-R01A-review.md) | Partial core source acceptance; QA01 parent IN REVIEW; R01B/C/D required |
-| [Current implementation handoff](QA01-next-handoff.md) | R01B next; independent P0 R01D eligible; R01C subsequent; consolidated QA01 verification after all |
+| [Original B/C/D implementation handoff](QA01-next-handoff.md) | Historical detailed acceptance criteria, still normative where not superseded |
+| [QA01-R01B review](QA01-R01B-review.md) | Core oracle and synthetic numerical evidence accepted; bounded fixture/mock follow-up required |
+| [Current implementation handoff](QA01-R01B-next-handoff.md) | R01D next (P0), B-R02 then C; consolidated QA01 only after all pass |
 
 [Carry-forward findings register](carry-forward.md) | [Roadmap backlog](../roadmap/backlog.md) | [Execution policy](../roadmap/execution.md).
 

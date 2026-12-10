@@ -37,7 +37,7 @@ All independent review reports and implementation-agent handoffs must be committ
 
 Every story's required edge cases are part of its acceptance contract. The implementation agent must implement and execute the applicable PRE-LIVE subcases against production code, not copied arithmetic or markers alone; any actual model-dependent tests remain DEFERRED-LIVE. Any in-scope unaddressed finding, unexplained intermittent numerical failure, missing fixture/assertion, artifact drift or unapproved test exclusion blocks BUILD VERIFIED. Child reviews must close before the parent is accepted; record approved scope exclusions separately. A failure can be attributed to environment only by controlled reproduction isolating the cause; never select a passing run over a failing repetition.
 
-Current QA01 gate: R01A core source repairs partially accepted; R01B, R01C and R01D are required child remediation turns, plus R01A proof follow-ups assigned in the review/handoff. QA01 stays IN REVIEW; T00 remains BUILD VERIFIED. [Current review](../reviews/QA01-R01A-review.md) and [next handoff](../reviews/QA01-next-handoff.md) govern the next work. No model load before QA04.
+Current QA01 gate: R01A core and R01B core oracle/numerical evidence partially accepted; R01D P0 next, R01B-R02 bounded fixture/mock follow-up, then R01C and consolidated regression. QA01 IN REVIEW; T00 BUILD VERIFIED. [Current review](../reviews/QA01-R01B-review.md) and [next handoff](../reviews/QA01-R01B-next-handoff.md) govern the next work; original B/C/D criteria remain normative. No model load before QA04.
 
 ## Definition of ready / build verified / done
 

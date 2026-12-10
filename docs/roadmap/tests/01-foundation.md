@@ -35,7 +35,7 @@ These are planned tests, not results. All start NOT RUN. **PRE-LIVE** cases are 
 
 ## QA01 — Make host/GPU/fixture test outcomes explicit
 
-**Additional mandatory child acceptance:** [QA01-R01A review](../../reviews/QA01-R01A-review.md) and [QA01 child handoff](../../reviews/QA01-next-handoff.md) define the B/C/D test cases and the carried R01A proof obligations. All B/C/D model-free assertions and a complete consolidated PRE-LIVE run must pass before QA01-V00/V01 may be signed off. Missing fixtures or intermittent numerical mismatches are not pass. QA01-V02 stays DEFERRED-LIVE.
+**Additional mandatory child acceptance:** [R01A review](../../reviews/QA01-R01A-review.md), [original B/C/D handoff](../../reviews/QA01-next-handoff.md), [R01B review](../../reviews/QA01-R01B-review.md) and [current handoff](../../reviews/QA01-R01B-next-handoff.md) define B/C/D, B2-01..B2-04 and C-08 and carried proof obligations. All applicable PRE-LIVE child assertions and complete consolidated regression must pass before QA01-V00/V01 sign-off; no missing fixture, unexplained numerical mismatch, mock substitution or ignored failed result. QA01-V02 DEFERRED-LIVE.
 
 ### QA01-V00
 
