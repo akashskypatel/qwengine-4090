@@ -428,16 +428,21 @@ int main(int argc, char** argv) {
          "fixture is BLOCKED, never PASS; the parser enforces the exact mandatory six-case "
          "inventory — QA01-R01B-R02 / B-R02-01)"},
         {"vision_fixture_mock", qa01::Phase::kPreLive,
-         "PRE_LIVE mock qualification (QA01-R01B-R02 / B-R02-03): the synthetic legacy golden "
-         "fixture (QWENGINE_VISION_GOLDEN) is validated by the shared typed boundary and handed "
-         "to an injected host mock exactly once; no model artifact is opened, the FINAL_LIVE "
-         "gate is never called and QWENGINE_MODEL_DIR is never read"},
+         "PRE_LIVE mock qualification (QA01-R01B-R02 / B-R02-03; role-separated QA01-R01C-A / "
+         "C-10a): the synthetic legacy golden fixture (QWENGINE_VISION_MOCK_GOLDEN — the MOCK role "
+         "channel; the real-role QWENGINE_VISION_GOLDEN is never read here) is validated by the "
+         "shared typed boundary and handed to an injected host mock exactly once; no model artifact "
+         "is opened, the FINAL_LIVE gate is never called and QWENGINE_MODEL_DIR is never read; NOT "
+         "part of default dispatch — independently selectable only"},
         {"vision_weights", qa01::Phase::kFinalLive,
          "image/video ViT encode vs golden with real vision weights; FINAL_LIVE: explicit "
          "--subcase + QWENGINE_ALLOW_FINAL_LIVE=1 + QWENGINE_MODEL_DIR + QWENGINE_VISION_GOLDEN "
-         "(golden validated host-side by the shared typed boundary before any CUDA context). "
-         "Mock substitution (QWENGINE_QA01_MOCK_LOADER, any value) is REFUSED under this "
-         "identity — mock qualification belongs to the PRE_LIVE vision_fixture_mock subcase"},
+         "(real-role golden). Real execution is CLOSED until the QA04 freeze authorization contract "
+         "exists (QA01-R01C-B / C-07): allow flag + path is env-only authorization and is refused "
+         "(QA01-FINAL-CLOSED) before any fixture/artifact/loader access. Mock-flag PRESENCE "
+         "(QWENGINE_QA01_MOCK_LOADER set to ANY value INCLUDING the empty string) is refused "
+         "first — a malformed mock option never falls back to real mode; mock qualification "
+         "belongs to the PRE_LIVE vision_fixture_mock subcase"},
     };
     const std::string sel = qa01::select_subcase(argc, argv, kSubcases);
     // QA01-R01A (review finding R01): default dispatch is structurally
@@ -509,8 +514,11 @@ int main(int argc, char** argv) {
     // never reaches a real loader — even under a contaminated environment —
     // and an invalid fixture yields ZERO mock callbacks.
     if (want("vision_fixture_mock")) {
+        // QA01-R01C-A (C-10a): the MOCK role channel — QWENGINE_VISION_MOCK_GOLDEN.
+        // The real-role QWENGINE_VISION_GOLDEN is never read here: a mock result
+        // can never consume the real reference channel and vice versa.
         const qa01::FixtureResult f =
-            qa01::gate_fixture("vision_fixture_mock", "QWENGINE_VISION_GOLDEN");
+            qa01::gate_fixture("vision_fixture_mock", "QWENGINE_VISION_MOCK_GOLDEN");
         if (f.decision == qa01::FixtureDecision::kExecute) {
             const qa01::GoldenValidation v = qa01::validate_golden_fixture(f.path);
             if (!v.ok) {
@@ -540,48 +548,50 @@ int main(int argc, char** argv) {
     }
 
     if (want("vision_weights")) {
-        const qa01::GateResult g =
-            qa01::gate_final_live("vision_weights", "QWENGINE_MODEL_DIR");
-        if (g.decision == qa01::GateDecision::kRefused) {
+        // QA01-R01C-A (C-10a / finding B2-C01): mock-flag PRESENCE is checked
+        // FIRST — before the gate, before any fixture resolution and before any
+        // loader. Presence means getenv != NULL: the empty string, whitespace,
+        // "0", "1" and malformed values are ALL refused (the old env_set
+        // empty-is-unset check would fall through to real mode — the B2-C01
+        // defect). Zero mock callbacks, no fixture resolved, no loader invoked,
+        // never PASS. Mock qualification lives exclusively in the PRE_LIVE
+        // vision_fixture_mock subcase.
+        if (qa01::env_present("QWENGINE_QA01_MOCK_LOADER")) {
+            const char* mock_raw = std::getenv("QWENGINE_QA01_MOCK_LOADER");
+            std::fprintf(stderr,
+                         "FAIL(guard): vision_weights — QWENGINE_QA01_MOCK_LOADER is set (%s): "
+                         "mock substitution is refused under the FINAL_LIVE identity for ANY value "
+                         "including empty/whitespace/malformed (a real qualification may never PASS "
+                         "on a mock callback alone, and a malformed mock option must never fall "
+                         "back to real mode; mock qualification belongs to the PRE_LIVE "
+                         "vision_fixture_mock subcase). Zero mock callbacks, no fixture resolved, "
+                         "no loader invoked.\n",
+                         (mock_raw != nullptr && mock_raw[0] != '\0') ? mock_raw : "(empty)");
             ledger.record("vision_weights", qa01::Outcome::kFailed);
-        } else if (g.decision == qa01::GateDecision::kDeferredLive) {
-            ledger.record("vision_weights", qa01::Outcome::kDeferredLive);
-        } else if (g.decision == qa01::GateDecision::kBlocked) {
-            ledger.record("vision_weights", qa01::Outcome::kBlocked);
         } else {
-            // kExecute: authorized.
-            // QA01-R01B-R02 (B-R02-03): mock substitution is REFUSED under the
-            // FINAL_LIVE identity. The pre-R02 mock branch could record
-            // `vision_weights` kExecuted with zero encoder/real-golden
-            // assertions — the same FINAL_LIVE test identity returning rc=0 on
-            // a mock callback alone (a false green). Now ANY
-            // QWENGINE_QA01_MOCK_LOADER value fails closed here: "1" is a mock
-            // request under a real-qualification identity (refused), any other
-            // value is a malformed option (refused — never a fallback to real
-            // mode). Zero mock callbacks, no fixture resolved, no loader
-            // invoked, never PASS. Mock qualification lives exclusively in
-            // the PRE_LIVE vision_fixture_mock subcase.
-            std::string mock_flag;
-            if (qa01::env_set("QWENGINE_QA01_MOCK_LOADER", &mock_flag)) {
-                std::fprintf(stderr,
-                             "FAIL(guard): vision_weights — QWENGINE_QA01_MOCK_LOADER=%s: mock "
-                             "substitution is refused under the FINAL_LIVE identity%s (a real "
-                             "qualification may never PASS on a mock callback alone; mock "
-                             "qualification belongs to the PRE_LIVE vision_fixture_mock "
-                             "subcase). Zero mock callbacks, no fixture resolved, no loader "
-                             "invoked.\n",
-                             mock_flag.c_str(),
-                             mock_flag == "1"
-                                 ? ""
-                                 : " (malformed mock option — fail closed, never a fallback to "
-                                   "real mode)");
+            const qa01::GateResult g =
+                qa01::gate_final_live("vision_weights", "QWENGINE_MODEL_DIR");
+            if (g.decision == qa01::GateDecision::kRefused ||
+                g.decision == qa01::GateDecision::kClosed) {
+                // kRefused: fail-closed refusal (artifact path without the
+                // allow flag). kClosed (QA01-R01C-A / C-10a): allow flag + path
+                // is env-only authorization; real execution stays CLOSED until
+                // the freeze contract (C-07 / C-B) — the gate printed the
+                // QA01-FINAL-CLOSED diagnostic. Either way: no fixture
+                // resolved, no loader invoked, never PASS.
                 ledger.record("vision_weights", qa01::Outcome::kFailed);
+            } else if (g.decision == qa01::GateDecision::kDeferredLive) {
+                ledger.record("vision_weights", qa01::Outcome::kDeferredLive);
+            } else if (g.decision == qa01::GateDecision::kBlocked) {
+                ledger.record("vision_weights", qa01::Outcome::kBlocked);
             } else {
-                // Real mode: the golden fixture is resolved HERE, independently
-                // of mrope_parity (R02), and validated host-side by the shared
-                // typed boundary (B-R02-02) BEFORE any CUDA context. The
-                // instrumented boundary marker (R01) is printed only when real
-                // access is actually entered — never for a refused mock.
+                // kExecute: DORMANT since QA01-R01C-A — gate_final_live no
+                // longer returns kExecute (it returns kClosed for allow+path):
+                // real execution is closed until the QA04 freeze authorization
+                // contract (C-07 / QA01-R01C-B) replaces this branch with the
+                // freeze check. Unreachable until then; kept as the documented
+                // re-wiring point. The mock check above already ran, so this
+                // branch never needs its own mock handling.
                 qa01::note_boundary("vision_weights", "QWENGINE_MODEL_DIR", g.path);
                 model_dir = g.path;
                 const qa01::FixtureResult f =

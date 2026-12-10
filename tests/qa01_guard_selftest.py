@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """QA01: negative-guard + phase-isolation selftest for the fail-closed FINAL_LIVE
-model guards and the structural phase dispatch (tests/qa01_guards.h) in the
-mixed-suite test executables.
+model guards, the freeze closure and the structural phase dispatch
+(tests/qa01_guards.h) in the mixed-suite test executables.
 
 Black-box by construction: every case runs a built test executable as a
 subprocess with controlled environment and asserts the exit status plus
@@ -17,78 +17,78 @@ Review requirements covered (QA01-R01A — findings R01/R02/R03):
     * a CONTAMINATED environment (allow flag + fake artifact path) cannot make
       a default (PRE_LIVE) invocation reach a real artifact loader: the
       QA01-BOUNDARY marker must be absent and the suite must structurally
-      defer its FINAL_LIVE subcases (QA01-DEFERRED-LIVE notes);
-    * an explicitly selected, authorized FINAL_LIVE subcase DOES reach the
-      instrumented boundary (QA01-BOUNDARY present) — proven with fake/mock
-      paths, never real weights.
-
-  R02 (per-subcase fixture resolution):
-    * an explicitly selected vision_weights resolves its own golden-fixture
-      requirement independently of mrope_parity selection (the boundary case
-      below proves the resolution path is reached with a valid env config).
+      defer its FINAL_LIVE subcases (QA01-DEFERRED-LIVE notes).
 
   R03 (accurate outcomes — no false-green qualification):
     * an explicitly selected FINAL_LIVE subcase without authorization records
-      a visible DEFERRED-LIVE outcome (exit 0 + QA01-DEFERRED-LIVE token, so
-      the registered CTest entry is Skipped via SKIP_REGULAR_EXPRESSION — never Passed);
+      a visible DEFERRED-LIVE outcome with the RESERVED skip exit code 3
+      (QA01-R01C-A / C-02 — never exit 0, never an output-regex skip);
     * an authorized selection with a missing mandatory artifact path is
       BLOCKED (exit 2), never PASS;
     * a missing mandatory fixture in a PRE_LIVE subcase is BLOCKED (exit 2),
       never PASS; a provided-but-missing fixture path is a hard FAIL; a
       malformed fixture fails before any GPU execution.
 
-Review requirements covered (QA01-R01B — findings R04/R08; B-01..B-05):
+Review requirements covered (QA01-R01B / R01B-R02 — B-03/B-04/B-05, B-R02-01..03):
+the full malformed-oracle class matrix (host-only, exact exit 1), the mock
+boundary (FINAL_LIVE mock substitution refused; PRE_LIVE vision_fixture_mock
+exactly-once / zero-callback) and independent dispatch (valid oracle under a
+contaminated environment still PASSes the PRE_LIVE subcases with zero FINAL_LIVE
+callbacks).
 
-  B-03 (robust parser): every malformed oracle-fixture class is rejected with
-    an explicit diagnostic and a nonzero exit, host-only (the bounded parser in
-    tests/qa01_mrope_oracle.h validates before any CUDA allocation): bad magic,
-    truncation, trailing bytes, zero/short sequence (< 62), rotary_dim != 64,
-    grid/count mismatch, overflow values, non-finite references, and inv_freq
-    deviation from the documented formula. QA01-R01B-R02 (B-R02-01 / B2-01)
-    extends the classes: INT32_MIN/MAX rope_delta (widen-before-negate),
-    effective rotation positions outside [0, 2^24), zero/oversized grid extents
-    and multiplication-overflow attempts (per-factor bounds), inconsistent
-    canonical fields (qsa split / grid logical_pos / grid rope_delta), and the
-    exact mandatory six-case inventory violations (aligned-only split, altered
-    delta, missing mandatory id, duplicate id).
+Review requirements covered (QA01-R01C-A — C-01/02/03/09a/b/10a; findings
+A-04/A-05, D-C01/D-C02, B2-C01/B2-C03):
 
-  B-04 (mock boundary) — SUPERSEDED by QA01-R01B-R02 (B-R02-03 / B2-03): mock
-    substitution under the FINAL_LIVE vision_weights identity is REFUSED. Any
-    QWENGINE_QA01_MOCK_LOADER value fails closed (zero mock callbacks, no
-    fixture resolved, no loader invoked, never PASS); a mock request without
-    the allow flag is still refused by the gate first. Mock qualification lives
-    in the DISTINCT PRE_LIVE vision_fixture_mock subcase: the synthetic legacy
-    golden fixture is validated by the shared typed boundary
-    (tests/qa01_golden_fixture.h) and handed to the injected host mock exactly
-    once (QA01-MOCK-ASSERT:* individual assertion IDs + QA01-MOCK-CALLS=1);
-    invalid or absent fixtures yield ZERO callbacks; structural PRE_LIVE has no
-    model access even under a contaminated environment.
+  C-03 (full argv validation): unknown, duplicate, conflicting, trailing,
+    missing or empty arguments — and --help/--list-subcases combined with
+    anything — are refused with exit 1 and an exact diagnostic BEFORE any
+    callback, fixture access or GPU use (the old parser returned at the first
+    --subcase match and never saw trailing/duplicate flags). Positive
+    --help/--list-subcases remain exclusive informational modes (exit 0).
 
-  B-R02-02 (bounded typed golden boundary, QA01-R01B-R02): the legacy golden
-    fixture is validated by ONE shared pure-host typed routine (header
-    completeness, bounded counts, grid/merge relationships, exact payload size,
-    finite values) before any resize, GPU use or loader; the real-path case
-    below proves a malformed golden fails before GPU execution.
+  C-02 (reserved skip return code, not output regex): an explicit FINAL_LIVE
+    deferral exits with the reserved code 3 (the registered CTest entry's
+    SKIP_RETURN_CODE 3 maps it to Skipped — never Passed); a synthetic CTest
+    fixture proves the old skip token in a path or error message with exit 1/2
+    is reported FAILED, never Skipped; the live registry audit proves no entry
+    carries SKIP_REGULAR_EXPRESSION/DISABLED/ENVIRONMENT/DEPENDS and exactly
+    the FINAL_LIVE subcase entries carry SKIP_RETURN_CODE 3.
 
-  B-05 (independent dispatch): embed_inject and mrope_parity are independently
-    selectable; a valid oracle under a contaminated environment still PASSes the
-    PRE_LIVE subcases with zero FINAL_LIVE callbacks; embed_inject alone PASSes
-    with no fixture at all.
+  C-10a (freeze closure + mock presence + role separation; B2-C01):
+    * allow flag + artifact path is ENV-ONLY authorization: every mixed suite
+      refuses it with QA01-FINAL-CLOSED BEFORE any fixture resolution,
+      artifact open or loader call — QA01-BOUNDARY is absent from EVERY
+      C-A invocation (the old boundary-reach cases are superseded);
+    * QWENGINE_QA01_MOCK_LOADER PRESENCE under the real vision identity is
+      refused for ANY value — empty, whitespace, "0", "1" and malformed —
+      before the gate and before any fixture resolution (env_set's
+      empty-is-unset semantics would fall through to real mode: the B2-C01
+      defect); zero mock callbacks in every case;
+    * mock/real fixture role separation: the PRE_LIVE vision_fixture_mock
+      subcase consumes QWENGINE_VISION_MOCK_GOLDEN (the MOCK role) and never
+      the real-role QWENGINE_VISION_GOLDEN; a mock-role fixture can never
+      authorize or substitute the real identity.
 
-GPU note: every guard/refusal/blocked/deferred/parse/mock case is host-only (no
-CUDA context is created before the gates pass; the parser rejections, the golden
-validation rejections and the mock-boundary cases never reach a CUDA call — the
-vision_fixture_mock subcase completes entirely in the host-only phase). Two
-default-dispatch structural-isolation cases execute the suites' model-free
-PRE_LIVE subcases (synthetic CUDA kernels) on the qualification GPU so the
-FINAL_LIVE loader's unreachability is proven from real default-dispatch output:
-loop (its PRE_LIVE subcases) and vision_mrope (embed_inject). The vision case
-stays exit-code robust: with a GPU, embed executes while mrope_parity stays
-BLOCKED (no oracle in that case's env) => exit 2; without a GPU both are
-BLOCKED => exit 2. They touch no real artifact; the loop case asserts isolation
-without asserting the suite's exit code (a pre-existing loop workspace_entry
-GPU transient is tracked by the loop CTest entry, R01C scope), and the vision
-case asserts exit 2 which holds with or without a GPU.
+  C-09a/b (prior D obligations): every negative child runs from an explicitly
+    sanitized environment (all artifact/fixture/allow/mock vars removed —
+    GUARD_ENV_VARS, mirrored from tests/qa01_pre_live.sh); exact refusal 1 /
+    blocked 2 / deferred 3 on dummy cases; the loop host-only oracle_negative
+    dispatch is proven with exact outcomes under contamination (a math-only
+    oracle is not a dispatch test); the loop default-contamination case no
+    longer accepts any exit (the accepted R01D fix makes it deterministic).
+
+GPU note: every guard/refusal/blocked/deferred/parse/mock/argv case is
+host-only (no CUDA context is created before the gates pass; the parser
+rejections, the golden validation rejections, the argv rejections and the
+mock-boundary cases never reach a CUDA call). Two default-dispatch
+structural-isolation cases execute the suites' model-free PRE_LIVE subcases
+(synthetic CUDA kernels) on the qualification GPU so the FINAL_LIVE loader's
+unreachability is proven from real default-dispatch output: loop (its PRE_LIVE
+subcases — with the accepted R01D fix the deterministic outcome under
+contamination is rc=0 + PASS; a host without a CUDA device fails this case
+loudly, never silently) and vision_mrope (embed executes while mrope_parity
+stays BLOCKED without an oracle => exit 2 — robust with or without a GPU).
+They touch no real artifact.
 
 Usage (registered by tests/CMakeLists.txt with --tests-dir pointing at the
 build's test-executable directory and --generator pointing at the independent
@@ -98,14 +98,17 @@ MRoPE reference script):
         --generator tests/qa01_mrope_reference.py
 
 Exit status: 0 = all cases behaved as expected, 1 = any case misbehaved or a
-required executable/fixture is missing (explicit — never a silent pass).
+required executable/fixture/tool is missing (explicit — never a silent pass).
 """
 
 import argparse
+import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 CASES_RUN = 0
@@ -113,13 +116,15 @@ CASES_FAILED = 0
 
 # Every QWENGINE_* variable the guards consult; each case starts from an
 # environment with ALL of them removed (pre-live env hygiene, mirrored from
-# tests/qa01_pre_live.sh).
+# tests/qa01_pre_live.sh; QA01-R01C-A / C-09a: the role-separated mock golden
+# QWENGINE_VISION_MOCK_GOLDEN is part of the sanitized set).
 GUARD_ENV_VARS = (
     "QWENGINE_ALLOW_FINAL_LIVE",
     "QWENGINE_MODEL_DIR",
     "QWENGINE_LOOP_ADAPTER_DIR",
     "QWENGINE_TOKENIZER_DIR",
     "QWENGINE_VISION_GOLDEN",
+    "QWENGINE_VISION_MOCK_GOLDEN",
     "QWENGINE_VISION_MROPE_ORACLE",
     "QWENGINE_QA01_MOCK_LOADER",
 )
@@ -157,6 +162,11 @@ B03_NEGATIVE_MODES = (
     ("nonfinite-inf", "non-finite"),
 )
 
+# Markers that must be ABSENT from every refused invocation: nothing executed,
+# no boundary entered, no mock callback, no deferral record.
+NO_EXECUTION_MARKERS = ["PASS test_", "QA01-BOUNDARY", "QA01-MOCK", "QA01-DEFERRED-LIVE",
+                        "QA01-FINAL-CLOSED", "BLOCKED"]
+
 
 def clean_env(extra=None):
     env = {k: v for k, v in os.environ.items() if k not in GUARD_ENV_VARS}
@@ -180,7 +190,7 @@ def stream_run(args, env):
 
 def case(name, exe_args, env_extra, expect_rc, expect_substr=None, expect_absent=None):
     """expect_rc: 0, "nonzero", "any" (do not assert the exit code), or an
-    exact exit code (e.g. 2 for BLOCKED).
+    exact exit code (e.g. 2 for BLOCKED, 3 for the reserved skip).
     expect_substr: a string or list of strings that must ALL appear in the
     combined output. expect_absent: a string or list of strings that must
     NONE appear (e.g. the loader boundary marker under contamination)."""
@@ -212,6 +222,18 @@ def case(name, exe_args, env_extra, expect_rc, expect_substr=None, expect_absent
         print(f"ok   case {name!r}")
 
 
+def check(name, ok, details=""):
+    """Custom case (registry audit, synthetic CTest fixture): the caller does
+    the work and asserts; the accounting matches case()."""
+    global CASES_RUN, CASES_FAILED
+    CASES_RUN += 1
+    if ok:
+        print(f"ok   case {name!r}")
+    else:
+        CASES_FAILED += 1
+        print(f"FAIL case {name!r}: {details}")
+
+
 def gen_fixture(generator, out_path, negative=None, golden=False, golden_negative=None):
     """Run the independent MRoPE reference generator to produce a fixture
     (QWMO oracle by default; the synthetic LEGACY golden with golden=True —
@@ -234,6 +256,128 @@ def gen_fixture(generator, out_path, negative=None, golden=False, golden_negativ
     return True
 
 
+def registry_audit(tests_dir):
+    """C-02 live-registry property audit (ctest enumeration only — nothing is
+    executed): no entry may carry SKIP_REGULAR_EXPRESSION/DISABLED/ENVIRONMENT/
+    DEPENDS; exactly the FINAL_LIVE-labeled entries carry SKIP_RETURN_CODE 3;
+    PRE_LIVE entries never carry a skip code. Returns (ok, details)."""
+    build_dir = Path(tests_dir).parent
+    ctest = shutil.which("ctest")
+    if not ctest:
+        return False, ("ctest not found on PATH — the live-registry audit cannot run "
+                       "(missing required test infrastructure is explicit — never a silent pass)")
+    proc = subprocess.run([ctest, "--test-dir", str(build_dir), "--show-only=json-v1"],
+                          capture_output=True, text=True, timeout=120)
+    if proc.returncode != 0:
+        return False, f"ctest enumeration exited {proc.returncode}: {proc.stderr.strip()}"
+    try:
+        data = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        return False, f"cannot parse ctest JSON: {exc}"
+    tests = data.get("tests") if isinstance(data, dict) else None
+    if not isinstance(tests, list) or not tests:
+        return False, "registry has no tests list"
+    forbidden = ("SKIP_REGULAR_EXPRESSION", "DISABLED", "ENVIRONMENT", "DEPENDS")
+    problems = []
+    final_live = 0
+    for t in tests:
+        name = t.get("name", "?")
+        props = {p.get("name"): p.get("value") for p in (t.get("properties") or [])
+                 if isinstance(p, dict)}
+        labels = set()
+        lv = props.get("LABELS")
+        if isinstance(lv, list):
+            labels = {str(x) for x in lv}
+        elif lv is not None:
+            labels = {str(lv)}
+        for prop in forbidden:
+            if prop in props:
+                problems.append(f"{name!r} carries forbidden property {prop}")
+        has_skip = "SKIP_RETURN_CODE" in props
+        if "FINAL_LIVE" in labels:
+            final_live += 1
+            if not has_skip or str(props["SKIP_RETURN_CODE"]) != "3":
+                problems.append(f"{name!r} (FINAL_LIVE) must carry SKIP_RETURN_CODE 3, "
+                                f"got {props.get('SKIP_RETURN_CODE')!r}")
+        elif has_skip:
+            problems.append(f"{name!r} (not FINAL_LIVE) carries SKIP_RETURN_CODE "
+                            f"{props['SKIP_RETURN_CODE']!r} — a PRE_LIVE entry must never skip")
+    if final_live == 0:
+        problems.append("no FINAL_LIVE entry found in the registry")
+    return (not problems), ("; ".join(problems) if problems else
+                            f"{len(tests)} entries audited, {final_live} FINAL_LIVE with "
+                            f"SKIP_RETURN_CODE 3")
+
+
+def ctest_skip_fixture(td, ctest, cmake):
+    """C-02 synthetic CTest fixture: a mini project proving the CTest result
+    semantics directly —
+      * the OLD skip token in a test's ERROR OUTPUT with exit 1/2 => FAILED
+        (never Skipped — the old SKIP_REGULAR_EXPRESSION masked exactly this);
+      * the OLD skip token in a test's PATH with exit 1 => FAILED;
+      * exit 3 WITH SKIP_RETURN_CODE 3 => Skipped (the reserved mechanism);
+      * exit 1/2 without any skip property => FAILED.
+    Returns (ok, details)."""
+    proj = Path(td) / "ctest_fixture"
+    proj.mkdir()
+    (proj / "token_fail.py").write_text(
+        "import sys\nsys.stderr.write('QA01-DEFERRED-LIVE token inside an error message\\n')\n"
+        "sys.exit(1)\n", encoding="utf-8")
+    (proj / "token_fail2.py").write_text(
+        "import sys\nsys.stderr.write('QA01-DEFERRED-LIVE token inside an error message\\n')\n"
+        "sys.exit(2)\n", encoding="utf-8")
+    # The old skip token in the test's PATH (script filename), exit 1.
+    (proj / "QA01-DEFERRED-LIVE_path.py").write_text(
+        "import sys\nsys.exit(1)\n", encoding="utf-8")
+    (proj / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.20)\n"
+        "project(qa01_ctest_fixture C)\n"
+        "enable_testing()\n"
+        "add_test(NAME tokfail_1 COMMAND \"" + sys.executable + "\" \"" +
+        str(proj / "token_fail.py") + "\")\n"
+        "add_test(NAME tokfail_2 COMMAND \"" + sys.executable + "\" \"" +
+        str(proj / "token_fail2.py") + "\")\n"
+        "add_test(NAME tokfail_path COMMAND \"" + sys.executable + "\" \"" +
+        str(proj / "QA01-DEFERRED-LIVE_path.py") + "\")\n"
+        "add_test(NAME tokdefer COMMAND \"" + sys.executable +
+        "\" -c \"import sys; sys.exit(3)\")\n"
+        "set_tests_properties(tokdefer PROPERTIES SKIP_RETURN_CODE 3)\n",
+        encoding="utf-8")
+    cfg = subprocess.run([cmake, "-S", str(proj), "-B", str(proj / "build")],
+                         capture_output=True, text=True, timeout=300)
+    if cfg.returncode != 0:
+        return False, f"fixture cmake configure failed: {cfg.stderr.strip()}"
+    junit = proj / "results.xml"
+    run = subprocess.run([ctest, "--test-dir", str(proj / "build"),
+                          "--output-junit", str(junit)],
+                         capture_output=True, text=True, timeout=300)
+    if not junit.is_file():
+        return False, (f"ctest run produced no junit report (rc={run.returncode}): "
+                       f"{run.stdout[-400:]} {run.stderr[-400:]}")
+    try:
+        root = ET.parse(junit).getroot()
+    except ET.ParseError as exc:
+        return False, f"cannot parse junit report: {exc}"
+    results = {}
+    for tc in root.iter("testcase"):
+        name = tc.get("name")
+        if tc.find("failure") is not None:
+            results[name] = "Failed"
+        elif tc.find("skipped") is not None:
+            results[name] = "Skipped"
+        elif tc.find("error") is not None:
+            results[name] = "Error"
+        else:
+            results[name] = "Passed"
+    problems = []
+    for name, expect in (("tokfail_1", "Failed"), ("tokfail_2", "Failed"),
+                         ("tokfail_path", "Failed"), ("tokdefer", "Skipped")):
+        if results.get(name) != expect:
+            problems.append(f"{name}: got {results.get(name)!r}, expected {expect!r}")
+    return (not problems), ("; ".join(problems) if not problems else
+                            f"results: {results}")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="QA01 fail-closed guard + structural phase-isolation negative tests")
@@ -245,7 +389,8 @@ def main():
     args = parser.parse_args()
 
     exes = {}
-    for name in ("test_loop", "test_vision_mrope", "test_text_and_spec"):
+    for name in ("test_loop", "test_vision_mrope", "test_text_and_spec",
+                 "qa01_oracle_host_test"):
         path = find_exe(args.tests_dir, name)
         if path is None:
             print(f"FAIL: required test executable {name} not found in {args.tests_dir} "
@@ -294,58 +439,73 @@ def main():
         case("loop: adapter path without allow flag is refused",
              [exes["test_loop"], "--subcase", "loop_weights_real"],
              {"QWENGINE_LOOP_ADAPTER_DIR": str(fake_adapter)},
-             expect_rc="nonzero", expect_substr="refusing",
+             expect_rc=1, expect_substr="refusing",
              expect_absent="QA01-BOUNDARY")
         case("vision: model dir without allow flag is refused",
              [exes["test_vision_mrope"], "--subcase", "vision_weights"],
              {"QWENGINE_MODEL_DIR": str(fake_model)},
-             expect_rc="nonzero", expect_substr="refusing",
+             expect_rc=1, expect_substr="refusing",
              expect_absent="QA01-BOUNDARY")
         case("text: tokenizer dir without allow flag is refused",
              [exes["test_text_and_spec"], "--subcase", "frontend"],
              {"QWENGINE_TOKENIZER_DIR": str(fake_tokenizer)},
-             expect_rc="nonzero", expect_substr="refusing",
+             expect_rc=1, expect_substr="refusing",
              expect_absent="QA01-BOUNDARY")
 
         # ---- B. explicit DEFERRED-LIVE: no artifact path (recorded outcome;
-        #      exit 0 + token => the registered CTest entry is Skipped, never
-        #      Passed; the boundary marker must be absent) ----
-        case("loop: no artifact path => explicit DEFERRED-LIVE (recorded, not PASS-as-executed)",
+        #      RESERVED skip exit code 3 — QA01-R01C-A / C-02: the registered
+        #      CTest entry's SKIP_RETURN_CODE 3 maps it to Skipped, never
+        #      Passed; exit 1/2 is never skipped even if the token appears in
+        #      output; the boundary marker must be absent) ----
+        case("loop: no artifact path => explicit DEFERRED-LIVE, reserved skip exit 3",
              [exes["test_loop"], "--subcase", "loop_weights_real"],
              None,
-             expect_rc=0, expect_substr="QA01-DEFERRED-LIVE",
+             expect_rc=3, expect_substr="QA01-DEFERRED-LIVE",
              expect_absent="QA01-BOUNDARY")
-        case("vision: no artifact path => explicit DEFERRED-LIVE (recorded, not PASS-as-executed)",
+        case("vision: no artifact path => explicit DEFERRED-LIVE, reserved skip exit 3",
              [exes["test_vision_mrope"], "--subcase", "vision_weights"],
              None,
-             expect_rc=0, expect_substr="QA01-DEFERRED-LIVE",
+             expect_rc=3, expect_substr="QA01-DEFERRED-LIVE",
              expect_absent="QA01-BOUNDARY")
-        case("text: no artifact path => explicit DEFERRED-LIVE (recorded, not PASS-as-executed)",
+        case("text: no artifact path => explicit DEFERRED-LIVE, reserved skip exit 3",
              [exes["test_text_and_spec"], "--subcase", "frontend"],
              None,
-             expect_rc=0, expect_substr="QA01-DEFERRED-LIVE",
+             expect_rc=3, expect_substr="QA01-DEFERRED-LIVE",
              expect_absent="QA01-BOUNDARY")
 
         # ---- C. STRUCTURAL ISOLATION (R01): a contaminated environment
-        #      (allow flag + fake artifact path) cannot make a default (PRE_LIVE)
-        #      invocation reach a real artifact loader: no QA01-BOUNDARY marker,
-        #      FINAL_LIVE subcases structurally deferred, PRE_LIVE subcases run.
-        # Isolation is asserted without asserting the suite's exit code: the
-        # structural-deferral note proves default dispatch started and deferred
-        # loop_weights_real, and the absent boundary proves the FINAL_LIVE
-        # loader was never reached. Loop's PRE_LIVE subcase health is the loop
-        # CTest entry's concern; the host-only text case below still asserts
-        # full rc=0 + PASS under contamination. The vision case asserts exit 2,
-        # robust with or without a GPU: with a GPU embed executes while
-        # mrope_parity stays BLOCKED (no oracle in this case's env); without a
-        # GPU both are BLOCKED — either way mrope_parity BLOCKED => exit 2.
+        #      (allow flag + fake artifact path + mock markers) cannot make a
+        #      default (PRE_LIVE) invocation reach a real artifact loader: no
+        #      QA01-BOUNDARY marker, FINAL_LIVE subcases structurally deferred,
+        #      PRE_LIVE subcases run.
+        # The loop case asserts the EXACT deterministic outcome (QA01-R01C-A /
+        # C-09b / D-C02: the old "any" expectation is replaced — the accepted
+        # R01D fix makes loop's PRE_LIVE subcases deterministic on the
+        # qualification GPU; a host without a CUDA device fails this case
+        # loudly, never silently). The vision case asserts exit 2, robust with
+        # or without a GPU: with a GPU embed executes while mrope_parity stays
+        # BLOCKED (no oracle in this case's env); without a GPU both are
+        # BLOCKED — either way exit 2. ----
         case("loop: default dispatch + contaminated env never reaches the loader "
-             "(structural PRE_LIVE-only dispatch; isolation via deferred-note + "
-             "absent boundary, exit code not asserted)",
+             "(structural PRE_LIVE-only dispatch; exact rc=0 + PASS under the accepted "
+             "R01D fix; requires the qualification CUDA device)",
              [exes["test_loop"]],
-             {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_LOOP_ADAPTER_DIR": str(fake_adapter)},
-             expect_rc="any", expect_substr=["QA01-DEFERRED-LIVE"],
-             expect_absent="QA01-BOUNDARY")
+             {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_LOOP_ADAPTER_DIR": str(fake_adapter),
+              "QWENGINE_QA01_MOCK_LOADER": "1"},
+             expect_rc=0,
+             expect_substr=["PASS test_loop", "QA01-DEFERRED-LIVE"],
+             expect_absent=["QA01-BOUNDARY", "QA01-MOCK"])
+        # C-09b: the loop host-only negative control is a genuine dispatch test
+        # with exact outcomes — host-only (no CUDA), exact rc, zero callbacks,
+        # no boundary, no deferral record (explicit selection).
+        case("loop: oracle_negative host-only dispatch under full contamination => exact "
+             "rc=0, zero callbacks (C-09b: a math-only oracle is not a dispatch test)",
+             [exes["test_loop"], "--subcase", "oracle_negative"],
+             {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_LOOP_ADAPTER_DIR": str(fake_adapter),
+              "QWENGINE_QA01_MOCK_LOADER": "1"},
+             expect_rc=0,
+             expect_substr=["PASS test_loop", "executed: oracle_negative"],
+             expect_absent=["QA01-BOUNDARY", "QA01-MOCK", "QA01-DEFERRED-LIVE"])
         case("text: default dispatch + contaminated env never reaches the loader "
              "(structural PRE_LIVE-only dispatch)",
              [exes["test_text_and_spec"]],
@@ -355,39 +515,35 @@ def main():
         case("vision: default dispatch + contaminated env never reaches the vision loader "
              "(mrope_parity oracle fixture absent => BLOCKED, never PASS)",
              [exes["test_vision_mrope"]],
-             {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_MODEL_DIR": str(fake_model)},
+             {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_MODEL_DIR": str(fake_model),
+              "QWENGINE_QA01_MOCK_LOADER": "1", "QWENGINE_VISION_MOCK_GOLDEN": str(valid_golden)},
              expect_rc=2, expect_substr=["BLOCKED test_vision_mrope", "QA01-DEFERRED-LIVE"],
-             expect_absent="QA01-BOUNDARY")
+             expect_absent=["QA01-BOUNDARY", "QA01-MOCK"])
 
-        # ---- D. explicit FINAL_LIVE selection reaches the guarded boundary
-        #      (R01 acceptance: mocked paths only — never real weights) ----
-        case("loop: explicit subcase + allow flag + fake adapter dir => boundary reached, "
-             "loader fails on missing sidecars (not a guard refusal)",
+        # ---- D. FREEZE CLOSURE (QA01-R01C-A / C-10a / B2-C01): allow flag +
+        #      artifact path is ENV-ONLY authorization — every mixed suite
+        #      refuses it (QA01-FINAL-CLOSED) BEFORE any fixture resolution,
+        #      artifact open or loader call. The old boundary-reach cases are
+        #      SUPERSEDED: QA01-BOUNDARY must be absent and no loader diagnostic
+        #      may appear. ----
+        case("loop: allow flag + fake adapter dir => CLOSED refusal before any artifact "
+             "access (env-only authorization is not authorization)",
              [exes["test_loop"], "--subcase", "loop_weights_real"],
              {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_LOOP_ADAPTER_DIR": str(fake_adapter)},
-             expect_rc="nonzero", expect_substr=["QA01-BOUNDARY", "sidecars missing"],
-             expect_absent="refusing")
-        case("text: explicit subcase + allow flag + fake tokenizer dir => boundary reached, "
-             "loader fails on missing tokenizer.json (R02: fixture resolution per subcase)",
+             expect_rc=1, expect_substr="QA01-FINAL-CLOSED",
+             expect_absent=["QA01-BOUNDARY", "sidecars missing", "PASS test_loop"])
+        case("text: allow flag + fake tokenizer dir => CLOSED refusal before any fixture "
+             "access (C-10a)",
              [exes["test_text_and_spec"], "--subcase", "frontend"],
              {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_TOKENIZER_DIR": str(fake_tokenizer)},
-             expect_rc="nonzero", expect_substr=["QA01-BOUNDARY", "does not contain tokenizer.json"],
-             expect_absent="refusing")
-        case("vision: explicit subcase + allow flag + fake model dir, golden absent => "
-             "boundary reached, then BLOCKED (missing mandatory fixture, R03)",
+             expect_rc=1, expect_substr="QA01-FINAL-CLOSED",
+             expect_absent=["QA01-BOUNDARY", "tokenizer.json", "PASS test_text_and_spec"])
+        case("vision: allow flag + fake model dir => CLOSED refusal before any fixture "
+             "resolution (no BLOCKED(fixture), no loader)",
              [exes["test_vision_mrope"], "--subcase", "vision_weights"],
              {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_MODEL_DIR": str(fake_model)},
-             expect_rc=2, expect_substr=["QA01-BOUNDARY", "BLOCKED"],
-             expect_absent="refusing")
-        case("vision: explicit subcase + allow flag + fake model dir + malformed golden => "
-             "boundary reached, the typed golden boundary rejects it before GPU execution "
-             "(B-R02-02)",
-             [exes["test_vision_mrope"], "--subcase", "vision_weights"],
-             {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_MODEL_DIR": str(fake_model),
-              "QWENGINE_VISION_GOLDEN": str(bad_golden)},
-             expect_rc="nonzero",
-             expect_substr=["QA01-BOUNDARY", "FAIL test_vision_mrope", "truncated golden header"],
-             expect_absent="refusing")
+             expect_rc=1, expect_substr="QA01-FINAL-CLOSED",
+             expect_absent=["QA01-BOUNDARY", "BLOCKED(fixture)", "PASS test_vision_mrope"])
 
         # ---- E. authorized selection with a missing mandatory artifact path =>
         #      BLOCKED (exit 2), never PASS (R03) ----
@@ -412,7 +568,7 @@ def main():
              expect_rc=2, expect_substr=["BLOCKED(fixture)", "BLOCKED test_vision_mrope"],
              expect_absent="PASS test_vision_mrope")
 
-        # ---- G/H. provided-but-nonexistent / malformed fixture paths are hard
+        # ---- G. provided-but-nonexistent / malformed fixture paths are hard
         #      failures, never silent skips (fail-closed) ----
         case("vision: malformed oracle fixture fails (mrope_parity, before GPU execution)",
              [exes["test_vision_mrope"], "--subcase", "mrope_parity"],
@@ -434,47 +590,41 @@ def main():
                  expect_rc=1, expect_substr=[diag, "FAIL test_vision_mrope"],
                  expect_absent="PASS test_vision_mrope")
 
-        # ---- B-04 (QA01-R01B-R02 / B-R02-03): mock substitution is REFUSED
-        #      under the FINAL_LIVE vision_weights identity — ANY
-        #      QWENGINE_QA01_MOCK_LOADER value fails closed (zero mock
-        #      callbacks, no fixture resolved, no loader invoked, never PASS).
-        #      Mock qualification lives in the DISTINCT PRE_LIVE
-        #      vision_fixture_mock subcase (separate result ID). ----
-        case("vision: mock substitution refused under FINAL_LIVE (B-R02-03: never PASS on "
-             "a mock callback alone)",
-             [exes["test_vision_mrope"], "--subcase", "vision_weights"],
-             {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_MODEL_DIR": str(fake_model),
-              "QWENGINE_VISION_MROPE_ORACLE": str(valid_oracle),
-              "QWENGINE_VISION_GOLDEN": str(valid_golden),
-              "QWENGINE_QA01_MOCK_LOADER": "1"},
-             expect_rc=1,
-             expect_substr=["FAIL(guard): vision_weights", "mock substitution is refused",
-                            "FAIL test_vision_mrope"],
-             expect_absent=["QA01-MOCK-CALLS", "QA01-MOCK-BOUNDARY", "PASS test_vision_mrope"])
-        case("vision: malformed mock option fails closed under FINAL_LIVE (never a fallback "
-             "to real mode; no fixture resolved either)",
-             [exes["test_vision_mrope"], "--subcase", "vision_weights"],
-             {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_MODEL_DIR": str(fake_model),
-              "QWENGINE_QA01_MOCK_LOADER": "2"},
-             expect_rc=1,
-             expect_substr=["FAIL(guard): vision_weights", "malformed mock option"],
-             expect_absent=["QA01-MOCK-CALLS", "QA01-BOUNDARY", "PASS test_vision_mrope",
-                            "BLOCKED(fixture)"])
-        case("vision: mock loader refused without the allow flag (B-04, zero callbacks)",
+        # ---- C-10a (B2-C01): mock-flag PRESENCE under the real vision
+        #      identity is refused for ANY value — empty, whitespace, "0", "1"
+        #      and malformed — BEFORE the gate and before any fixture
+        #      resolution. Strongest contamination: allow + path + a VALID
+        #      mock-role fixture are all present, and the refusal still comes
+        #      first (zero mock callbacks, never PASS, no fixture consumed). ----
+        for label, value in (("empty", ""), ("whitespace", " "), ("zero", "0"),
+                             ("one", "1"), ("malformed-numeric", "2"),
+                             ("malformed-text", "garbage")):
+            case(f"vision: mock flag {label} under FINAL_LIVE is refused before the gate "
+                 f"and any fixture resolution (C-10a / B2-C01: empty never falls through)",
+                 [exes["test_vision_mrope"], "--subcase", "vision_weights"],
+                 {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_MODEL_DIR": str(fake_model),
+                  "QWENGINE_VISION_MOCK_GOLDEN": str(valid_golden),
+                  "QWENGINE_QA01_MOCK_LOADER": value},
+                 expect_rc=1,
+                 expect_substr=["FAIL(guard): vision_weights", "mock substitution is refused",
+                                "FAIL test_vision_mrope"],
+                 expect_absent=["QA01-MOCK-CALLS", "QA01-MOCK-BOUNDARY", "QA01-BOUNDARY",
+                                "BLOCKED(fixture)", "PASS test_vision_mrope"])
+        case("vision: mock flag refused even WITHOUT the allow flag (refusal precedes the "
+             "gate; zero callbacks)",
              [exes["test_vision_mrope"], "--subcase", "vision_weights"],
              {"QWENGINE_MODEL_DIR": str(fake_model), "QWENGINE_QA01_MOCK_LOADER": "1"},
-             expect_rc="nonzero", expect_substr="refusing",
-             expect_absent=["QA01-MOCK-CALLS", "QA01-BOUNDARY"])
+             expect_rc=1, expect_substr="mock substitution is refused",
+             expect_absent=["QA01-MOCK-CALLS", "QA01-BOUNDARY", "PASS test_vision_mrope"])
 
-        # ---- B-R02-03 (B2-03): the PRE_LIVE mock subcase (distinct ID) — the
-        #      synthetic legacy golden is validated by the shared typed
-        #      boundary and handed to the injected host mock exactly once;
-        #      invalid/absent fixtures => ZERO callbacks; structural PRE_LIVE
-        #      has no model access even under contamination. ----
-        case("vision: vision_fixture_mock + valid synthetic golden => exactly one mock "
-             "callback with individual assertion IDs (B2-03)",
+        # ---- C-10a: mock/real fixture ROLE SEPARATION — the PRE_LIVE mock
+        #      subcase consumes QWENGINE_VISION_MOCK_GOLDEN (the MOCK role) and
+        #      never the real-role QWENGINE_VISION_GOLDEN; a mock-role fixture
+        #      can never authorize or substitute the real identity. ----
+        case("vision: vision_fixture_mock + valid MOCK-role golden => exactly one mock "
+             "callback with individual assertion IDs (B2-03 / C-10a)",
              [exes["test_vision_mrope"], "--subcase", "vision_fixture_mock"],
-             {"QWENGINE_VISION_GOLDEN": str(valid_golden)},
+             {"QWENGINE_VISION_MOCK_GOLDEN": str(valid_golden)},
              expect_rc=0,
              expect_substr=["QA01-MOCK-ASSERT:vision_fixture_mock:validated-before-callback",
                             "QA01-MOCK-BOUNDARY: vision_fixture_mock",
@@ -482,6 +632,12 @@ def main():
                             "QA01-MOCK-ASSERT:vision_fixture_mock:callback-exactly-once",
                             "PASS test_vision_mrope"],
              expect_absent=["QA01-BOUNDARY", "refusing"])
+        case("vision: vision_fixture_mock ignores the REAL-role golden (role separation: "
+             "mock fixture absent in the MOCK channel => BLOCKED, zero callbacks)",
+             [exes["test_vision_mrope"], "--subcase", "vision_fixture_mock"],
+             {"QWENGINE_VISION_GOLDEN": str(valid_golden)},
+             expect_rc=2, expect_substr=["BLOCKED(fixture)", "BLOCKED test_vision_mrope"],
+             expect_absent=["QA01-MOCK-CALLS", "PASS test_vision_mrope"])
         case("vision: vision_fixture_mock + golden absent => BLOCKED, zero callbacks (B2-03)",
              [exes["test_vision_mrope"], "--subcase", "vision_fixture_mock"],
              None,
@@ -490,19 +646,28 @@ def main():
         case("vision: vision_fixture_mock + malformed golden => FAIL before any callback, "
              "zero callbacks (B2-03)",
              [exes["test_vision_mrope"], "--subcase", "vision_fixture_mock"],
-             {"QWENGINE_VISION_GOLDEN": str(neg_golden_paths["g-nan-bf16"])},
+             {"QWENGINE_VISION_MOCK_GOLDEN": str(neg_golden_paths["g-nan-bf16"])},
              expect_rc=1,
              expect_substr=["FAIL test_vision_mrope", "golden fixture validation failed",
                             "zero mock callbacks"],
              expect_absent=["QA01-MOCK-CALLS", "PASS test_vision_mrope"])
-        case("vision: vision_fixture_mock under contaminated env => still PRE_LIVE mock "
-             "boundary only, no model access (B2-03)",
+        case("vision: vision_fixture_mock under contaminated env (real-role golden + allow + "
+             "path present) => still PRE_LIVE mock boundary only, MOCK channel consumed, "
+             "no model access (B2-03 / C-10a)",
              [exes["test_vision_mrope"], "--subcase", "vision_fixture_mock"],
              {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_MODEL_DIR": str(fake_model),
-              "QWENGINE_VISION_GOLDEN": str(valid_golden)},
+              "QWENGINE_VISION_GOLDEN": str(valid_golden),
+              "QWENGINE_VISION_MOCK_GOLDEN": str(valid_golden)},
              expect_rc=0,
              expect_substr=["QA01-MOCK-CALLS=1\n", "PASS test_vision_mrope"],
              expect_absent=["QA01-BOUNDARY", "refusing"])
+        case("vision: mock-role fixture does NOT authorize the real identity (allow + path "
+             "+ valid MOCK-role golden, no mock flag => CLOSED refusal, no fixture consumed)",
+             [exes["test_vision_mrope"], "--subcase", "vision_weights"],
+             {"QWENGINE_ALLOW_FINAL_LIVE": "1", "QWENGINE_MODEL_DIR": str(fake_model),
+              "QWENGINE_VISION_MOCK_GOLDEN": str(valid_golden)},
+             expect_rc=1, expect_substr="QA01-FINAL-CLOSED",
+             expect_absent=["QA01-BOUNDARY", "BLOCKED(fixture)", "PASS test_vision_mrope"])
 
         # ---- B-05. independent dispatch: a valid oracle under a contaminated
         #      environment still PASSes the PRE_LIVE subcases with zero
@@ -521,13 +686,96 @@ def main():
              expect_rc=0, expect_substr=["PASS test_vision_mrope", "executed: embed_inject"],
              expect_absent="QA01-BOUNDARY")
 
+        # ---- C-03. FULL argv validation: unknown, duplicate, conflicting,
+        #      trailing, missing or empty arguments are refused with exit 1 and
+        #      an exact diagnostic BEFORE any callback, fixture access or GPU
+        #      use (no execution marker of any kind). The parser is shared
+        #      (tests/qa01_guards.h): the full matrix runs on vision_mrope;
+        #      loop/text/host-test get representative coverage. ----
+        V = exes["test_vision_mrope"]
+        argv_negatives = (
+            ("unknown argument", ["--bogus"], "unrecognized argument"),
+            ("duplicate --subcase", ["--subcase", "embed_inject", "--subcase", "mrope_parity"],
+             "duplicate --subcase"),
+            ("trailing argument", ["--subcase", "embed_inject", "trailing"], "trailing argument"),
+            ("missing --subcase NAME", ["--subcase"], "--subcase requires a NAME"),
+            ("empty argument", [""], "empty argument"),
+            ("empty --subcase NAME", ["--subcase", ""], "empty argument"),
+            ("flag-like --subcase NAME", ["--subcase", "--help"], "flag-like"),
+            ("--help not exclusive", ["--help", "--list-subcases"], "--help is exclusive"),
+            ("--help + --subcase", ["--help", "--subcase", "embed_inject"], "--help is exclusive"),
+            ("--list-subcases + --subcase", ["--list-subcases", "--subcase", "embed_inject"],
+             "--list-subcases is exclusive"),
+        )
+        for label, argv, diag in argv_negatives:
+            case(f"vision: argv {label} refused before any callback (C-03)",
+                 [V] + argv, None,
+                 expect_rc=1, expect_substr=[diag, "FAIL"],
+                 expect_absent=NO_EXECUTION_MARKERS)
+        case("vision: --help exclusive informational mode (exit 0)",
+             [V, "--help"], None,
+             expect_rc=0, expect_substr="usage:")
+        case("vision: --list-subcases exclusive informational mode (exit 0)",
+             [V, "--list-subcases"], None,
+             expect_rc=0, expect_substr="embed_inject")
+        for label, argv, diag in (
+                ("unknown argument", ["--bogus"], "unrecognized argument"),
+                ("duplicate --subcase", ["--subcase", "oracle_negative",
+                                         "--subcase", "workspace_entry"], "duplicate --subcase"),
+                ("trailing argument", ["--subcase", "oracle_negative", "trailing"],
+                 "trailing argument")):
+            case(f"loop: argv {label} refused before any callback (C-03)",
+                 [exes["test_loop"]] + argv, None,
+                 expect_rc=1, expect_substr=[diag, "FAIL"],
+                 expect_absent=NO_EXECUTION_MARKERS)
+        for label, argv, diag in (
+                ("unknown argument", ["--bogus"], "unrecognized argument"),
+                ("duplicate --subcase", ["--subcase", "frontend",
+                                         "--subcase", "frontend"], "duplicate --subcase")):
+            case(f"text: argv {label} refused before any callback (C-03)",
+                 [exes["test_text_and_spec"]] + argv, None,
+                 expect_rc=1, expect_substr=[diag, "FAIL"],
+                 expect_absent=NO_EXECUTION_MARKERS)
+        for label, argv, diag in (
+                ("missing --fixture-dir", [], "--fixture-dir is required"),
+                ("duplicate --fixture-dir", ["--fixture-dir", str(td), "--fixture-dir", str(td)],
+                 "duplicate --fixture-dir"),
+                ("trailing argument", ["--fixture-dir", str(td), "extra"],
+                 "unrecognized argument"),
+                ("empty --fixture-dir value", ["--fixture-dir", ""], "non-empty")):
+            case(f"host-test: argv {label} refused before any fixture access (C-03)",
+                 [exes["qa01_oracle_host_test"]] + argv, None,
+                 expect_rc=1, expect_substr=[diag, "FAIL"],
+                 expect_absent=["PASS: qa01_oracle_host_test"])
+
+        # ---- C-02. reserved skip return code: live-registry property audit +
+        #      synthetic CTest fixture (the old skip token in path/error with
+        #      exit 1/2 => FAILED, never Skipped; exit 3 + SKIP_RETURN_CODE 3 =>
+        #      Skipped). ----
+        ok, details = registry_audit(args.tests_dir)
+        check("registry audit: no SKIP_REGULAR_EXPRESSION/DISABLED/ENVIRONMENT/DEPENDS; "
+              "exactly the FINAL_LIVE entries carry SKIP_RETURN_CODE 3 (C-02)",
+              ok, details)
+        cmake = shutil.which("cmake")
+        ctest = shutil.which("ctest")
+        if cmake is None or ctest is None:
+            check("C-02 synthetic CTest fixture (cmake + ctest required)", False,
+                  f"cmake={cmake} ctest={ctest} — missing required test infrastructure is "
+                  f"explicit (never a silent pass)")
+        else:
+            ok, details = ctest_skip_fixture(td, ctest, cmake)
+            check("C-02 synthetic CTest fixture: old skip token in path/error with exit 1/2 "
+                  "=> FAILED (never Skipped); exit 3 + SKIP_RETURN_CODE 3 => Skipped",
+                  ok, details)
+
     print(f"\n{CASES_RUN} cases, {CASES_FAILED} failed")
     if CASES_FAILED:
         print("FAIL: qa01_guard_selftest — one or more cases misbehaved")
         return 1
-    print("PASS: qa01_guard_selftest (structural isolation, refusals, boundary reach, "
-          "blocked/deferred outcomes, fixture failures, parser rejections and mock-boundary "
-          "ordering all behaved)")
+    print("PASS: qa01_guard_selftest (structural isolation, refusals, freeze closure, "
+          "reserved-skip deferrals, blocked outcomes, fixture failures, parser rejections, "
+          "mock-presence/role separation, full argv validation and registry/skip-property "
+          "audits all behaved)")
     return 0
 
 

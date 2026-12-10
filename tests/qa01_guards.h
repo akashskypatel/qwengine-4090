@@ -11,31 +11,45 @@
 //    loader — so a contaminated environment cannot change the phase
 //    classification of a PRE_LIVE invocation.
 //
-// 2. FAIL-CLOSED FINAL_LIVE AUTHORIZATION:
-//    A real model artifact (checkpoint, drafter, adapter, vision weights,
-//    model-repo fixture directory) is opened only when ALL of:
-//      1. the subcase is explicitly selected (--subcase NAME), AND
-//      2. QWENGINE_ALLOW_FINAL_LIVE=1 is set, AND
-//      3. an explicit artifact-path env var is provided.
-//    Outcomes for an explicitly selected FINAL_LIVE subcase:
-//      allow flag + path    -> QA01-BOUNDARY marker, then artifact access;
+// 2. FAIL-CLOSED FINAL_LIVE AUTHORIZATION + FREEZE CLOSURE
+//    (QA01-R01C-A / C-10a / finding B2-C01): QWENGINE_ALLOW_FINAL_LIVE=1 plus
+//    an explicit artifact-path env var is ENV-ONLY authorization and is NOT
+//    authorization. Until the QA04 freeze authorization contract exists
+//    (C-07 / QA01-R01C-B), real FINAL_LIVE execution is CLOSED: a real model
+//    artifact (checkpoint, drafter, adapter, vision weights, model-repo
+//    fixture directory) is never opened — not even from an "authorized"
+//    selection. Outcomes for an explicitly selected FINAL_LIVE subcase:
+//      allow flag + path    -> QA01-FINAL-CLOSED: refused (nonzero) BEFORE any
+//                              fixture resolution, artifact open or loader call
+//                              (env-only authorization is not authorization);
 //      path, no allow flag  -> refused with a nonzero exit BEFORE any file is
 //                              opened (fail-closed);
-//      no path, no flag     -> QA01-DEFERRED-LIVE (recorded; the registered
-//                              FINAL_LIVE CTest entry carries SKIP_REGULAR_EXPRESSION
-//                              "QA01-DEFERRED-LIVE", so CTest reports Skipped,
-//                              never Passed);
+//      no path, no flag     -> QA01-DEFERRED-LIVE with the RESERVED skip exit
+//                              code 3 (recorded; the registered FINAL_LIVE
+//                              CTest entry carries SKIP_RETURN_CODE 3, so CTest
+//                              reports Skipped — never Passed; exit 1/2 is never
+//                              skipped even if the deferral token appears in the
+//                              output — QA01-R01C-A / C-02);
 //      allow flag, no path  -> BLOCKED (nonzero): a missing mandatory artifact
 //                              in authorized mode can never produce PASS.
+//    Under the FINAL_LIVE vision identity ANY presence of the mock flag
+//    (QWENGINE_QA01_MOCK_LOADER set to any value INCLUDING the empty string)
+//    is refused BEFORE the gate and before any fixture resolution — a malformed
+//    mock option must never fall back to real mode (C-10a / B2-C01).
 //
 // 3. OUTCOME TRACKING (review finding R03): every subcase in scope records
 //    exactly one outcome (executed / failed / blocked / deferred-live) in an
 //    OutcomeLedger; the suite's final status and exit code are derived from
 //    the ledger — never from "no exception was thrown". A missing mandatory
 //    fixture can therefore never produce a successful qualification.
-//    Exit codes: 0 = executed (recorded deferrals listed) or deferred;
-//                1 = FAIL; 2 = BLOCKED (missing mandatory fixture or
-//                infrastructure — explicit, never a silent pass).
+//    Exit codes: 0 = executed (recorded deferrals listed);
+//                1 = FAIL (including invalid usage — refused before any
+//                    callback, fixture access or GPU use, QA01-R01C-A/C-03);
+//                2 = BLOCKED (missing mandatory fixture or
+//                infrastructure — explicit, never a silent pass);
+//                3 = reserved SKIP (intentional FINAL_LIVE deferral only —
+//                    the registered CTest entry's SKIP_RETURN_CODE 3 maps it
+//                    to Skipped, never Passed; C-02).
 //
 // No developer absolute paths are permitted in test code: fixture/artifact
 // locations come only from the explicit env vars named below.
@@ -59,13 +73,23 @@ struct Subcase {
 
 // ---------------------------------------------------------------------------
 // Machine-readable result tokens. These are matched by
-// tests/qa01_guard_selftest.py and by the SKIP_REGULAR_EXPRESSION property of the
-// registered FINAL_LIVE CTest entries (tests/CMakeLists.txt):
+// tests/qa01_guard_selftest.py. Since QA01-R01C-A (C-02) the FINAL_LIVE CTest
+// entries use the RESERVED SKIP RETURN CODE (SKIP_RETURN_CODE 3), NOT an
+// output regex — a token in a path or error message can never mask a failure:
 //   "QA01-DEFERRED-LIVE" — a FINAL_LIVE subcase was not executed in this
-//                          invocation (recorded; never a silent skip).
-//   "QA01-BOUNDARY"      — an explicitly authorized FINAL_LIVE subcase is
-//                          entering real artifact/fixture access (instrumented
-//                          boundary used by the guard selftest).
+//                          invocation (recorded; informational only — the skip
+//                          classification comes from exit code 3, never from
+//                          this token; never a silent skip).
+//   "QA01-BOUNDARY"      — DORMANT since QA01-R01C-A: an explicitly authorized
+//                          FINAL_LIVE subcase entering real artifact/fixture
+//                          access. Real execution is CLOSED until the QA04
+//                          freeze authorization contract (C-07 / C-B), so this
+//                          marker must be ABSENT from every C-A invocation
+//                          (the guard selftest asserts its absence everywhere).
+//   "QA01-FINAL-CLOSED"  — QA01-R01C-A (C-10a): a FINAL_LIVE subcase was
+//                          refused because real execution is closed pending the
+//                          freeze authorization contract; no fixture, artifact
+//                          or loader was accessed.
 //   "BLOCKED"            — a mandatory fixture/infrastructure was unavailable;
 //                          no assertions executed for it.
 // ---------------------------------------------------------------------------
@@ -76,6 +100,14 @@ inline bool env_set(const char* name, std::string* out) {
     if (out != nullptr) *out = v;
     return true;
 }
+
+// QA01-R01C-A (C-10a / finding B2-C01): PRESENCE check for the mock flag.
+// Unlike env_set (empty value = unset), a variable set to ANY value INCLUDING
+// the empty string is "present". Under a real (FINAL_LIVE) selection the mock
+// flag's presence — empty, whitespace, "0", "1" or malformed — must be refused
+// before fixture resolution; env_set's empty-is-unset semantics would silently
+// fall through to real mode (the B2-C01 defect).
+inline bool env_present(const char* name) { return std::getenv(name) != nullptr; }
 
 inline bool final_live_allow_flag_set() {
     const char* v = std::getenv("QWENGINE_ALLOW_FINAL_LIVE");
@@ -106,10 +138,14 @@ struct OutcomeLedger {
 
     // Prints the honest aggregate for the suite and returns the process exit
     // code. A failure dominates; a blocked subcase (missing mandatory
-    // fixture/infrastructure) prevents PASS (exit 2); with nothing executed
-    // the only legitimate outcome is a recorded deferral (exit 0, with the
-    // QA01-DEFERRED-LIVE token so the registered FINAL_LIVE CTest entry is
-    // Skipped via SKIP_REGULAR_EXPRESSION, never Passed).
+    // fixture/infrastructure) prevents PASS (exit 2); with nothing executed the
+    // only legitimate outcome is a recorded deferral — the RESERVED skip exit
+    // code 3 (QA01-R01C-A / C-02). The registered FINAL_LIVE CTest entry
+    // carries SKIP_RETURN_CODE 3, so CTest reports Skipped — never Passed —
+    // and an exit 1/2 is NEVER skipped even if the QA01-DEFERRED-LIVE token
+    // appears in a path or error message (the old SKIP_REGULAR_EXPRESSION
+    // could mask a real failure that way — finding A-04/A-05). An empty ledger
+    // (nothing recorded at all) also lands here: nonzero, never a silent pass.
     int finish(const char* suite) const {
         std::vector<std::string> executed, failed, blocked, deferred;
         for (const OutcomeEntry& e : entries_) {
@@ -141,9 +177,12 @@ struct OutcomeLedger {
         }
         if (executed.empty()) {
             std::printf("QA01-DEFERRED-LIVE: %s — no subcase executed in this invocation "
-                        "(recorded deferred: %s)\n",
+                        "(recorded deferred: %s); reserved skip exit code 3 — the registered "
+                        "FINAL_LIVE CTest entry carries SKIP_RETURN_CODE 3, so CTest reports "
+                        "Skipped, never Passed; exit 1/2 is never skipped even if this token "
+                        "appears in output (QA01-R01C-A / C-02)\n",
                         suite, join(deferred).c_str());
-            return 0;
+            return 3;
         }
         std::printf("PASS %s (executed: %s; recorded deferred: %s)\n", suite,
                     join(executed).c_str(),
@@ -156,52 +195,101 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// Subcase selection. Parses "--subcase NAME", "--list-subcases" and "--help".
-// Returns the explicitly selected subcase name, or an empty string for the
-// DEFAULT dispatch — which runs PRE_LIVE subcases ONLY (structural phase
-// isolation, review finding R01). Unknown subcases or malformed usage print a
-// diagnostic and exit 1.
+// Subcase selection with FULL argv validation (QA01-R01C-A / C-03; findings
+// A-05/B2-C03: the old parser returned at the first --subcase match and never
+// saw trailing, duplicate or conflicting arguments). The ENTIRE argv is
+// validated against the four valid invocation forms BEFORE any dispatch,
+// callback, fixture access or GPU use:
+//   (no arguments)      -> DEFAULT dispatch: PRE_LIVE subcases ONLY (structural
+//                          phase isolation, review finding R01)
+//   --subcase NAME      -> explicit selection; NAME non-empty and not flag-like
+//   --help | -h         -> usage; EXCLUSIVE — must be the only argument
+//   --list-subcases     -> subcase table; EXCLUSIVE — must be the only argument
+// Unknown, duplicate, conflicting, trailing, missing or empty arguments are
+// refused with an exact diagnostic and exit 1 (nonzero before any callback).
 // ---------------------------------------------------------------------------
 inline std::string select_subcase(int argc, char** argv, const std::vector<Subcase>& table) {
+    // Pre-scan: an empty argument anywhere is refused (it can never be a valid
+    // flag or NAME; C-03 "empty options").
     for (int i = 1; i < argc; ++i) {
-        const std::string arg = argv[i];
-        if (arg == "--help" || arg == "-h") {
-            std::printf("usage: %s [--subcase NAME | --list-subcases]\n", argv[0]);
-            std::printf("subcases (no --subcase: default dispatch runs PRE_LIVE subcases ONLY —\n"
-                        "structurally; FINAL_LIVE subcases are never selected by default):\n");
-            for (const auto& sc : table) {
-                std::printf("  %-22s %-11s %s\n", sc.name,
-                            sc.phase == Phase::kPreLive ? "PRE_LIVE" : "FINAL_LIVE", sc.description);
-            }
-            std::printf("FINAL_LIVE subcases require explicit --subcase NAME plus\n"
-                        "QWENGINE_ALLOW_FINAL_LIVE=1 plus their explicit artifact env var; a path\n"
-                        "without the allow flag is refused (fail-closed); an authorized selection\n"
-                        "with a missing mandatory path is BLOCKED (exit 2), never PASS.\n"
-                        "Exit codes: 0 = executed (or recorded deferral), 1 = FAIL, 2 = BLOCKED.\n");
-            std::exit(0);
-        }
-        if (arg == "--list-subcases") {
-            for (const auto& sc : table) {
-                std::printf("%s\t%s\t%s\n", sc.name,
-                            sc.phase == Phase::kPreLive ? "PRE_LIVE" : "FINAL_LIVE", sc.description);
-            }
-            std::exit(0);
-        }
-        if (arg == "--subcase") {
-            if (i + 1 >= argc) {
-                std::fprintf(stderr, "FAIL: --subcase requires a NAME (see --help)\n");
-                std::exit(1);
-            }
-            const std::string name = argv[++i];
-            for (const auto& sc : table) {
-                if (name == sc.name) return name;
-            }
-            std::fprintf(stderr, "FAIL: unknown subcase '%s'; known subcases:", name.c_str());
-            for (const auto& sc : table) std::fprintf(stderr, " %s", sc.name);
-            std::fprintf(stderr, "\n");
+        if (argv[i][0] == '\0') {
+            std::fprintf(stderr, "FAIL: empty argument at position %d (see --help)\n", i);
             std::exit(1);
         }
-        std::fprintf(stderr, "FAIL: unrecognized argument '%s' (see --help)\n", arg.c_str());
+    }
+    const int nargs = argc - 1;
+    if (nargs == 0) {
+        // default dispatch: PRE_LIVE subcases only (structural phase isolation)
+    } else if (nargs == 1 &&
+               (std::strcmp(argv[1], "--help") == 0 || std::strcmp(argv[1], "-h") == 0)) {
+        std::printf("usage: %s [--subcase NAME | --list-subcases]\n", argv[0]);
+        std::printf("subcases (no --subcase: default dispatch runs PRE_LIVE subcases ONLY —\n"
+                    "structurally; FINAL_LIVE subcases are never selected by default):\n");
+        for (const auto& sc : table) {
+            std::printf("  %-22s %-11s %s\n", sc.name,
+                        sc.phase == Phase::kPreLive ? "PRE_LIVE" : "FINAL_LIVE", sc.description);
+        }
+        std::printf("--help and --list-subcases are exclusive: each must be the only argument.\n"
+                    "FINAL_LIVE subcases require an explicit --subcase NAME; real execution stays\n"
+                    "CLOSED until the QA04 freeze authorization contract exists (QA01-R01C-B / C-07):\n"
+                    "allow flag + path is env-only authorization and is refused (QA01-FINAL-CLOSED)\n"
+                    "before any fixture/artifact/loader access; a path without the allow flag is\n"
+                    "refused (fail-closed); an unauthorized selection is recorded DEFERRED-LIVE\n"
+                    "(reserved skip exit 3); an authorized selection with a missing mandatory path\n"
+                    "is BLOCKED (exit 2), never PASS.\n"
+                    "Exit codes: 0 = executed, 1 = FAIL (including invalid usage), 2 = BLOCKED,\n"
+                    "3 = reserved SKIP (intentional deferral; CTest SKIP_RETURN_CODE 3).\n");
+        std::exit(0);
+    } else if (nargs == 1 && std::strcmp(argv[1], "--list-subcases") == 0) {
+        for (const auto& sc : table) {
+            std::printf("%s\t%s\t%s\n", sc.name,
+                        sc.phase == Phase::kPreLive ? "PRE_LIVE" : "FINAL_LIVE", sc.description);
+        }
+        std::exit(0);
+    } else if (nargs == 2 && std::strcmp(argv[1], "--subcase") == 0) {
+        const std::string name = argv[2];
+        if (name.rfind("--", 0) == 0) {
+            std::fprintf(stderr, "FAIL: --subcase requires a NAME, got flag-like '%s' (see --help)\n",
+                         name.c_str());
+            std::exit(1);
+        }
+        for (const auto& sc : table) {
+            if (name == sc.name) return name;
+        }
+        std::fprintf(stderr, "FAIL: unknown subcase '%s'; known subcases:", name.c_str());
+        for (const auto& sc : table) std::fprintf(stderr, " %s", sc.name);
+        std::fprintf(stderr, "\n");
+        std::exit(1);
+    } else {
+        // Everything else: an exact diagnostic distinguishing the cause.
+        const std::string a1 = argv[1];
+        if (a1 == "--subcase") {
+            if (nargs == 1) {
+                std::fprintf(stderr, "FAIL: --subcase requires a NAME (see --help)\n");
+            } else {
+                // nargs >= 3: more arguments beyond the single valid NAME.
+                bool duplicate = false;
+                for (int i = 2; i <= nargs; ++i) {
+                    if (std::strcmp(argv[i], "--subcase") == 0) { duplicate = true; break; }
+                }
+                if (duplicate) {
+                    std::fprintf(stderr, "FAIL: duplicate --subcase — only one subcase may be "
+                                         "selected (see --help)\n");
+                } else {
+                    std::fprintf(stderr, "FAIL: trailing argument '%s' after --subcase NAME — "
+                                         "exactly one invocation form is valid (see --help)\n",
+                                 argv[2]);
+                }
+            }
+        } else if (a1 == "--help" || a1 == "-h") {
+            std::fprintf(stderr, "FAIL: --help is exclusive — it must be the only argument "
+                                 "(got %d arguments; see --help)\n", nargs);
+        } else if (a1 == "--list-subcases") {
+            std::fprintf(stderr, "FAIL: --list-subcases is exclusive — it must be the only "
+                                 "argument (got %d arguments; see --help)\n", nargs);
+        } else {
+            std::fprintf(stderr, "FAIL: unrecognized argument '%s' (see --help)\n", a1.c_str());
+        }
         std::exit(1);
     }
     return std::string();  // default dispatch: PRE_LIVE subcases only
@@ -212,16 +300,22 @@ inline std::string select_subcase(int argc, char** argv, const std::vector<Subca
 // prints diagnostics and returns a decision; the caller records the outcome
 // and decides the exit code). artifact_env names the env var carrying the
 // explicit artifact path.
-//   allow flag + path    -> kExecute (path is valid; caller proceeds and must
-//                           print note_boundary before artifact access)
+//   allow flag + path    -> kClosed (QA01-R01C-A / C-10a): env-only
+//                           authorization is NOT authorization; real execution
+//                           stays CLOSED until the QA04 freeze authorization
+//                           contract (C-07 / QA01-R01C-B) — the caller refuses
+//                           BEFORE any fixture resolution, artifact open or
+//                           loader call. kExecute is never returned by this
+//                           gate in C-A; the callers' kExecute branches stay
+//                           dormant as the documented C-B re-wiring point.
 //   path, no allow flag  -> kRefused (fail-closed: refused BEFORE any file is
 //                           opened; caller exits nonzero)
-//   no path, no flag     -> kDeferredLive (recorded; exit 0 with the
-//                           QA01-DEFERRED-LIVE token)
+//   no path, no flag     -> kDeferredLive (recorded; reserved skip exit 3 with
+//                           the QA01-DEFERRED-LIVE record)
 //   allow flag, no path  -> kBlocked (authorized mode, missing mandatory
 //                           artifact path; nonzero, never PASS)
 // ---------------------------------------------------------------------------
-enum class GateDecision { kExecute, kDeferredLive, kRefused, kBlocked };
+enum class GateDecision { kExecute, kDeferredLive, kRefused, kBlocked, kClosed };
 
 struct GateResult {
     GateDecision decision;
@@ -255,7 +349,18 @@ inline GateResult gate_final_live(const char* subcase, const char* artifact_env)
                      subcase, artifact_env);
         return GateResult{GateDecision::kBlocked, std::string()};
     }
-    return GateResult{GateDecision::kExecute, path};
+    // QA01-R01C-A (C-10a / finding B2-C01): allow flag + path is env-only
+    // authorization. Real FINAL_LIVE execution is CLOSED until the QA04 freeze
+    // authorization contract exists (C-07 / QA01-R01C-B): refuse BEFORE any
+    // fixture resolution, artifact open or loader call. The kExecute return is
+    // gone — the callers' kExecute branches stay dormant as the documented
+    // C-B re-wiring point and are unreachable until then.
+    std::printf("QA01-FINAL-CLOSED: %s — real FINAL_LIVE execution is CLOSED pending the QA04 "
+                "freeze authorization contract (QA01-R01C-B / C-07); QWENGINE_ALLOW_FINAL_LIVE=1 "
+                "plus %s is env-only authorization and is NOT authorization; no fixture, artifact "
+                "or loader was accessed\n",
+                subcase, artifact_env);
+    return GateResult{GateDecision::kClosed, std::string()};
 }
 
 // ---------------------------------------------------------------------------

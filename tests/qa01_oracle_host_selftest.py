@@ -26,10 +26,17 @@ a required executable/fixture is missing (explicit — never a silent pass).
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+# QA01-R01C-A (finding B2-C03): required-case-set floor for the host binary's
+# check count (the binary's own summary). Current coverage: valid oracle
+# control (mandatory six-case inventory) + 26 QWMO classes + valid golden
+# control + 14 golden classes + mock-boundary ordering = 64 checks.
+MIN_REQUIRED_CHECKS = 64
 
 
 def main():
@@ -115,10 +122,20 @@ def main():
                               capture_output=True, text=True, timeout=600, env=env)
         out = proc.stdout + proc.stderr
         print(out)
-        if proc.returncode != 0 or "PASS: qa01_oracle_host_test" not in out:
+        # QA01-R01C-A (finding B2-C03): reconcile the required case set, not
+        # just a PASS marker — the binary's summary line carries the exact
+        # check count and the wrapper asserts it against a required-case-set
+        # floor. Raising the floor is a deliberate two-sided change (the checks
+        # are added to the binary first; a silently dropped check class would
+        # otherwise lower the count and still pass the marker check).
+        m = re.search(r"PASS: qa01_oracle_host_test \((\d+) checks\)", out)
+        if proc.returncode != 0 or m is None or int(m.group(1)) < MIN_REQUIRED_CHECKS:
+            got = m.group(1) if m else None
             print(f"FAIL: qa01_oracle_host_selftest — host test misbehaved "
-                  f"(rc={proc.returncode})")
+                  f"(rc={proc.returncode}, checks={got}, required floor "
+                  f"{MIN_REQUIRED_CHECKS})")
             return 1
+        print(f"host test check count: {m.group(1)} (required floor {MIN_REQUIRED_CHECKS})")
 
     print("PASS: qa01_oracle_host_selftest (valid controls carry the mandatory inventory, "
           "every malformed class rejected with its explicit diagnostic, mock boundary "

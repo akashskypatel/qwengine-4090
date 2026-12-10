@@ -119,18 +119,56 @@ std::string fixture_path(const std::string& dir, const std::string& name) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    // QA01-R01C-A (C-03): strict argv — exactly one "--fixture-dir DIR" with a
+    // non-empty, non-flag-like DIR. Unknown, duplicate, trailing, missing or
+    // empty arguments are refused with an exact diagnostic and exit 1 BEFORE
+    // any fixture access (usage errors are refusals, rc=1 — the old rc=2
+    // conflated them with BLOCKED).
     std::string fixture_dir;
+    bool seen = false;
     for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--fixture-dir") == 0 && i + 1 < argc) {
-            fixture_dir = argv[++i];
+        const std::string arg = argv[i];
+        if (arg.empty()) {
+            std::fprintf(stderr, "FAIL: empty argument at position %d; usage: %s --fixture-dir DIR\n",
+                         i, argv[0]);
+            return 1;
+        }
+        if (arg == "--fixture-dir") {
+            if (seen) {
+                std::fprintf(stderr,
+                             "FAIL: duplicate --fixture-dir — exactly one is allowed; usage: %s "
+                             "--fixture-dir DIR\n", argv[0]);
+                return 1;
+            }
+            if (i + 1 >= argc) {
+                std::fprintf(stderr, "FAIL: --fixture-dir requires a DIR; usage: %s "
+                                     "--fixture-dir DIR\n", argv[0]);
+                return 1;
+            }
+            const std::string dir = argv[++i];
+            if (dir.empty()) {
+                std::fprintf(stderr, "FAIL: --fixture-dir requires a non-empty DIR; usage: %s "
+                                     "--fixture-dir DIR\n", argv[0]);
+                return 1;
+            }
+            if (dir.rfind("--", 0) == 0) {
+                std::fprintf(stderr, "FAIL: --fixture-dir requires a DIR, got flag-like '%s'; "
+                                     "usage: %s --fixture-dir DIR\n", dir.c_str(), argv[0]);
+                return 1;
+            }
+            fixture_dir = dir;
+            seen = true;
         } else {
-            std::fprintf(stderr, "FAIL: usage: %s --fixture-dir DIR\n", argv[0]);
-            return 2;
+            std::fprintf(stderr,
+                         "FAIL: unrecognized argument '%s' (exactly one --fixture-dir DIR is "
+                         "allowed); usage: %s --fixture-dir DIR\n", arg.c_str(), argv[0]);
+            return 1;
         }
     }
-    if (fixture_dir.empty()) {
-        std::fprintf(stderr, "FAIL: --fixture-dir is required\n");
-        return 2;
+    if (!seen) {
+        std::fprintf(stderr, "FAIL: --fixture-dir is required; usage: %s --fixture-dir DIR\n",
+                     argv[0]);
+        return 1;
     }
 
     std::printf("== qa01_oracle_host_test (host-only, model-free, CUDA-free) ==\n");

@@ -101,12 +101,19 @@ endif()
 #   `suite.subcase` names with the FINAL_LIVE label. They require an explicit
 #   --subcase selection AND QWENGINE_ALLOW_FINAL_LIVE=1 AND an explicit
 #   artifact env var; a path without the allow flag is refused (fail-closed);
-#   an unauthorized explicit selection is recorded DEFERRED-LIVE and the
-#   SKIP_REGULAR_EXPRESSION below makes CTest report Skipped — never Passed; an authorized
-#   selection with a missing mandatory path is BLOCKED (nonzero), never PASS
-#   (review finding R03).
+#   real execution stays CLOSED until the QA04 freeze authorization contract
+#   exists (QA01-R01C-A / C-10a): allow flag + path is env-only authorization
+#   and is refused (QA01-FINAL-CLOSED) before any fixture/artifact/loader
+#   access; an unauthorized explicit selection is recorded DEFERRED-LIVE with
+#   the RESERVED skip exit code 3 and the SKIP_RETURN_CODE 3 below makes CTest
+#   report Skipped — never Passed (QA01-R01C-A / C-02: the old
+#   SKIP_REGULAR_EXPRESSION could mask a real failure whose path/error text
+#   contained the deferral token — A-04/A-05; exit 1/2 is never skipped); an
+#   authorized selection with a missing mandatory path is BLOCKED (nonzero),
+#   never PASS (review finding R03).
 # - Suite outcomes are tracked per subcase (executed/failed/blocked/deferred)
-#   and the exit code distinguishes PASS (0) / FAIL (1) / BLOCKED (2).
+#   and the exit code distinguishes PASS (0) / FAIL (1) / BLOCKED (2) /
+#   reserved SKIP — intentional deferral only (3).
 # - The machine-readable inventory of every registered test/subcase lives in
 #   tests/qa01_test_inventory.json and is verified against the live CTest
 #   registry by tests/qa01_inventory_check.py (qa01_inventory_check below).
@@ -126,17 +133,29 @@ set_tests_properties(nvfp4_moe ple_and_kernels text_and_spec dflash2 loop
   PROPERTIES LABELS "PRE_LIVE")
 
 # FINAL_LIVE subcases of the mixed suites (individually selectable; run only
-# after QA04 with the FINAL_LIVE allow flag and explicit artifact env vars).
-# SKIP_REGULAR_EXPRESSION: an explicit FINAL_LIVE selection without authorization exits 0
-# with the QA01-DEFERRED-LIVE token; CTest then reports Skipped — a deferred
-# mandatory test can never be reported as Passed (QA01-R01A / R03).
+# after QA04 with the freeze authorization contract — QA01-R01C-A / C-10a:
+# until then real execution is CLOSED and even an "authorized" env-only
+# selection is refused before any artifact access).
+# QA01-R01C-A (C-02): the deferral mechanism is the RESERVED SKIP RETURN CODE,
+# not an output regex. An explicit FINAL_LIVE selection without authorization
+# records DEFERRED-LIVE and exits 3; SKIP_RETURN_CODE 3 makes CTest report
+# Skipped — never Passed. Exit 1/2 (FAIL/BLOCKED) is NEVER skipped even if a
+# deferral token appears in the output (the old SKIP_REGULAR_EXPRESSION could
+# mask a real failure whose path/error text contained the token — A-04/A-05).
 add_test(NAME text_and_spec.frontend COMMAND test_text_and_spec --subcase frontend)
 add_test(NAME loop.loop_weights_real COMMAND test_loop --subcase loop_weights_real)
 add_test(NAME vision_mrope.vision_weights COMMAND test_vision_mrope --subcase vision_weights)
 set_tests_properties(text_and_spec.frontend loop.loop_weights_real
                      vision_mrope.vision_weights
   PROPERTIES LABELS "FINAL_LIVE"
-             SKIP_REGULAR_EXPRESSION "QA01-DEFERRED-LIVE")
+             SKIP_RETURN_CODE 3)
+
+# QA01-R01C-A (C-09b / finding D-C02): the loop host-only negative control is
+# bound to the registry as an independently selectable PRE_LIVE entry (it also
+# runs inside the loop default dispatch; a math-only oracle is not a dispatch
+# test — this is the actual selected-case entry).
+add_test(NAME loop.oracle_negative COMMAND test_loop --subcase oracle_negative)
+set_tests_properties(loop.oracle_negative PROPERTIES LABELS "PRE_LIVE")
 
 # QA01-R01B (B-05): the two model-free vision_mrope subcases are independently
 # selectable PRE_LIVE entries. mrope_parity is fixture-gated by the independent

@@ -400,10 +400,18 @@ int main(int argc, char** argv) {
             const qa01::GateResult g =
                 qa01::gate_final_live("frontend", "QWENGINE_TOKENIZER_DIR");
             if (g.decision == qa01::GateDecision::kExecute) {
+                // DORMANT since QA01-R01C-A: the gate returns kClosed for
+                // allow+path (env-only authorization is not authorization);
+                // real execution stays CLOSED until the freeze authorization
+                // contract (C-07 / C-B). Unreachable until then; documented
+                // re-wiring point.
                 qa01::note_boundary("frontend", "QWENGINE_TOKENIZER_DIR", g.path);
                 test_qwen4_frontend(g.path);
                 ledger.record("frontend", qa01::Outcome::kExecuted);
-            } else if (g.decision == qa01::GateDecision::kRefused) {
+            } else if (g.decision == qa01::GateDecision::kRefused ||
+                       g.decision == qa01::GateDecision::kClosed) {
+                // kClosed: the gate printed the QA01-FINAL-CLOSED diagnostic
+                // (C-10a) — no tokenizer fixture opened, never PASS.
                 ledger.record("frontend", qa01::Outcome::kFailed);
             } else {
                 ledger.record("frontend",

@@ -688,7 +688,13 @@ int main(int argc, char** argv) {
         if (want("loop_weights_real")) {
             const qa01::GateResult g =
                 qa01::gate_final_live("loop_weights_real", "QWENGINE_LOOP_ADAPTER_DIR");
-            if (g.decision == qa01::GateDecision::kRefused) {
+            if (g.decision == qa01::GateDecision::kRefused ||
+                g.decision == qa01::GateDecision::kClosed) {
+                // kRefused: fail-closed (artifact path without the allow flag).
+                // kClosed (QA01-R01C-A / C-10a): allow flag + path is env-only
+                // authorization; real execution stays CLOSED until the freeze
+                // contract (C-07 / C-B) — the gate printed the QA01-FINAL-CLOSED
+                // diagnostic. Either way: no artifact open, never PASS.
                 ledger.record("loop_weights_real", qa01::Outcome::kFailed);
                 return ledger.finish("test_loop");
             }
@@ -699,6 +705,9 @@ int main(int argc, char** argv) {
                                   : qa01::Outcome::kBlocked);
                 return ledger.finish("test_loop");
             }
+            // kExecute: DORMANT since QA01-R01C-A — the gate returns kClosed
+            // for allow+path; this is the documented re-wiring point for the
+            // freeze authorization contract (C-07 / C-B). Unreachable until then.
             adapter_dir = g.path;
         }
 
