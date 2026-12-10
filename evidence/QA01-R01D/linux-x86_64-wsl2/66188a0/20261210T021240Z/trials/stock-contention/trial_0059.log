@@ -1,0 +1,3 @@
+FAIL workspace_entry in-place (T=7 mul_ref=0 delta_rm=0): max_cat=18.7344 max_out=0.247995
+QA01-DEFERRED-LIVE: loop_weights_real — structurally excluded from default dispatch (default runs PRE_LIVE subcases only); FINAL_LIVE requires explicit --subcase loop_weights_real plus QWENGINE_ALLOW_FINAL_LIVE=1 and its explicit artifact env var
+PASS test_oracle_negative_controls

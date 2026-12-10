@@ -1,0 +1,41 @@
+{
+  "task_id": "QA01-R01D",
+  "phase": "PRE-LIVE",
+  "platform": "windows-host",
+  "run_id": "20261210T021240Z",
+  "purpose": "Host-side source identity for the R01D turn: the Windows host is where the sha256-pinned source archive is created and where the stock (pre-fix) loop kernel is extracted for the stock-vs-fix comparison. The CUDA build and D-01..D-04 qualification run on WSL2 (../linux-x86_64-wsl2/66188a0/20261210T021240Z/). No CUDA and no model on this host.",
+  "source": {
+    "repo": "qwengine-4090",
+    "commit": "66188a067d1a83445623a3c2ed89205c230d909b",
+    "branch": "traycer/qwengine-4090-dapper-sparrow",
+    "parent": "c1b701d (review docs)",
+    "changed_files": [
+      "src/kernels/loop/loop_ops.cu",
+      "src/kernels/loop/loop_ops.h",
+      "tests/test_loop.cu"
+    ],
+    "archive_created_here": {
+      "file": "qa01r01d-source.tar.gz",
+      "sha256": "01f8154a660e9e1fc755a2f7a42672b08f6518a361f29c63f8eb65d69bb63ca9",
+      "bytes": 1610102,
+      "method": "git -c core.autocrlf=false archive --format=tar.gz HEAD (pure-LF blob bytes)",
+      "verified": "sha256 recomputed on the WSL2 host (build script step 0, fail-closed) and matched before the build; the three changed blobs verified i/lf via git ls-files --eol."
+    },
+    "stock_kernel_extracted_here": {
+      "file": "loop_ops_stock.cu (373 lines, pure LF, copied to WSL2 as ~/loop_ops_stock.cu and into the evidence tree as loop_ops_stock.cu.reference)",
+      "method": "git-bash redirection: git show c1b701d:src/kernels/loop/loop_ops.cu (preserves LF)",
+      "verification": "contains the racy 'return smem[0];' at line 38 (1 occurrence); the fixed kernel contains 0 occurrences. Used only to build the stock comparison binary on WSL2."
+    },
+    "commit_amend_history": "66188a0 was amended once before the clean evidence build: 050fe5a (initial R01D implementation) -> 66188a0 (fixed two invalid single-argument std::vector::assign calls in tests/test_loop.cu to resize(); caught by the WSL2 compile-check, not by any GPU test). Single clean unpushed commit; no pushed ref ever contained the intermediate."
+  },
+  "host": {
+    "os": "Windows host (ws2_2009 / Windows 10+), x86_64",
+    "git": "worktree at C:\\Users\\Akash\\.traycer\\worktrees\\akashskypatel__qwengine-4090\\traycer-qwengine-4090-dapper-sparrow-98d6792cc77b; review branch akashskypatel/qwengine-4090 checked out at D:\\Projects\\qwengine-4090",
+    "python": "3.14.5 (not used for R01D; no host-only Python checks are specific to this turn)",
+    "note": "No cmake/ninja/nvcc on the Windows host; the build and all CUDA qualification run on WSL2. No model, no CUDA context created on this host."
+  },
+  "model": {
+    "loaded": false,
+    "note": "No model, no CUDA, no inference on the Windows host. QA04 freeze respected."
+  }
+}

@@ -1,0 +1,15 @@
+--- swap in stock loop_ops.cu (c1b701d) ---
+  stock-has: 38:    return smem[0];
+[1/3] Building CUDA object src/kernels/loop/CMakeFiles/qwengine_kernels_loop.dir/loop_ops.cu.o
+[2/3] Linking CXX static library src/kernels/loop/libqwengine_kernels_loop.a
+[3/3] Linking CXX executable tests/test_loop
+--- restore fixed loop_ops.cu + rebuild ---
+[1/3] Building CUDA object src/kernels/loop/CMakeFiles/qwengine_kernels_loop.dir/loop_ops.cu.o
+[2/3] Linking CXX static library src/kernels/loop/libqwengine_kernels_loop.a
+[3/3] Linking CXX executable tests/test_loop
+--- hashes ---
+e83debb2f239b5bd3804f194e24e49c6aa445f2b83e640fbd822c6fe9a3ba602  /home/vscode/qa01r01d-out/test_loop_fix
+389f55d0595142ef83d32a12e7d108267c6d428bce1fb2cad7bfa3e8523bb666  /home/vscode/qa01r01d-out/test_loop_stock
+--- fixed kernel must NOT contain the racy 'return smem[0];' ---
+  fix occurrences: 0
+  stock occurrences: 1

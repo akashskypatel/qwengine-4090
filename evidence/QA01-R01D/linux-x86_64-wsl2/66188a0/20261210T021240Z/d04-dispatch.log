@@ -1,0 +1,24 @@
+--- [1] default dispatch: PRE_LIVE suite runs, FINAL_LIVE structurally deferred (expect 0) ---
+QA01-DEFERRED-LIVE: loop_weights_real — structurally excluded from default dispatch (default runs PRE_LIVE subcases only); FINAL_LIVE requires explicit --subcase loop_weights_real plus QWENGINE_ALLOW_FINAL_LIVE=1 and its explicit artifact env var
+PASS test_oracle_negative_controls
+PASS test_workspace_entry
+PASS test_mixer_and_cd
+PASS test_state_multi_pass
+PASS test_loop (executed: oracle_negative, workspace_entry, mixer_cd, state_multi_pass; recorded deferred: loop_weights_real)
+EXIT_CODE=0
+
+--- [2] host-only oracle_negative run separately (expect 0) ---
+PASS test_oracle_negative_controls
+PASS test_loop (executed: oracle_negative; recorded deferred: none)
+EXIT_CODE=0
+
+--- [3] FINAL_LIVE refused: artifact path set WITHOUT allow flag -> fail-closed before any file open (expect nonzero) ---
+FAIL(guard): loop_weights_real — QWENGINE_LOOP_ADAPTER_DIR=/nonexistent-qa01-r01d was provided without QWENGINE_ALLOW_FINAL_LIVE=1; refusing to open the real model artifact (fail-closed; FINAL_LIVE only after QA04).
+FAIL test_loop: failed subcase(s): loop_weights_real
+EXIT_CODE=1
+
+--- [4] FINAL_LIVE blocked: allow flag set WITHOUT path -> missing mandatory fixture (expect 2) ---
+BLOCKED(guard): loop_weights_real — QWENGINE_ALLOW_FINAL_LIVE=1 is set but QWENGINE_LOOP_ADAPTER_DIR is not provided; the mandatory artifact path is missing (a missing mandatory fixture can never produce PASS)
+BLOCKED test_loop: blocked subcase(s): loop_weights_real — a mandatory fixture or infrastructure was unavailable; no assertions executed for it (a missing mandatory fixture can never produce PASS)
+EXIT_CODE=2
+

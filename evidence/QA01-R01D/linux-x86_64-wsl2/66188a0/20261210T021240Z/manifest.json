@@ -1,0 +1,102 @@
+{
+  "task_id": "QA01-R01D",
+  "phase": "PRE-LIVE",
+  "platform": "linux-x86_64-wsl2",
+  "run_id": "20261210T021240Z",
+  "review_disposition": "QA01 independent review (QA01-R01B-review.md) returned PARTIAL ACCEPTANCE and named R01D the P0 next turn: 'Do not use one passing loop run as closure. Run controlled >=100 repetitions under idle and feasible contention, finite assertions, sanitizer; retain all failures.' This run implements QA01-R01D only (loop shared-memory reduction WAR + workspace_entry_finish in-place restrict alias, criteria D-01..D-04). QA01 remains IN REVIEW; no consolidated PASS is claimed (R01B-R02 and R01C are later turns).",
+  "source": {
+    "repo": "qwengine-4090",
+    "commit": "66188a067d1a83445623a3c2ed89205c230d909b",
+    "branch": "traycer/qwengine-4090-dapper-sparrow",
+    "parent": "c1b701d (review docs; HEAD of the review branch before this turn)",
+    "tree": "/home/vscode/qwengine-qa01r01d (pure git archive export; NOT a git tree by design)",
+    "source_archive": {
+      "file": "qa01r01d-source.tar.gz (git archive of 66188a0, created on the Windows host with git -c core.autocrlf=false)",
+      "sha256": "01f8154a660e9e1fc755a2f7a42672b08f6518a361f29c63f8eb65d69bb63ca9",
+      "bytes": 1610102,
+      "verified_fail_closed_on_this_host": true,
+      "verification": "build script step 0 recomputes the archive sha256 and refuses to proceed on any mismatch; the WSL-side sha256sum was also confirmed equal to the Windows-side value before the build. Pure-LF blob bytes (core.autocrlf=false); the three changed source blobs (loop_ops.cu, loop_ops.h, test_loop.cu) verified i/lf via git ls-files --eol."
+    },
+    "stock_comparison_source": {
+      "file": "loop_ops_stock.cu.reference (this directory)",
+      "origin": "git show c1b701d:src/kernels/loop/loop_ops.cu -- the pre-fix (stock) loop kernel extracted on the Windows host with git-bash redirection (pure LF)",
+      "purpose": "stock-vs-fix causation comparison: a stock test_loop binary is built by swapping this file in for the fixed loop_ops.cu, rebuilding, and restoring. It contains the racy 'return smem[0];' (1 occurrence) and the __restrict__ on the aliased mixed_f32/x_out pair; the fixed kernel contains 0 occurrences of the racy return."
+    }
+  },
+  "host": {
+    "os": "AlmaLinux 8.10 (Cerulean Leopard) on WSL2, x86_64, kernel 6.18.58.1-microsoft-standard-WSL2",
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor (nproc=6)",
+    "mem_available_at_build": "30425668 kB",
+    "compilers": "GCC 14.2.1 (gcc-toolset-14) + CUDA 13.4 V13.4.92 (nvcc, build cuda_13.4.r13.4/compiler.38855100_0)",
+    "build_tools": "CMake 4.4.4, Ninja 1.13.2",
+    "toolchain_deviation": "The WSL build reuses the T00-R01 private CUDA 13.4 wheel toolkit (~/qwengine-t00/.cuda-toolkit/nvidia/cu13) and cmake/ninja venv instead of reinstalling; both re-verified fail-closed before use (build script step 2). Carried forward from R01A/R01B.",
+    "gpu": {
+      "used": "NVIDIA GeForce RTX 4090 (CUDA_VISIBLE_DEVICES=0), compute capability 8.9 (sm_89), driver 617.42, UUID GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce",
+      "free_vram_before": "2072 MiB (22492 MiB used of 24564 MiB)",
+      "free_vram_after": "2072 MiB (unchanged across the run; no leak, no persistent pressure)",
+      "note": "The 4090 is under the same heavy HOST-SIDE memory pressure as the R01A/R01B runs (2072 MiB free; pressure is from the Windows host). The second GPU (RTX 3080, SM 8.6) cannot execute sm_89 code and was never used. This baseline pressure is the 'idle' condition; D-03 'contention' adds K=4 concurrent synthetic GPU workloads on top."
+    }
+  },
+  "build": {
+    "command": "qa01r01d-build.sh (included): cmake --preset dev (QWENGINE_BUILD_TESTS=ON, sm_89, Ninja, GCC 14.2.1 + CUDA 13.4) ; ninja --target test_loop",
+    "result": "BUILD success; loop_ops.cu compiled ([97/122]) and forward.cpp (the production caller) compiled ([108/122]) against the UNCHANGED launcher interface; test_loop.cu compiled ([121/122]) and linked ([122/122]); COMPILE_CHECK_DONE. (A first attempt at commit 050fe5a failed only on two invalid single-argument std::vector::assign calls in the test; fixed to resize() and the commit amended to 66188a0 before this clean evidence build.)",
+    "test_executable_hashes": {
+      "test_loop_fix": "e83debb2f239b5bd3804f194e24e49c6aa445f2b83e640fbd822c6fe9a3ba602",
+      "test_loop_stock": "389f55d0595142ef83d32a12e7d108267c6d428bce1fb2cad7bfa3e8523bb666",
+      "note": "Binaries are NOT committed (sha256 recorded here and in qual-stock-build.log). test_loop_fix is the committed 66188a0 build; test_loop_stock is the same tree with loop_ops.cu reverted to the c1b701d stock version, rebuilt, then the fixed source restored."
+    }
+  },
+  "qualification": {
+    "command": "qa01r01d-qual.sh (included): N_TRIALS=100 K_CONCURRENT=4 DO_STOCK_IDLE=1",
+    "D-04_dispatch_isolation": {
+      "default_dispatch_PRE_LIVE_suite": {"exit_code": 0, "detail": "workspace_entry, mixer_cd, state_multi_pass, oracle_negative all PASS; loop_weights_real structurally deferred (QA01-DEFERRED-LIVE). d04-dispatch.log case [1]."},
+      "host_only_oracle_negative_separately": {"exit_code": 0, "detail": "test_loop --subcase oracle_negative PASS (host-only, no CUDA context). case [2]."},
+      "final_live_refused_fail_closed": {"exit_code": 1, "detail": "QWENGINE_LOOP_ADAPTER_DIR set WITHOUT QWENGINE_ALLOW_FINAL_LIVE => 'FAIL(guard): ... refusing to open the real model artifact (fail-closed ...)'; nonzero, no file opened. case [3]."},
+      "final_live_blocked_missing_fixture": {"exit_code": 2, "detail": "QWENGINE_ALLOW_FINAL_LIVE=1 WITHOUT a path => 'BLOCKED(guard): ... mandatory artifact path is missing'; exit 2, never PASS. case [4]."},
+      "no_rc_any_no_retry": "Each case run once; its real exit code recorded. No rc=any, no retry-until-pass."
+    },
+    "D-03_repeated_trials": {
+      "fix-idle": {"trials": 100, "fails": 0},
+      "fix-contention": {"trials": 100, "fails": 0, "contention": "K=4 concurrent test_loop instances per round (competing synthetic GPU allocation + SM contention)"},
+      "stock-contention": {"trials": 100, "fails": 34, "contention": "K=4 concurrent, same conditions as fix-contention"},
+      "stock-idle": {"trials": 100, "fails": 0},
+      "retention": "Every trial's stdout+stderr (trials/<condition>/trial_NNNN.log) and exit code (SUMMARY.txt per-trial rc; .rc files for contention) are retained under trials/. No selection of passing repetitions: all 400 trials are recorded.",
+      "stock_failure_mode": "All 34 stock-contention failures are numerical corruption in workspace_entry: max_cat=9.2..21.6 (threshold 0.02) and/or max_out=0.088..0.645 (threshold 2e-5), occurring in BOTH in-place AND disjoint finish modes, across all mul_ref_rms x delta_rms_match combos and T=2..8. Zero out-of-memory / CUDA-error failures (0 of 34). This pins the cause on the block-reduction shared-scratch WAR race (which affects both alias modes), not on the restrict alias and not on memory pressure."
+    },
+    "D-03_sanitizer": {
+      "result": "UNSUPPORTED (explicit, never a silent pass)",
+      "detail": "compute-sanitizer (memcheck/racecheck/synccheck) is not present in the pinned private CUDA 13.4 wheel toolkit (~/qwengine-t00/.cuda-toolkit/nvidia/cu13/bin contains only nvcc, ptxas, fatbinary, cudafe++, nvlink, bin2c, __nvcc_device_query, crt, nvcc.profile) and is not installed system-wide. Recorded as SANITIZER_UNSUPPORTED in sanitizer/SUMMARY.log. The shared-memory WAR race is instead demonstrated empirically by the controlled stock-vs-fix repetition comparison (34/100 stock failures under contention vs 0/100 fixed), which is the causal evidence the sanitizer would have provided."
+    }
+  },
+  "root_cause": {
+    "actual_cause_established": "block_reduce_sum reused the 8-slot shared scratch (smem[8]) across calls within a CTA. Its final broadcast slot smem[0] is read by ALL threads (return smem[0]) and then overwritten by the NEXT call's first store smem[warp]=v (warp0/lane0), with NO barrier between that read and the next store. A fast thread could rewrite smem[0] before a slow thread consumed the previous result, so the slow thread read a stale/next-call partial sum, corrupting the RMS scale. Control established this run: the stock kernel (racy 'return smem[0];') fails 34/100 controlled-contention trials with workspace_entry numerical corruption in both alias modes and zero resource failures, while the fixed kernel (load-to-local + trailing __syncthreads) passes 100/100 idle and 100/100 contention under identical conditions. Stock passes 100/100 at idle, matching the R01A signature that the race is contention/scheduling-dependent (it manifests only when warps are descheduled mid-reduction).",
+    "hypothesis_rejected": "Memory pressure alone was NOT the cause and is NOT assumed: the failures are deterministic numerical corruption reproducible under controlled K=4 contention with 2072 MiB free, with zero allocation failures, and they occur in the disjoint finish mode too (so the restrict alias is not the transient cause). The restrict contradiction on workspace_entry_finish's mixed_f32/x_out pair was a latent UB/contract defect (production passes ws.X as both while the kernel marked both __restrict__); it is resolved (restrict dropped from the aliased pair, contract documented) but was not the source of the 10/30 transient.",
+    "fix": "block_reduce_sum now loads the result into a local register and places a trailing __syncthreads() so every thread has consumed smem[0] before any thread may reuse the scratch; all call sites are block-uniform (branches keyed only on kernel parameters) so CTA convergence holds. workspace_entry_finish_kernel drops __restrict__ from mixed_f32/x_out (kept on the disjoint anchor/delta_bf16/gm_eff inputs); loop_ops.h documents the contract: x_out fully disjoint or fully identical to mixed_f32, partial overlap prohibited."
+  },
+  "model": {
+    "loaded": false,
+    "downloaded": false,
+    "note": "QA04 freeze respected: no model, adapter, drafter, or vision weights fetched, opened or loaded; no inference. The FINAL_LIVE loop_weights_real subcase was exercised only in negative mode (refused exit 1 / blocked exit 2), never opened a real artifact. T00-V02 and QA01-V02 remain DEFERRED-LIVE."
+  },
+  "evidence_index": {
+    "this_directory": [
+      "manifest.json (this file)",
+      "qa01r01d-build.sh, qa01r01d-qual.sh (reproduction scripts)",
+      "loop_ops_stock.cu.reference (stock kernel used for the comparison binary)",
+      "metadata.log, config-dev.txt, compile-check.log (build)",
+      "qual-build-evidence.log (binary + source hashes, ctest listing)",
+      "d04-dispatch.log (D-04 exact exit statuses)",
+      "qual-stock-build.log (stock binary build + hashes + racy-line occurrence counts)",
+      "qual-final-summary.log (aggregate trial summaries)",
+      "gpu-before.log, gpu-after.log",
+      "sanitizer/SUMMARY.log (SANITIZER_UNSUPPORTED record)",
+      "trials/{fix-idle,fix-contention,stock-idle,stock-contention}/ (SUMMARY.txt + every trial_NNNN.log; .rc files for contention)"
+    ],
+    "referenced_not_duplicated": [
+      "evidence/QA01-R01A/ (the original 10/30 loop transient baseline)",
+      "evidence/QA01-R01B/ (R01B; its finding #3 disclosed the loop flake as R01D scope)",
+      "docs/reviews/QA01-R01B-review.md (reviewer disposition naming R01D P0)",
+      "docs/reviews/QA01-next-handoff.md (D-01..D-04 exact criteria)"
+    ]
+  }
+}

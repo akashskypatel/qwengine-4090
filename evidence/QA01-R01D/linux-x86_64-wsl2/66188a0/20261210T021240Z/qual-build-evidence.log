@@ -1,0 +1,13 @@
+captured_utc: 2026-12-10T02:09:44Z
+commit: 66188a067d1a83445623a3c2ed89205c230d909b
+archive_sha256: 01f8154a660e9e1fc755a2f7a42672b08f6518a361f29c63f8eb65d69bb63ca9
+--- test_loop binary hash ---
+e83debb2f239b5bd3804f194e24e49c6aa445f2b83e640fbd822c6fe9a3ba602  build/tests/test_loop
+--- source identity (pure archive tree) ---
+1ecb7a8938cf911bd75298b6fd890f8f79d9fe4e6c8fed04d732925c55a4cfe4  tests/test_loop.cu
+c0486e45debe98a015616ffe5f27ee6f758cf36d2b55feae0413493f1a63625c  src/kernels/loop/loop_ops.cu
+25c52bcab3904db4cca5ec2dc982738d9dda238f65b1c7bc44966fb0425ecdd5  src/kernels/loop/loop_ops.h
+--- ctest listing (loop / PRE_LIVE / total) ---
+  Test  #5: loop
+  Test #10: loop.loop_weights_real
+Total Tests: 20

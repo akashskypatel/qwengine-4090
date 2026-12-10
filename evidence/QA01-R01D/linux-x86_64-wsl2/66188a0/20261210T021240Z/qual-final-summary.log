@@ -1,0 +1,4 @@
+SUMMARY label=fix-contention mode=contention binary=/home/vscode/qa01r01d-out/test_loop_fix trials=100 fails=0
+SUMMARY label=fix-idle mode=idle binary=/home/vscode/qa01r01d-out/test_loop_fix trials=100 fails=0
+SUMMARY label=stock-contention mode=contention binary=/home/vscode/qa01r01d-out/test_loop_stock trials=100 fails=34
+SUMMARY label=stock-idle mode=idle binary=/home/vscode/qa01r01d-out/test_loop_stock trials=100 fails=0
