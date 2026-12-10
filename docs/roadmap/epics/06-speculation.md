@@ -8,6 +8,9 @@
 
 **Epic acceptance:** first complete all in-scope implementation and PRE-LIVE tests; mark BUILD VERIFIED, not DONE/ACCEPTED. Only after QA04 opens FINAL-LIVE may the associated model-backed tests determine DONE/ACCEPTED/REJECTED. No new substantive implementation may occur inside the live window; failure requiring code changes closes the window and returns to build verification. Synthetic GPU results do not establish model qualification.
 
+
+**Mandatory edge-case implementation contract:** The task-specific edge cases below are acceptance requirements, not suggestions. Implement them against the actual production interfaces (or a real shared contract with injected dependencies), add independently named assertions and negative cases to the linked test IDs or explicit child tests, and record expected vs actual results. For PRE-LIVE use synthetic/mock inputs; do not load actual models. Model-backed cases remain FINAL-LIVE after QA04. Check [review carry-forward register](../../reviews/carry-forward.md) and [review workflow](../../reviews/README.md); unresolved applicable findings block BUILD VERIFIED. No test may pass on missing assertions, intermittent failure, or a different artifact. Do not weaken thresholds or label a correctness failure environmental without causal evidence.
+
 ### E02A
 
 **Allow narrower Auto DFlash widths (F08)** · P2 · Experiment · NOT STARTED
@@ -15,6 +18,7 @@
 - **Dependencies:** [QA02](01-foundation.md#qa02), [T03](02-correctness.md#t03), [T06](03-memory.md#t06).
 - **Code/area:** src/engine/speculation.cpp; src/engine/speculation.h; tests/test_text_and_spec.cpp.
 - **Implementation:** Remove full-GPU Auto width pin only for controlled candidate; preserve forced DFlash behavior and lookup/none modes. Use existing online model; reproduce 100 observations accepting 2/7 vs old choice 7. Couple promotion to graph task E02B.
+- **Required edge cases and failure behavior:** 100 observations 2-of-7 vs full width, widths 1–8 and invalid values, zero acceptance/full acceptance, all rejected, lookup and forced DFlash/MTP/none, early stop/EOS, no draft, near-zero probability and residual normalization. Exact emitted vs proposed count and independent seeded distribution tests; Auto candidate opt-in until E02B/final results.
 - **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
 - **Final acceptance:** Host policy correct and experiment opt-in until graph coverage and E02B validated.
 - **PRE-LIVE test IDs:** [E02A-V00](../tests/06-speculation.md#e02a-v00), [E02A-V01](../tests/06-speculation.md#e02a-v01). 
@@ -29,6 +33,7 @@
 - **Dependencies:** [E02A](06-speculation.md#e02a), [T06](03-memory.md#t06), [QA02](01-foundation.md#qa02).
 - **Code/area:** src/model/step_graph.cpp; src/engine/speculation.cpp; src/engine/engine.cpp.
 - **Implementation:** Capture/warm relevant widths under budget, account capture cost and graph bytes, compare per-width costs and acceptance at 32K/128K/256K and full/hybrid paths. Persist profile only if tied to device/model/config; invalidation on revision or settings change.
+- **Required edge cases and failure behavior:** Cold/first capture and warm widths 1–8, missing graph/budget insufficient, invalidation on device/flags/model/adapter/context change, failed capture, graph eviction/reuse, forced modes and rollback. No stale graph use, exact phase allocation and same target distribution, synthetic replay pre-live; end-to-end calibration after freeze.
 - **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
 - **Final acceptance:** Promote Auto width selection only with measured total accepted tokens/sec, preserved explicit modes; if no win keep old default.
 - **PRE-LIVE test IDs:** [E02B-V00](../tests/06-speculation.md#e02b-v00). 
@@ -43,6 +48,7 @@
 - **Dependencies:** [QA02](01-foundation.md#qa02), [T03](02-correctness.md#t03), [T06](03-memory.md#t06), [T05](03-memory.md#t05).
 - **Code/area:** src/model/runtime.cpp; src/model/weights.cpp; src/kernels/linear/fp8/shapes/n32768_k2048.cu; src/kernels/dflash/dflash.cu.
 - **Implementation:** Use model-free synthetic head profiling or pre-existing evidence for 32K/49K (64/96 MiB codes); stage opt-in 16K/24K shapes, exact vocab map/bytes, special tokens and sequence supplement. Keep full target head unchanged; do not infer L2 residency from nominal size.
+- **Required edge cases and failure behavior:** Vocab size/map boundary 16K/24K/32K/49K, missing/duplicate/out-of-range IDs, special/control tokens, 512 supplement overlap/duplicate/overflow and empty shortlist, low acceptance, unknown sidecar, target verification unchanged. Reject incompatible maps before load; synthetic exact probability/IDs and layout; real quality final only.
 - **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
 - **Final acceptance:** Promote only if acceptance-adjusted performance plus quality/coverage gates pass.
 - **PRE-LIVE test IDs:** [E11A-V01](../tests/06-speculation.md#e11a-v01). 
@@ -57,6 +63,7 @@
 - **Dependencies:** [QA02](01-foundation.md#qa02), [T03](02-correctness.md#t03), [T06](03-memory.md#t06).
 - **Code/area:** src/kernels/common/l2.cuh; src/kernels/linear/fp8/shapes/; src/kernels/moe/moe_decode.cu.
 - **Implementation:** Measure default/hints off and one selective hint policy at a time on 72 MiB 4090; keep existing policy as control, separate from vocabulary experiment. Use same CUDA version; no fixed 96->72 constant rewrite.
+- **Required edge cases and failure behavior:** Compare hints off/default/one selectable hint, unsupported PTX/toolkit, short/long contexts and graph replay, interference from simultaneous head/expert/state accesses; no reliance on nominal L2 fit or cache for correctness. Synthetic counters and parity before QA04; actual wall-clock choice final.
 - **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
 - **Final acceptance:** Only retain policy with reduced effective traffic and C-PERF.
 - **PRE-LIVE test IDs:** [E11B-V01](../tests/06-speculation.md#e11b-v01). 

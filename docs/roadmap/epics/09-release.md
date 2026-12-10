@@ -8,6 +8,9 @@
 
 **Epic acceptance:** first complete all in-scope implementation and PRE-LIVE tests; mark BUILD VERIFIED, not DONE/ACCEPTED. Only after QA04 opens FINAL-LIVE may the associated model-backed tests determine DONE/ACCEPTED/REJECTED. No new substantive implementation may occur inside the live window; failure requiring code changes closes the window and returns to build verification. Synthetic GPU results do not establish model qualification.
 
+
+**Mandatory edge-case implementation contract:** The task-specific edge cases below are acceptance requirements, not suggestions. Implement them against the actual production interfaces (or a real shared contract with injected dependencies), add independently named assertions and negative cases to the linked test IDs or explicit child tests, and record expected vs actual results. For PRE-LIVE use synthetic/mock inputs; do not load actual models. Model-backed cases remain FINAL-LIVE after QA04. Check [review carry-forward register](../../reviews/carry-forward.md) and [review workflow](../../reviews/README.md); unresolved applicable findings block BUILD VERIFIED. No test may pass on missing assertions, intermittent failure, or a different artifact. Do not weaken thresholds or label a correctness failure environmental without causal evidence.
+
 ### E12
 
 **Publish qualified 4090 profiles and defaults** · P0 · Required release gate · NOT STARTED
@@ -15,6 +18,7 @@
 - **Dependencies:** [QA04](01-foundation.md#qa04), [QA03](01-foundation.md#qa03), [W06](08-windows.md#w06). W06 required for the intended native Windows release; any Linux-only release requires an explicitly approved scope exclusion. Also requires final disposition of every selected test/candidate in the QA04 scope manifest.
 - **Code/area:** README.md; runtime-manifest.json; scripts/qwengine; scripts/install.sh; benchmark evidence.
 - **Implementation:** FINAL-LIVE closeout only, after all selected live cases have a recorded disposition. Choose defaults/configuration among frozen build-verified options based on corrected baseline plus accepted experiments only. No substantive code changes; a new implementation requires closing and re-opening the freeze gate. Report 32K low-latency, 128K general, 256K long (within checkpoint limit), loop separate; actual placement/reserves/feature flags, cold/warm, quality and exact environment. Windows claim requires W06; multimedia/audio requires applicable MM tasks. No promised tok/s, no unsupported defaults. E tasks not mandatory to ship; record ACCEPTED/REJECTED/DEFERRED decisions.
+- **Required edge cases and failure behavior:** Require all applicable selected tests/candidates and review findings disposition, exact frozen artifact hashes, final integrated selected defaults rerun. Check stale manifest/driver/flags/changed build, unsupported profile, missing model/fixture, failed/blocked/skipped required case and optional rejected variant disabled. No extrapolating 5090 or WSL results; re-freeze if substantive changes required.
 - **Final acceptance:** Every advertised profile has a real evidence record and exact reproducible flags; rejected/blocked features not silently enabled.
 - **PRE-LIVE test IDs:** None (final qualification only). 
 - **FINAL-LIVE test IDs:** [E12-V01](../tests/09-release.md#e12-v01), [E12-V02](../tests/09-release.md#e12-v02).
@@ -28,6 +32,7 @@
 - **Dependencies:** [T08](03-memory.md#t08).
 - **Code/area:** src/model/expert_offload.cu; src/core/host_memory.cpp.
 - **Implementation:** If platform requires it, implement limited pinned DMA staging from pageable experts/embeddings with explicit lifetime/order, instead of rejecting; preserve F01 ownership.
+- **Required edge cases and failure behavior:** Pageable/registered failures, zero/undersized staging pool, partial DMA, T96/97 and multi-chunk, repeated/nonsequential layers, producer/consumer delays and cancellation. Bounded pinned bytes, exact ownership/identity and no null UVA; unsupported cases rejected before execution. Preserve T01 event invariants.
 - **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
 - **Final acceptance:** Only supported combinations exposed; bounded staging and no wrong-layer data.
 - **PRE-LIVE test IDs:** [A01-V01](../tests/09-release.md#a01-v01). 
@@ -42,6 +47,7 @@
 - **Dependencies:** [T01](02-correctness.md#t01), [T06](03-memory.md#t06), [QA02](01-foundation.md#qa02), [T03](02-correctness.md#t03).
 - **Code/area:** src/model/step_graph.cpp; src/model/forward.cpp; src/model/expert_offload.cu.
 - **Implementation:** Design graph segments keyed by actual loop successor/pass/state and legal offload events; current eager loop fallback remains. Use synthetic state/graph measurements or existing evidence to select a candidate before freeze if this deferred track is in scope.
+- **Required edge cases and failure behavior:** Loop pass/core/depth/rank and graph key invalidation, repeated/nonsequential successor, mixed offload, graph width tails, rollback/cancel/reset and failed capture; no stale graph reuse, exact per-pass state, F01 staging and loop reduction race regression; eager fallback safe. Candidate only before final.
 - **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
 - **Final acceptance:** No graph reuse across incompatible pass/range; C-PERF vs looped eager.
 - **PRE-LIVE test IDs:** [A02-V00](../tests/09-release.md#a02-v00). 
@@ -56,6 +62,7 @@
 - **Dependencies:** [T01](02-correctness.md#t01), [T02](02-correctness.md#t02), [T06](03-memory.md#t06), [QA02](01-foundation.md#qa02), [T03](02-correctness.md#t03).
 - **Code/area:** src/model/weights.cpp; src/model/expert_offload.cu; src/model/step_graph.cpp.
 - **Implementation:** Design per-layer identity and arbitrary graph segments; use synthetic routing/hit/miss traces to stage selectable placement variants under the same budget; perform actual-model comparison only in FINAL-LIVE. Do not break prefix assumption without graph changes.
+- **Required edge cases and failure behavior:** Noncontiguous layer sets incl all/none/single and boundaries, logical→physical mapping, repeated/duplicate/invalid layer, cache reuse, graph segmentation, same exact budget, CPU fallbacks and stale tag generation. Compare actual distinct layer sentinels; no invalid prefix assumption or hidden extra residency.
 - **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
 - **Final acceptance:** Only promote if validated across prompts and real placement budget.
 - **PRE-LIVE test IDs:** [A03-V01](../tests/09-release.md#a03-v01). 
@@ -70,6 +77,7 @@
 - **Dependencies:** [QA02](01-foundation.md#qa02), [T03](02-correctness.md#t03), [T06](03-memory.md#t06).
 - **Code/area:** src/engine/engine.cpp; src/engine/session.cpp; src/model/state.cpp; src/model/step_graph.cpp.
 - **Implementation:** Design RFC first: independent recurrent/KV/PLE state, per-request RNG, cancellation, admission, batching/routing and verify semantics, fairness; one active request today. If implementation is selected for this release, all child stories must be split and BUILD VERIFIED before QA04; implementation must be split into child stories for state isolation, scheduler, batched kernels, cancellation, throughput; no speculative width confused with concurrency.
+- **Required edge cases and failure behavior:** RFC only unless separately selected child scope: 1/2/4 sequences, differing lengths/seed/stop/cancel, empty queue, full queue, fairness, shared prefix copy-on-write, eviction and independent KV/GDN/PLE/RNG, OOM admission and rollback. Prove no cross-sequence state/graph/cache alias, no starvation, per-sequence distribution vs serial; separate child test gates before any live multi-sequence testing.
 - **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
 - **Final acceptance:** RFC reviewed with memory model and explicit tests; no concurrency claim until child implementation qualifies.
 - **PRE-LIVE test IDs:** [A04-V01](../tests/09-release.md#a04-v01). 

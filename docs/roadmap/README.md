@@ -10,6 +10,8 @@
 
 ## Start here
 
+- [Independent reviews, active handoffs and carry-forward findings](../reviews/README.md) — required reading before implementation; each epic now lists task-specific mandatory edge cases.
+
 - [Execution order, dependency gates and story status](execution.md)
 - [Complete backlog and dependency register](backlog.md)
 - [Validation protocol, numeric pass/fail thresholds and evidence contract](validation.md)

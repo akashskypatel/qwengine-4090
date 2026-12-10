@@ -8,6 +8,9 @@
 
 **Epic acceptance:** first complete all in-scope implementation and PRE-LIVE tests; mark BUILD VERIFIED, not DONE/ACCEPTED. Only after QA04 opens FINAL-LIVE may the associated model-backed tests determine DONE/ACCEPTED/REJECTED. No new substantive implementation may occur inside the live window; failure requiring code changes closes the window and returns to build verification. Synthetic GPU results do not establish model qualification.
 
+
+**Mandatory edge-case implementation contract:** The task-specific edge cases below are acceptance requirements, not suggestions. Implement them against the actual production interfaces (or a real shared contract with injected dependencies), add independently named assertions and negative cases to the linked test IDs or explicit child tests, and record expected vs actual results. For PRE-LIVE use synthetic/mock inputs; do not load actual models. Model-backed cases remain FINAL-LIVE after QA04. Check [review carry-forward register](../../reviews/carry-forward.md) and [review workflow](../../reviews/README.md); unresolved applicable findings block BUILD VERIFIED. No test may pass on missing assertions, intermittent failure, or a different artifact. Do not weaken thresholds or label a correctness failure environmental without causal evidence.
+
 ### MM01
 
 **Supply or document transcription/FFmpeg contract (F11)** · P2 · Optional · NOT STARTED
@@ -15,6 +18,7 @@
 - **Dependencies:** [T07](03-memory.md#t07), [T08](03-memory.md#t08), [QA01](01-foundation.md#qa01).
 - **Code/area:** src/serve/media_loader.cpp; scripts/install.sh; README.md.
 - **Implementation:** Package or document supported qwengine-transcribe helper version, ffmpeg/ffprobe, PATH/env discovery without developer absolute paths, capability report, errors/timeouts, optional GPU memory budget. Missing/failing audio helper must not silently omit requested audio. Text-only remains supported.
+- **Required edge cases and failure behavior:** Missing/incorrect version helper, ffmpeg/ffprobe absent, empty valid transcript vs error, corrupt/zero-duration media, invalid path, Unicode/space quoting, timeout/exit signal/cancel/cleanup, concurrent requests, no silent omission of requested audio. Mock subprocess before freeze; real transcription model final only and budget accounted.
 - **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
 - **Final acceptance:** Audio/video feature exposed only when dependencies and resource policy qualified.
 - **PRE-LIVE test IDs:** [MM01-V00](../tests/07-multimodal.md#mm01-v00), [MM01-V01](../tests/07-multimodal.md#mm01-v01). 
@@ -29,6 +33,7 @@
 - **Dependencies:** [QA02](01-foundation.md#qa02), [T03](02-correctness.md#t03), [T06](03-memory.md#t06), [T07](03-memory.md#t07), [T08](03-memory.md#t08).
 - **Code/area:** src/model/vision_weights.cpp; src/model/vision_runner.cpp; src/model/runtime.cpp.
 - **Implementation:** Opt-in device-resident vision weights if ledger allows (~851.8 MiB source estimate); compare existing streamed double buffer on repeated media. No expert eviction by default.
+- **Required edge cases and failure behavior:** Zero/insufficient/exact vision residency budget, multiple frames, repeated mixed text/vision, failed/partial load, stage scratch reuse, delayed DMA/consumer events and cleanup. Same packed/precision weights and encoder outputs with synthetic buffers; no expert eviction by default. Real image latency/quality final only.
 - **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
 - **Final acceptance:** Promote only for qualified multimodal profile with C-PERF and C-MEM.
 - **PRE-LIVE test IDs:** [MM02-V00](../tests/07-multimodal.md#mm02-v00). 
@@ -43,6 +48,7 @@
 - **Dependencies:** [QA02](01-foundation.md#qa02), [T03](02-correctness.md#t03), [T06](03-memory.md#t06), [T07](03-memory.md#t07).
 - **Code/area:** src/kernels/vision/vision_ops.cu; src/model/vision_runner.cpp; tests/test_vision_mrope.cu.
 - **Implementation:** Separate experimental kernel, full-frame attention semantics preserved, BF16 reference, tile/resource sweeps using model-free synthetic vision profiling or prior evidence before freeze.
+- **Required edge cases and failure behavior:** Patch counts 0/1/tile±1/8192, odd grid and multiple frames, full-frame mask semantics, finite/extreme QKV, empty attention normalization, shared scratch reuse and MRoPE state; independent BF16/CPU oracle and bounded fixture parsing. No unsafe frame splitting or quality/default promotion until real fixture final tests.
 - **Build readiness:** implementation/code review complete, selected artifacts built and every applicable PRE-LIVE test passes. Retain opt-in variants and unchanged controls; do not require actual-model evidence before freeze.
 - **Final acceptance:** Promote only on qualified media workload, not a prerequisite for text.
 - **PRE-LIVE test IDs:** [MM03-V00](../tests/07-multimodal.md#mm03-v00). 
