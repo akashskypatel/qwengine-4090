@@ -76,6 +76,8 @@
 // locations come only from the explicit env vars named below.
 #pragma once
 
+#include "qa01_bounded_file.h"  // QA01-R01C-B1: bounded regular-file fixture gate probe
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -650,13 +652,16 @@ inline FixtureResult gate_fixture(const char* subcase, const char* fixture_env) 
                     subcase, fixture_env);
         return FixtureResult{FixtureDecision::kBlockedAbsent, std::string()};
     }
-    std::FILE* f = std::fopen(path.c_str(), "rb");
-    if (f == nullptr) {
-        std::fprintf(stderr, "FAIL(fixture): %s — %s=%s does not exist or is not readable\n",
-                     subcase, fixture_env, path.c_str());
+    // QA01-R01C-B1 (C-08 / C-10b / finding B2-C02): the gate probe is a
+    // BOUNDED regular-file check on one file descriptor (O_NONBLOCK open +
+    // fstat S_ISREG) — a FIFO never blocks it, a directory is never accepted
+    // as "readable", and the check happens BEFORE any payload open.
+    const BoundedFileProbe probe = probe_bounded_regular_file(path);
+    if (!probe.ok) {
+        std::fprintf(stderr, "FAIL(fixture): %s — %s=%s %s\n",
+                     subcase, fixture_env, path.c_str(), probe.error.c_str());
         return FixtureResult{FixtureDecision::kFailedMissing, std::string()};
     }
-    std::fclose(f);
     return FixtureResult{FixtureDecision::kExecute, path};
 }
 

@@ -746,6 +746,29 @@ def main():
              {"QWENGINE_VISION_MROPE_ORACLE": str(td / "does-not-exist.bin")},
              expect_rc=1, expect_substr="does not exist or is not readable")
 
+        # ---- QA01-R01C-B1 (C-08 / C-10b): non-regular fixture inputs are
+        #      rejected by the BOUNDED gate probe (O_NONBLOCK open + fstat
+        #      S_ISREG) — a directory is never accepted as "readable" and a
+        #      FIFO never blocks the probe (the bounded-elapsed proof lives in
+        #      the oracle host test's boundary section). ----
+        oracle_dir = td / "oracle-dir"
+        oracle_dir.mkdir()
+        case("vision: directory as oracle fixture is rejected (not a regular file, B1)",
+             [exes["test_vision_mrope"], "--subcase", "mrope_parity"],
+             {"QWENGINE_VISION_MROPE_ORACLE": str(oracle_dir)},
+             expect_rc=1, expect_substr=["is not a regular file", "FAIL test_vision_mrope"],
+             expect_absent="PASS test_vision_mrope")
+        if os.name != "nt" and hasattr(os, "mkfifo"):
+            oracle_fifo = td / "oracle-fifo"
+            os.mkfifo(str(oracle_fifo), 0o600)
+            case("vision: FIFO as oracle fixture is rejected by the bounded probe (B1)",
+                 [exes["test_vision_mrope"], "--subcase", "mrope_parity"],
+                 {"QWENGINE_VISION_MROPE_ORACLE": str(oracle_fifo)},
+                 expect_rc=1, expect_substr=["is not a regular file", "FAIL test_vision_mrope"],
+                 expect_absent="PASS test_vision_mrope")
+        else:
+            print("skip case 'vision: FIFO as oracle fixture' (POSIX-only; no FIFO here)")
+
         # ---- B-03. robust parser: every malformed oracle class is rejected
         #      host-only with an explicit diagnostic (exact exit 1, no CUDA
         #      allocation, no PASS). The parser validates before any large

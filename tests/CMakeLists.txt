@@ -287,3 +287,14 @@ qa01_add_python_test(qa01_reference_selftest SCRIPT qa01_reference_check_selftes
 # required artifacts; negative demonstrations use temporary fixtures only —
 # never an unrelated tool failure as evidence.
 qa01_add_python_test(qa01_artifact_selftest SCRIPT qa01_artifact_check_selftest.py)
+
+# QA01-R01C-B1 (C-08/C-10b): fixture identity verification against the
+# committed identity pins (tests/qa01_b1_identity_pins.json) — bounded
+# regular-file reads (FIFO/directory/oversized rejected before any payload
+# read), exact byte identity per role (wrong digest, role swap and jointly
+# altered self-consistent sidecar all rejected — the pin is the independent
+# anchor), generator identity and provenance-sidecar consistency. Synthetic
+# temp files + synthetic pins only — no real fixture, no model file.
+qa01_add_python_test(qa01_fixture_identity_selftest
+  SCRIPT qa01_fixture_identity.py
+  ARGS --selftest)

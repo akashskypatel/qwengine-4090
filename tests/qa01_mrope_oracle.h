@@ -63,6 +63,8 @@
 //     change (generator + this parser), never a silent fixture edit.
 #pragma once
 
+#include "qa01_bounded_file.h"  // QA01-R01C-B1: bounded regular-file fixture input
+
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -259,28 +261,21 @@ inline MropeOracleFixture parse_mrope_oracle(const std::string& path) {
     using namespace mrope_oracle_detail;
     using F = MropeOracleFixture;
 
-    std::error_code ec;
-    const std::uintmax_t file_size = std::filesystem::file_size(path, ec);
-    if (ec) {
-        throw std::runtime_error("cannot stat MRoPE oracle fixture: " + path + " (" +
-                                 ec.message() + ")");
+    // QA01-R01C-B1 (C-08 / C-10b / finding B2-C02): bounded regular-file
+    // input — the regular-file type and the size cap are checked on ONE file
+    // descriptor BEFORE any payload read; the consumed bytes are bound to the
+    // stat'ed size by construction (a FIFO never blocks the probe, a
+    // directory is never accepted, and growth/replacement during the read is
+    // rejected instead of desynchronizing size from payload).
+    const BoundedFileRead bounded = read_bounded_regular_file(path, F::kMaxFileBytes);
+    if (!bounded.ok) {
+        throw std::runtime_error("oracle fixture boundary: " + bounded.error);
     }
-    if (file_size > F::kMaxFileBytes) {
-        throw std::runtime_error("oversized fixture: " + path + " is " +
-                                 std::to_string(file_size) + " bytes, exceeding the " +
-                                 std::to_string(F::kMaxFileBytes) +
-                                 " byte documented cap (bounded memory)");
+    if (!bounded.size) {
+        throw std::runtime_error("truncated fixture: empty oracle fixture " + path);
     }
-
-    std::ifstream f(path, std::ios::binary);
-    if (!f) {
-        throw std::runtime_error("cannot open MRoPE oracle fixture: " + path);
-    }
-    std::vector<std::uint8_t> buf(static_cast<std::size_t>(file_size));
-    if (!file_size || !f.read(reinterpret_cast<char*>(buf.data()),
-                              static_cast<std::streamsize>(buf.size()))) {
-        throw std::runtime_error("truncated fixture: cannot read " + path);
-    }
+    const std::uintmax_t file_size = bounded.size;
+    std::vector<std::uint8_t> buf = std::move(bounded.bytes);
 
     LeReader r(buf);
     F fx;

@@ -63,6 +63,7 @@
 //     the fixture is handed to any GPU code or loader.
 #pragma once
 
+#include "qa01_bounded_file.h"  // QA01-R01C-B1: bounded regular-file fixture input
 #include "qa01_mrope_oracle.h"  // reuse the bounded LeReader + position domain constants
 
 #include <cmath>
@@ -125,28 +126,18 @@ inline bool bf16_bits_finite(std::uint16_t v) { return (v & 0x7F80u) != 0x7F80u;
 inline GoldenFixture validate_golden_throwing(const std::string& path) {
     using G = GoldenFixture;
 
-    std::error_code ec;
-    const std::uintmax_t file_size = std::filesystem::file_size(path, ec);
-    if (ec) {
-        throw std::runtime_error("cannot stat golden fixture: " + path + " (" + ec.message() +
-                                 ")");
+    // QA01-R01C-B1 (C-08 / C-10b / finding B2-C02): bounded regular-file
+    // input — the regular-file type and the size cap are checked on ONE file
+    // descriptor BEFORE any payload read; the consumed bytes are bound to the
+    // stat'ed size by construction (a FIFO never blocks the probe, a
+    // directory is never accepted, and growth/replacement during the read is
+    // rejected instead of desynchronizing size from payload).
+    const BoundedFileRead bounded = read_bounded_regular_file(path, G::kMaxFileBytes);
+    if (!bounded.ok) {
+        throw std::runtime_error("golden fixture boundary: " + bounded.error);
     }
-    if (file_size > G::kMaxFileBytes) {
-        throw std::runtime_error("oversized golden fixture: " + path + " is " +
-                                 std::to_string(file_size) + " bytes, exceeding the " +
-                                 std::to_string(G::kMaxFileBytes) +
-                                 " byte documented cap (bounded memory)");
-    }
-
-    std::ifstream f(path, std::ios::binary);
-    if (!f) {
-        throw std::runtime_error("cannot open golden fixture: " + path);
-    }
-    std::vector<std::uint8_t> buf(static_cast<std::size_t>(file_size));
-    if (!buf.empty() &&
-        !f.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(buf.size()))) {
-        throw std::runtime_error("truncated golden fixture: cannot read " + path);
-    }
+    const std::uintmax_t file_size = bounded.size;
+    std::vector<std::uint8_t> buf = std::move(bounded.bytes);
 
     // ---- header: complete before anything is trusted ----------------------
     if (buf.size() < G::kHeaderBytes) {

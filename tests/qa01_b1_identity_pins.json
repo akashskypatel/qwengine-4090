@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "task": "QA01-R01C-B1",
+  "description": "Independently approved identity pins for QA01-R01C-B1 (C-05/C-06/C-08/C-10b + B-11b/c identity closure). These pins are the committed, version-controlled anchor the identity layer compares against: a caller-supplied manifest/plan/dump can NEVER authenticate itself, because the expected identities live HERE (bound to the approved commit via the source/archive verification chain), not in the candidate tree. A jointly altered reference+manifest pair fails the reference_manifest pin; a same-basename alternate interpreter/cmake fails the tool pins; a replaced or grown fixture fails the fixture pin. Fixture bytes were observed on the qualification host (WSL2 RTX 4090, run 20261210T052449Z) through the sanctioned generator and match the hashes pinned in the QA01-R01C-B handoff. Stdlib-verified sha256 of the actual files; no model file is referenced.",
+  "reference_manifest": {
+    "path": "evidence/T00-R01/reference-manifest.json",
+    "sha256": "29abcc076da164f648f3f89844958b582611efe37b47da36b48d89072f1e254b",
+    "note": "The reference manifest's OWN sha256 is pinned here. check_manifest verifies this before trusting any recorded identity inside it: a modified runtime-manifest paired with a jointly modified reference manifest fails this pin (the pair cannot self-authenticate). The pin updates only through a reviewed commit."
+  },
+  "qualification_host_tools": {
+    "symlink_policy": "The configured (registry) path is recorded as-is; the IDENTITY is the sha256 of the fully resolved file (readlink -f). The interpreter role regex applies to the resolved basename. A venv wrapper resolving to a real CPython binary is approved only when BOTH the configured path and the resolved identity match these pins; an unrelated executable with the same basename fails.",
+    "python_interpreter": {
+      "configured_path": "/home/vscode/qwengine-t00/.tools/venv/bin/python3.12",
+      "resolved_path": "/opt/_internal/cpython-3.12.12/bin/python3.12",
+      "sha256": "06cd895b155473a4b4a5d5fef217e21c6d8f153fe3b4adeaf3ecbd1ec34b762c"
+    },
+    "cmake": {
+      "configured_path": "/home/vscode/qwengine-t00/.tools/venv/bin/cmake",
+      "resolved_path": "/home/vscode/qwengine-t00/.tools/venv/bin/cmake",
+      "sha256": "53749361c19ca74fb35b6f018fb7b53c93107e202f6a7f6c15a6628c6a453c4b"
+    },
+    "ctest": {
+      "configured_path": "/home/vscode/qwengine-t00/.tools/venv/bin/ctest",
+      "resolved_path": "/home/vscode/qwengine-t00/.tools/venv/bin/ctest",
+      "sha256": "d751ff4868333011fee6128b61f1207732e01695fc29428b25fbaa4c8d34622c"
+    }
+  },
+  "generator": {
+    "path": "tests/qa01_mrope_reference.py",
+    "sha256": "b6abfbb7ad24346d72cfd250ec7768ee0cc667c70faf9b66afc23e5a4bfc1d32",
+    "note": "The sanctioned synthetic fixture generator. Both PRE_LIVE fixtures below are produced by THIS exact script (no other generator may supply qualification fixtures)."
+  },
+  "fixtures": {
+    "qa01_mrope_oracle_v1.bin": {
+      "sha256": "426e1636d55a59955941713ce4b1ff6cde9f8db6dcf4686748fbf9f378436bc1",
+      "bytes": 52588,
+      "role": "PRE_LIVE synthetic MRoPE oracle fixture (QWMO v1); QWENGINE_VISION_MROPE_ORACLE channel; independent reference computed from the documented configuration only — never from the kernels under test, never a real model",
+      "generator": "qa01_mrope_reference.py",
+      "revision": "QWMO v1"
+    },
+    "qa01_legacy_golden.bin": {
+      "sha256": "6fbec0805c235bc89ecdc108147101f3434413d6b3199e9d3fb0de6b164a2c4a",
+      "bytes": 887092,
+      "role": "PRE_LIVE MOCK role ONLY (QWENGINE_VISION_MOCK_GOLDEN channel). A dummy reference can NEVER be a real reference: the real role (QWENGINE_VISION_GOLDEN) is structurally separate and real execution stays CLOSED until the QA04 freeze authorization contract",
+      "generator": "qa01_mrope_reference.py --golden",
+      "revision": "synthetic legacy v1"
+    }
+  },
+  "real_golden_contract": {
+    "status": "PREPARED — UNVERIFIED until the final scope",
+    "note": "A future REAL golden (QWENGINE_VISION_GOLDEN) may qualify nothing until it has its own independently approved pin (file sha256 + model/geometry/reference association) recorded here through a reviewed commit. The dummy legacy fixture above never satisfies the real role, and no synthetic hash may ever be pinned as a real reference (C-08 / C-B)."
+  }
+}

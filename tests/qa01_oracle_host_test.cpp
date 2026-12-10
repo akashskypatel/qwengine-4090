@@ -31,14 +31,20 @@
 // UBSan build, a clean run (exit 0) proves the widen-before-negate fix — the
 // pre-R02 parser's int32 negation of INT32_MIN would abort the run.
 
-#include "qa01_golden_fixture.h"  // pulls in qa01_mrope_oracle.h
+#include "qa01_golden_fixture.h"  // pulls in qa01_mrope_oracle.h + qa01_bounded_file.h
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
+
+#if !defined(_WIN32)
+#include <sys/stat.h>  // mkfifo / chmod / ftruncate (the bounded fixture probes)
+#endif
 
 namespace {
 
@@ -321,6 +327,198 @@ int main(int argc, char** argv) {
     //         run proves the widen-before-negate fix. ----
     std::printf("  [info] INT32_MIN/MAX delta + effective-position classes exercised "
                 "(UB probe: clean exit on a UBSan build proves widen-before-negate)\n");
+
+    // ---- 7. QA01-R01C-B1 (C-08 / C-10b / finding B2-C02): bounded
+    //         regular-file fixture input. SYNTHETIC temp files ONLY (no model,
+    //         no real fixture): directory / FIFO (bounded, never blocks) /
+    //         cap+1 sparse / empty / short / trailing / unreadable are all
+    //         rejected explicitly BEFORE any payload is trusted, and the
+    //         valid exact fixture still passes through the new bounded read
+    //         path. The growth/replacement guard is the post-read fstat
+    //         re-check on the same fd (stat and consumed bytes are bound to
+    //         ONE file description by construction; a deterministic racing
+    //         test is not possible in-process — recorded as an inspection
+    //         guarantee, QA01-R01C-B1). ----
+    {
+        const std::filesystem::path tmp =
+            std::filesystem::temp_directory_path() /
+            ("qa01_b1_boundary_" +
+             std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        std::filesystem::create_directories(tmp);
+        struct Cleanup {
+            std::filesystem::path dir;
+            ~Cleanup() {
+                std::error_code ec;
+                // restore owner permissions first (the unreadable case
+                // chmod 000's a file), then remove everything
+                std::filesystem::permissions(
+                    dir,
+                    std::filesystem::perms::owner_read | std::filesystem::perms::owner_write |
+                        std::filesystem::perms::owner_exec,
+                    std::filesystem::perm_options::add, ec);
+                std::filesystem::remove_all(dir, ec);
+            }
+        } cleanup{tmp};
+
+        // The golden parser returns a typed result; the oracle parser throws.
+        auto oracle_rejects = [&](const std::string& path, const char* diag,
+                                  const char* what) {
+            try {
+                qa01::parse_mrope_oracle(path);
+                check(false, what, "fixture was ACCEPTED (must be rejected)");
+            } catch (const std::exception& e) {
+                const std::string err = e.what();
+                check(err.find(diag) != std::string::npos, what,
+                      "diagnostic lacks '" + std::string(diag) + "': " + err);
+            }
+        };
+
+        // (a) the valid exact fixture passes through the bounded read path
+        {
+            const qa01::GoldenValidation v =
+                qa01::validate_golden_fixture(fixture_path(fixture_dir, "golden_valid.bin"));
+            check(v.ok, "boundary: the valid exact fixture passes the bounded read path",
+                  v.ok ? "" : v.error);
+        }
+
+        // (b) a directory is rejected as non-regular BEFORE any payload read
+        {
+            const std::string dir = (tmp / "a-directory").string();
+            std::filesystem::create_directory(dir);
+            const qa01::GoldenValidation v = qa01::validate_golden_fixture(dir);
+            check(!v.ok && v.error.find("not a regular file") != std::string::npos,
+                  "boundary: a directory fixture is rejected (not a regular file)",
+                  v.ok ? "directory was ACCEPTED" : "diagnostic: " + v.error);
+            const qa01::BoundedFileProbe probe = qa01::probe_bounded_regular_file(dir);
+            check(!probe.ok, "boundary: the gate probe rejects a directory",
+                  probe.ok ? "probe accepted a directory" : "");
+        }
+
+        // (c) a FIFO is rejected by the BOUNDED probe — it never blocks the
+        //     open (O_NONBLOCK + S_ISREG); the elapsed bound proves it.
+#if !defined(_WIN32)
+        {
+            const std::string fifo = (tmp / "a-fifo").string();
+            if (::mkfifo(fifo.c_str(), 0600) != 0) {
+                check(false, "boundary: mkfifo failed (environment limitation)",
+                      std::strerror(errno));
+            } else {
+                const auto t0 = std::chrono::steady_clock::now();
+                oracle_rejects(fifo, "not a regular file",
+                               "boundary: a FIFO is rejected by the bounded probe "
+                               "(no blocking open)");
+                const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                            std::chrono::steady_clock::now() - t0)
+                                            .count();
+                check(elapsed_ms < 5000,
+                      "boundary: the FIFO rejection was BOUNDED (< 5 s, no blocking open)",
+                      "probe took " + std::to_string(elapsed_ms) + " ms");
+            }
+        }
+#endif
+
+        // (d) a cap+1 SPARSE file is rejected BEFORE any read (bounded memory)
+        {
+            const std::string big = (tmp / "cap-plus-one.bin").string();
+            const std::uintmax_t cap_plus_one =
+                static_cast<std::uintmax_t>(qa01::GoldenFixture::kMaxFileBytes) + 1;
+            bool made = false;
+#if !defined(_WIN32)
+            {
+                const int fd = ::open(big.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+                if (fd >= 0) {
+                    made = (::ftruncate(fd, static_cast<off_t>(cap_plus_one)) == 0);
+                    ::close(fd);
+                }
+            }
+#endif
+            if (!made) {
+                check(false, "boundary: sparse cap+1 file creation failed (environment)",
+                      "");
+            } else {
+                const qa01::GoldenValidation v = qa01::validate_golden_fixture(big);
+                check(!v.ok && v.error.find("oversized") != std::string::npos,
+                      "boundary: a cap+1 SPARSE file is rejected before any read",
+                      v.ok ? "oversized sparse file was ACCEPTED" : "diagnostic: " + v.error);
+            }
+        }
+
+        // (e) empty + short files are rejected as truncated (both parsers)
+        {
+            const std::string empty = (tmp / "empty.bin").string();
+            { std::ofstream f(empty, std::ios::binary); }
+            const qa01::GoldenValidation vg = qa01::validate_golden_fixture(empty);
+            check(!vg.ok && vg.error.find("truncated") != std::string::npos,
+                  "boundary: an empty golden fixture is rejected as truncated",
+                  vg.ok ? "empty file was ACCEPTED" : "diagnostic: " + vg.error);
+            oracle_rejects(empty, "truncated fixture",
+                           "boundary: an empty oracle fixture is rejected as truncated");
+
+            const std::string shorty = (tmp / "short.bin").string();
+            {
+                std::ofstream f(shorty, std::ios::binary);
+                f.write("0123456789", 10);
+            }
+            const qa01::GoldenValidation vs = qa01::validate_golden_fixture(shorty);
+            check(!vs.ok && vs.error.find("truncated") != std::string::npos,
+                  "boundary: a short golden fixture is rejected as truncated",
+                  vs.ok ? "short file was ACCEPTED" : "diagnostic: " + vs.error);
+        }
+
+        // (f) trailing bytes after a complete payload are rejected (both
+        //     parsers): the fixture must end exactly at the last payload.
+        {
+            const std::string trail = (tmp / "trailing.bin").string();
+            {
+                std::ifstream in(fixture_path(fixture_dir, "golden_valid.bin"),
+                                 std::ios::binary);
+                std::ofstream out(trail, std::ios::binary);
+                out << in.rdbuf();
+                out.write("TRAILING", 8);
+            }
+            const qa01::GoldenValidation v = qa01::validate_golden_fixture(trail);
+            check(!v.ok && v.error.find("trailing bytes") != std::string::npos,
+                  "boundary: trailing bytes after a golden payload are rejected",
+                  v.ok ? "trailing fixture was ACCEPTED" : "diagnostic: " + v.error);
+
+            const std::string otrail = (tmp / "oracle-trailing.bin").string();
+            {
+                std::ifstream in(fixture_path(fixture_dir, "qa01_mrope_oracle_v1.bin"),
+                                 std::ios::binary);
+                std::ofstream out(otrail, std::ios::binary);
+                out << in.rdbuf();
+                out.write("TRAILING", 8);
+            }
+            oracle_rejects(otrail, "trailing bytes",
+                           "boundary: trailing bytes after the last oracle case are rejected");
+        }
+
+        // (g) an unreadable regular file is rejected explicitly (open fails;
+        //     never a silent pass) — POSIX chmod; restored by the cleanup.
+#if !defined(_WIN32)
+        {
+            const std::string unreadable = (tmp / "unreadable.bin").string();
+            {
+                std::ofstream f(unreadable, std::ios::binary);
+                f.write("x", 1);
+            }
+            if (::chmod(unreadable.c_str(), 0000) != 0) {
+                check(false, "boundary: chmod failed (environment limitation)",
+                      std::strerror(errno));
+            } else {
+                const qa01::GoldenValidation v = qa01::validate_golden_fixture(unreadable);
+                check(!v.ok && v.error.find("cannot open") != std::string::npos,
+                      "boundary: an unreadable fixture is rejected (cannot open)",
+                      v.ok ? "unreadable file was ACCEPTED" : "diagnostic: " + v.error);
+                ::chmod(unreadable.c_str(), 0600);
+            }
+        }
+#endif
+
+        std::printf("  [info] growth/replacement guard: post-read fstat re-check on the "
+                    "same fd (stat/consumed-byte desynchronization is structurally "
+                    "impossible — one file description; inspection guarantee, B1)\n");
+    }
 
     if (g_failures != 0) {
         std::printf("FAIL: qa01_oracle_host_test — %d of %d checks failed\n", g_failures,

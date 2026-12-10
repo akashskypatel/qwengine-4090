@@ -9,14 +9,25 @@ checker's internals are never imported. No model file is opened.
 
 Coverage (review disposition R01-01/R01-02 — "demonstrate that modified
 source or unexpected checkpoint identities cannot pass reference
-verification"):
+verification"; QA01-R01C-B1 / C-05 — "verified archive AND extracted tree
+contents, matched mutated pairs, required reference identity"):
   source/git:   pinned commit passes; wrong expected commit fails; modified
                 (dirty) tree fails with --require-clean; clean tree passes.
   source/archive: pinned digest passes; wrong digest fails; missing archive fails.
-  manifest:     valid synthetic pair passes; tampered runtime-manifest revision
-                fails (unexpected checkpoint identity); tampered repo_id fails;
-                wrong recorded manifest_sha256 fails (checksum); missing
-                runtime-manifest fails.
+  source/archive extraction binding (C-05): verified archive + matching
+                extraction passes; modified / extra (untracked
+                build-affecting) / deleted extraction files all fail closed;
+                --bind-extract without a verified archive is an explicit rc=2.
+  manifest:     valid synthetic pair passes (bound to the synthetic identity
+                pin); tampered runtime-manifest revision fails (unexpected
+                checkpoint identity); tampered repo_id fails; wrong recorded
+                manifest_sha256 fails (checksum); missing runtime-manifest
+                fails.
+  manifest pin binding (C-05): a JOINTLY altered self-consistent
+                reference+runtime-manifest pair fails the committed pin (the
+                pair cannot self-authenticate); a wrong pin fails; a missing
+                pin file and a malformed pin file are explicit failures — the
+                required reference identity is never optional.
 
 Stdlib only. Run:
 
@@ -133,7 +144,51 @@ def main():
              ["--mode", "source", "--archive", str(td / "nope.tar"), "--expect-archive-sha256", digest],
              expect_rc=1, expect_substr="archive file not found")
 
-        # ---- manifest (R01-02) ----------------------------------------------
+        # ---- source/archive + extraction binding (QA01-R01C-B1 / C-05) ------
+        # A REAL tar.gz archive + its extraction tree: the verified archive is
+        # extracted privately and the extraction must match it EXACTLY.
+        src_tree = td / "src-tree"
+        (src_tree / "sub").mkdir(parents=True)
+        (src_tree / "a.txt").write_text("alpha\n", encoding="utf-8")
+        (src_tree / "sub" / "b.txt").write_text("beta\n", encoding="utf-8")
+        import tarfile
+        archive_gz = td / "tree.tar.gz"
+        with tarfile.open(archive_gz, "w:gz") as tf:
+            tf.add(src_tree, arcname=".")
+        digest_gz = hashlib.sha256(archive_gz.read_bytes()).hexdigest()
+
+        extract = td / "extract"
+        (extract / "sub").mkdir(parents=True)
+        shutil.copy2(src_tree / "a.txt", extract / "a.txt")
+        shutil.copy2(src_tree / "sub" / "b.txt", extract / "sub" / "b.txt")
+
+        def bind_args():
+            return ["--mode", "source", "--archive", str(archive_gz),
+                    "--expect-archive-sha256", digest_gz,
+                    "--bind-extract", str(extract)]
+
+        case("archive: verified archive + matching extraction passes (C-05)",
+             bind_args(), 0, "byte-identical")
+        (extract / "a.txt").write_text("MUTATED\n", encoding="utf-8")
+        case("archive: modified extraction is rejected (C-05)",
+             bind_args(), 1, "MODIFIED")
+        (extract / "a.txt").write_text("alpha\n", encoding="utf-8")
+        (extract / "untracked-intruder.txt").write_text("intruder\n", encoding="utf-8")
+        case("archive: extra file in the extraction is rejected (untracked build-affecting mutation, C-05)",
+             bind_args(), 1, "EXTRA file")
+        (extract / "untracked-intruder.txt").unlink()
+        (extract / "sub" / "b.txt").unlink()
+        case("archive: deleted file in the extraction is rejected (C-05)",
+             bind_args(), 1, "MISSING")
+        case("archive: --bind-extract without a verified archive is an explicit rc=2",
+             ["--mode", "source", "--bind-extract", str(extract)], 2,
+             "requires --archive")
+        case("archive: wrong archive digest fails before any extraction binding (C-05)",
+             ["--mode", "source", "--archive", str(archive_gz),
+              "--expect-archive-sha256", "0" * 64, "--bind-extract", str(extract)],
+             1, "source archive identity mismatch")
+
+        # ---- manifest (R01-02 + QA01-R01C-B1 / C-05 pin binding) ------------
         root = td / "root"
         root.mkdir()
         runtime = {
@@ -153,8 +208,10 @@ def main():
         ref_dir = td / "ref"
         ref_dir.mkdir()
         ref_path = ref_dir / "reference-manifest.json"
+        pins_path = td / "identity-pins.json"
 
-        def write_ref(runtime_digest_value, repo_id="test/synthetic-model", revision="a" * 40):
+        def write_ref(runtime_digest_value, repo_id="test/synthetic-model",
+                      revision="a" * 40, repin=True):
             ref_path.write_text(json.dumps({
                 "source": {
                     "manifest_file": "runtime-manifest.json",
@@ -162,40 +219,88 @@ def main():
                 },
                 "target_checkpoint": {"repo_id": repo_id, "revision": revision},
             }, indent=2), encoding="utf-8")
+            if repin:
+                # The synthetic pin tracks the APPROVED reference manifest —
+                # in production the pin is the committed file (the independent
+                # anchor); here it is regenerated per approved variant.
+                pins_path.write_text(json.dumps({
+                    "reference_manifest": {
+                        "path": "reference-manifest.json",
+                        "sha256": hashlib.sha256(ref_path.read_bytes()).hexdigest()},
+                }), encoding="utf-8")
+
+        def manifest_args():
+            return ["--mode", "manifest", "--reference-manifest", str(ref_path),
+                    "--repo-root", str(root), "--identity-pins", str(pins_path)]
 
         write_ref(runtime_digest)
         case("manifest: valid synthetic pair passes",
-             ["--mode", "manifest", "--reference-manifest", str(ref_path), "--repo-root", str(root)],
-             expect_rc=0, expect_substr="PASS")
+             manifest_args(), 0, "PASS")
+        case("manifest: reference manifest pin verified before any inner identity",
+             manifest_args(), 0, "reference manifest pin")
 
         write_ref("0" * 64)
         case("manifest: wrong recorded checksum fails (R01-02 negative)",
-             ["--mode", "manifest", "--reference-manifest", str(ref_path), "--repo-root", str(root)],
-             expect_rc=1, expect_substr="unexpected manifest identity")
+             manifest_args(), 1, "unexpected manifest identity")
 
         write_ref(runtime_digest, repo_id="test/other-model")
         case("manifest: unexpected checkpoint repo_id fails (R01-02 negative)",
-             ["--mode", "manifest", "--reference-manifest", str(ref_path), "--repo-root", str(root)],
-             expect_rc=1, expect_substr="unexpected checkpoint identity")
+             manifest_args(), 1, "unexpected checkpoint identity")
 
         write_ref(runtime_digest, revision="c" * 40)
         case("manifest: unexpected checkpoint revision fails (R01-02 negative)",
-             ["--mode", "manifest", "--reference-manifest", str(ref_path), "--repo-root", str(root)],
-             expect_rc=1, expect_substr="unexpected checkpoint identity")
+             manifest_args(), 1, "unexpected checkpoint identity")
 
         # Tamper the runtime manifest itself (swapped checkpoint identity).
         write_ref(runtime_digest)
         runtime["model"]["revision"] = "d" * 40
         runtime_path.write_text(json.dumps(runtime, indent=2), encoding="utf-8")
         case("manifest: swapped runtime-manifest fails checksum (R01-02 negative)",
-             ["--mode", "manifest", "--reference-manifest", str(ref_path), "--repo-root", str(root)],
-             expect_rc=1, expect_substr="unexpected manifest identity")
+             manifest_args(), 1, "unexpected manifest identity")
+
+        # C-05: a JOINTLY altered reference+runtime-manifest pair (internally
+        # consistent) cannot self-authenticate — the pin holds the approved
+        # hash of the reference manifest, not the candidate pair.
+        runtime["model"]["revision"] = "a" * 40
+        runtime_path.write_text(json.dumps(runtime, indent=2), encoding="utf-8")
+        write_ref(runtime_digest)  # approved pair + pin
+        runtime["model"]["revision"] = "e" * 40
+        runtime_path.write_text(json.dumps(runtime, indent=2), encoding="utf-8")
+        joint_digest = hashlib.sha256(runtime_path.read_bytes()).hexdigest()
+        write_ref(joint_digest, revision="e" * 40, repin=False)  # pair altered TOGETHER
+        case("manifest: jointly altered self-consistent pair fails the pin (C-05)",
+             manifest_args(), 1, "cannot self-authenticate")
+
+        # Restore the approved pair.
+        runtime["model"]["revision"] = "a" * 40
+        runtime_path.write_text(json.dumps(runtime, indent=2), encoding="utf-8")
+        write_ref(runtime_digest)
+        case("manifest: approved pair passes again after restore",
+             manifest_args(), 0, "PASS")
+
+        # Wrong pin / missing pin / malformed pin — the required reference
+        # identity is NEVER optional (C-05 fail-closed).
+        pins_path.write_text(json.dumps({"reference_manifest": {"sha256": "0" * 64}}),
+                             encoding="utf-8")
+        case("manifest: wrong pin fails closed", manifest_args(), 1, "identity mismatch")
+        pins_path.unlink()
+        case("manifest: missing pin file is an explicit failure (reference identity REQUIRED)",
+             manifest_args(), 1, "REQUIRED")
+        pins_path.write_text("{not json", encoding="utf-8")
+        case("manifest: malformed pin file fails closed", manifest_args(), 1,
+             "cannot parse the identity pins")
 
         # Missing runtime manifest.
+        write_ref(runtime_digest)
+        pins_path.unlink()
+        pins_path.write_text(json.dumps({
+            "reference_manifest": {
+                "path": "reference-manifest.json",
+                "sha256": hashlib.sha256(ref_path.read_bytes()).hexdigest()},
+        }), encoding="utf-8")
         runtime_path.unlink()
         case("manifest: missing runtime-manifest fails",
-             ["--mode", "manifest", "--reference-manifest", str(ref_path), "--repo-root", str(root)],
-             expect_rc=1, expect_substr="pinned manifest file not found")
+             manifest_args(), 1, "pinned manifest file not found")
 
     print(f"\n{CASES_RUN} cases, {CASES_FAILED} failed")
     if CASES_FAILED:

@@ -217,10 +217,55 @@ int run_shared_mock_once() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    // QA01-R01C-B1 (B-11c identity): the safe host export of the ACTUAL
+    // shared-source case plan (tests/qa01_suite_plans.h — the single source
+    // the executables dispatch). The inventory checker binds the approved
+    // inventory's dispatcher entries (exact subcase name/phase set + exact
+    // default-eligible membership) against this export, so the inventory
+    // can never shrink, go stale or contradict the real plan — and a jointly
+    // changed registry+inventory still fails the independently approved
+    // export. Read-only over the same tables; exclusive single argument;
+    // anything else is refused exactly as before.
+    if (argc == 2 && std::strcmp(argv[1], "--export-plan") == 0) {
+        std::printf("{\n");
+        std::printf("  \"version\": 1,\n");
+        std::printf("  \"source\": \"qa01_suite_plans.h via qa01_dispatch_host_test "
+                    "--export-plan (QA01-R01C-B1 / B-11c: the actual shared-source case "
+                    "plan; read-only export over the same tables the executables "
+                    "dispatch)\",\n");
+        std::printf("  \"plans\": {\n");
+        struct Export {
+            const char* key;
+            const std::vector<qa01::Subcase>* table;
+        };
+        const Export exports[] = {
+            {"loop", &qa01::loop_plan()},
+            {"text_and_spec", &qa01::text_plan()},
+            {"vision_mrope", &qa01::vision_plan()},
+        };
+        for (std::size_t e = 0; e < sizeof(exports) / sizeof(exports[0]); ++e) {
+            std::printf("    \"%s\": [\n", exports[e].key);
+            const std::vector<qa01::Subcase>& table = *exports[e].table;
+            for (std::size_t i = 0; i < table.size(); ++i) {
+                const qa01::Subcase& sc = table[i];
+                std::printf(
+                    "      {\"name\": \"%s\", \"phase\": \"%s\", \"default_eligible\": %s}%s\n",
+                    sc.name,
+                    sc.phase == qa01::Phase::kPreLive ? "PRE_LIVE" : "FINAL_LIVE",
+                    sc.default_eligible ? "true" : "false",
+                    i + 1 < table.size() ? "," : "");
+            }
+            std::printf("    ]%s\n",
+                        e + 1 < sizeof(exports) / sizeof(exports[0]) ? "," : "");
+        }
+        std::printf("  }\n");
+        std::printf("}\n");
+        return 0;
+    }
     if (argc != 1) {
         std::fprintf(stderr,
                      "FAIL: qa01_dispatch_host_test takes no arguments (host-only dispatch "
-                     "contract test; usage: %s)\n", argv[0]);
+                     "contract test; usage: %s [--export-plan])\n", argv[0]);
         return 1;
     }
 

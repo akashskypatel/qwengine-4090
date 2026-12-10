@@ -41,8 +41,28 @@ Fails closed on:
   - a malformed or empty inventory / registry (never a silent pass).
 
 The normalized expected execution plan (every entry with its resolved argv and
-selected_subcases — preserved, not discarded) is available to the C-B runner
-via --dump-plan <path>.
+ selected_subcases — preserved, not discarded) is available to the C-B runner
+ via --dump-plan <path>.
+
+QA01-R01C-B1 identity closure (C-06 / B-11b / B-11c):
+  - the OBSERVED file identity of the actual invoked components is verified and
+    recorded (interpreter — role applied to the RESOLVED basename; script;
+    native executable: regular file, readable, sha256, resolved path under the
+    approved root — a missing/unreadable/escaped component fails closed);
+  - --strict rejects NON-QUALIFYING blocked stubs outright and compares the
+    observed interpreter/enumeration-tool identities against the committed
+    identity pins (--identity-pins tests/qa01_b1_identity_pins.json): a
+    same-basename alternate interpreter/cmake fails strict qualification;
+  - --plan-export binds the inventory's dispatcher entries against the ACTUAL
+    shared-source case plan (qa01_dispatch_host_test --export-plan): exact
+    subcase name/phase sets + exact default-eligible membership — a stale,
+    shortened or jointly changed registry+inventory cannot match;
+  - inventory v4 schema: exactly one canonical phase label (no duplicate/extra
+    labels), typed fixture/real-artifact roles (real_artifacts ⟺ FINAL_LIVE,
+    non-empty fixtures on FINAL_LIVE), exact parent executable consistency;
+  - --verify-plan re-verifies a written plan: integrity bindings (entry_count +
+    content_sha256 — no caller-truncated set) + every recorded file identity
+    (replaced/mutated artifacts and symlink retargets fail closed).
 
 The registry is read from `ctest --test-dir <build> --show-only=json-v1`
 (enumeration only — nothing is executed), or from a captured JSON file via
@@ -59,6 +79,7 @@ the check (missing tool/inputs).
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -67,7 +88,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-INVENTORY_VERSION = 3
+# v4 (QA01-R01C-B1): identity schema — exact single phase labels, typed
+# fixture/real-artifact roles, parent executable consistency, plan-export
+# binding against the actual shared source plan, observed file identities and
+# the normalized plan v4 (expected vs observed, nonqualifying state, hashes,
+# immutable content binding). v3 files are unsupported (fail closed).
+INVENTORY_VERSION = 4
 SUPPORTED_KINDS = {"ctest"}
 PHASE_LABELS = {"PRE_LIVE", "FINAL_LIVE"}
 
@@ -131,6 +157,66 @@ def load_json_strict(path):
     return parse_json_strict(text)
 
 
+# ---------------------------------------------------------------------------
+# Observed file identity (QA01-R01C-B1 / C-06 / B-11b)
+# ---------------------------------------------------------------------------
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def canonical_json_sha256(obj):
+    """sha256 over the canonical (sorted-key, compact) JSON serialization —
+    the integrity binding of the normalized plan (QA01-R01C-B1: a truncated,
+    shortened or altered dump can never pass re-verification)."""
+    blob = json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()
+
+
+def verify_file_identity(path_str, what, expect_under=None):
+    """Verify + record the OBSERVED file identity of one ACTUAL invoked
+    component (QA01-R01C-B1 / C-06 / B-11b: the identity of the actual
+    executable and actual inputs, not merely the expected executable type).
+
+    Returns (identity, None) on success or (None, diagnostic). The identity
+    records: the configured path, the fully resolved path (documented symlink
+    policy — a venv wrapper resolves to the real interpreter; the resolved
+    path must stay under the approved root, a symlink escape is rejected),
+    the regular-file type, and the sha256 of the ACTUAL bytes. A same-basename
+    alternate elsewhere is recorded here and rejected under --strict with
+    identity pins; anything that is not a readable regular file fails closed
+    in every mode."""
+    if not isinstance(path_str, str) or not os.path.isabs(path_str):
+        return None, (f"{what} path {path_str!r} is not absolute (the exact absolute command "
+                      f"is required — B-11b)")
+    if not os.path.exists(path_str):
+        return None, (f"{what} {path_str!r} does not exist (a missing configured input fails "
+                      f"closed — B-11b)")
+    resolved = os.path.realpath(path_str)
+    if expect_under is not None:
+        root = os.path.realpath(str(expect_under))
+        if resolved != root and not resolved.startswith(root + os.sep):
+            return None, (f"{what} {path_str!r} resolves to {resolved!r} OUTSIDE the approved "
+                          f"root {root!r} (symlink escape rejected — B-11b)")
+    if not os.path.isfile(resolved):
+        return None, (f"{what} {path_str!r} resolves to {resolved!r} which is not a regular "
+                      f"readable file (directory/FIFO/device/symlink-to-nonregular rejected — "
+                      f"B-11b)")
+    try:
+        digest = sha256_file(resolved)
+    except OSError as exc:
+        return None, f"{what} {path_str!r} is not readable ({exc}) — B-11b"
+    return {"path": path_str,
+            "resolved_path": resolved,
+            "sha256": digest,
+            "file_type": "regular",
+            "symlink_resolved": os.path.abspath(path_str) != resolved}, None
+
+
 def test_labels(t):
     """Labels for one test from ctest --show-only=json-v1 output.
 
@@ -157,12 +243,13 @@ def test_labels(t):
 
 
 # ---------------------------------------------------------------------------
-# Inventory (v3 strict schema — QA01-R01C-A-R02 / CA2-03)
+# Inventory (v4 strict schema — QA01-R01C-A-R02 / CA2-03 + QA01-R01C-B1)
 # ---------------------------------------------------------------------------
 
 def _validate_inventory_entry(entry, idx, required, problems):
-    """Validates one inventory entry against the v3 strict schema. Returns the
-    normalized spec dict, or None (a problem is appended). Entry kinds:
+    """Validates one inventory entry against the v4 strict schema (QA01-R01C-
+    B1: exact single phase label, typed fixture/real-artifact roles). Returns
+    the normalized spec dict, or None (a problem is appended). Entry kinds:
       * explicit <parent>.<subcase> mapping entry ('subcase' field) — validated
         against the parent suite declaration in pass 2;
       * dispatcher suite entry (non-empty 'subcases') — selected_subcases is a
@@ -194,13 +281,16 @@ def _validate_inventory_entry(entry, idx, required, problems):
         problems.append(f"inventory entry {name!r}: 'labels' must be a non-empty list of "
                         f"strings")
         return None
-    phase_labels = [label for label in labels if label in PHASE_LABELS]
-    if len(phase_labels) != 1:
+    # QA01-R01C-B1 (B-11c): EXACTLY one canonical phase label and nothing
+    # else — duplicate labels or extra (including non-phase) labels fail closed
+    # even when the registry agrees (a jointly changed pair must never pass).
+    if len(labels) != 1 or labels[0] not in PHASE_LABELS:
         problems.append(
-            f"inventory entry {name!r}: must carry exactly one phase label "
-            f"({', '.join(sorted(PHASE_LABELS))}), got {labels!r}")
+            f"inventory entry {name!r}: 'labels' must be EXACTLY one canonical phase label "
+            f"({', '.join(sorted(PHASE_LABELS))}) and nothing else, got {labels!r} "
+            f"(duplicate/extra labels fail closed — B-11c)")
         return None
-    phase = phase_labels[0]
+    phase = labels[0]
     # C-01: the declared phase field must agree with the phase label.
     declared_phase = entry.get("phase")
     if declared_phase != phase:
@@ -311,6 +401,53 @@ def _validate_inventory_entry(entry, idx, required, problems):
                 problems.append(f"inventory entry {name!r}: DUPLICATE subcase name "
                                 f"{sc['name']!r}")
                 return None
+            # QA01-R01C-B1 (B-11c): TYPED fixture/real-artifact roles — every
+            # subcase record declares its role explicitly and the role must
+            # match its phase:
+            #   PRE_LIVE   -> real_artifacts=false (synthetic/simulated inputs
+            #                only; a dummy can never masquerade as a real
+            #                artifact); 'fixtures' may name synthetic fixture
+            #                env vars but must be a list of env names.
+            #   FINAL_LIVE -> real_artifacts=true AND a non-empty 'fixtures'
+            #                list (the real-input role is declared, never
+            #                implied; a FINAL_LIVE subcase may never hide
+            #                behind a synthetic one).
+            if "real_artifacts" not in sc:
+                problems.append(f"inventory entry {name!r}: subcase {sc['name']!r} must "
+                                f"declare 'real_artifacts' (typed fixture/real-artifact roles "
+                                f"— B-11c)")
+                return None
+            ra = sc["real_artifacts"]
+            if not isinstance(ra, bool):
+                problems.append(f"inventory entry {name!r}: subcase {sc['name']!r} "
+                                f"'real_artifacts' must be a boolean, got {ra!r} (B-11c)")
+                return None
+            if "fixtures" not in sc:
+                problems.append(f"inventory entry {name!r}: subcase {sc['name']!r} must "
+                                f"declare 'fixtures' (typed fixture roles — B-11c)")
+                return None
+            fx = sc["fixtures"]
+            if not isinstance(fx, list) or not all(isinstance(x, str) and x for x in fx):
+                problems.append(f"inventory entry {name!r}: subcase {sc['name']!r} 'fixtures' "
+                                f"must be a list of non-empty env-var names, got {fx!r} "
+                                f"(B-11c)")
+                return None
+            if sc["phase"] == "FINAL_LIVE":
+                if ra is not True:
+                    problems.append(f"inventory entry {name!r}: FINAL_LIVE subcase "
+                                    f"{sc['name']!r} must declare 'real_artifacts': true (the "
+                                    f"real-input role is declared explicitly — B-11c)")
+                    return None
+                if not fx:
+                    problems.append(f"inventory entry {name!r}: FINAL_LIVE subcase "
+                                    f"{sc['name']!r} must declare a non-empty 'fixtures' list "
+                                    f"(typed fixture roles — B-11c)")
+                    return None
+            elif ra is not False:
+                problems.append(f"inventory entry {name!r}: PRE_LIVE subcase {sc['name']!r} "
+                                f"must declare 'real_artifacts': false (a synthetic/simulated "
+                                f"subcase can never carry the real-artifact role — B-11c)")
+                return None
             subcase_phases[sc["name"]] = sc["phase"]
         # C-01: every selected subcase must be declared AND PRE_LIVE (a
         # default-dispatch entry may never select a FINAL_LIVE subcase —
@@ -357,7 +494,7 @@ def _validate_inventory_entry(entry, idx, required, problems):
 
 
 def load_inventory(path):
-    """Parse + strictly validate the v3 inventory. Returns
+    """Parse + strictly validate the v4 inventory. Returns
     {name: normalized_spec} or None (failures are printed; CA2-03: every
     malformed/contradictory case is a controlled rc=1 diagnostic)."""
     data, err = load_json_strict(path)
@@ -367,8 +504,10 @@ def load_inventory(path):
     if not isinstance(data, dict) or not isinstance(data.get("tests"), list) or not data["tests"]:
         print(f"FAIL: inventory {path} must be an object with a non-empty 'tests' list")
         return None
-    # CA2-03: the supported schema version is exactly one; v2 lacked the exact
-    # invocation contract and the required selected-case plan.
+    # CA2-03 + QA01-R01C-B1: the supported schema version is exactly one; v2
+    # lacked the exact invocation contract and the required selected-case plan,
+    # v3 lacked the B1 identity schema (exact single phase label, typed
+    # fixture/real-artifact roles, parent executable consistency).
     version = data.get("version")
     if not isinstance(version, int) or isinstance(version, bool) or version != INVENTORY_VERSION:
         print(f"FAIL: unsupported inventory schema version {version!r} (supported: "
@@ -407,6 +546,14 @@ def load_inventory(path):
             problems.append(f"inventory entry {name!r}: phase {required[name]['phase']!r} "
                             f"contradicts parent suite {parent_name!r}'s declaration of "
                             f"subcase {subcase!r} ({declared_phase!r})")
+        # QA01-R01C-B1 (B-11c): the explicit entry must run the SAME executable
+        # as its parent suite — the exact parent executable. An explicit entry
+        # pointing at a different binary is a substituted dispatch, rejected.
+        if required[name]["executable"] != parent["executable"]:
+            problems.append(f"inventory entry {name!r}: executable "
+                            f"{required[name]['executable']!r} differs from parent suite "
+                            f"{parent_name!r}'s executable {parent['executable']!r} (the exact "
+                            f"parent executable is required — B-11c)")
 
     if problems:
         fail(problems)
@@ -418,10 +565,13 @@ def load_inventory(path):
 # Registry (strict json-v1 parsing — CA2-03)
 # ---------------------------------------------------------------------------
 
-def load_registry(args):
+def load_registry(args, tool_id=None):
     """Returns (registry, None) or (None, None) on an explicit failure.
     Duplicate registry names, malformed/nameless records, malformed commands
-    and duplicate property keys fail closed (C-01 / CA2-03)."""
+    and duplicate property keys fail closed (C-01 / CA2-03). When `tool_id`
+    is given (a dict), the live enumeration path records the OBSERVED identity
+    of the ctest tool actually used (QA01-R01C-B1 / C-06: exact configured
+    tool identity — resolved path + sha256 of the actual file)."""
     problems = []
     if args.registry_json:
         data, err = load_json_strict(args.registry_json)
@@ -446,6 +596,14 @@ def load_registry(args):
         if proc.returncode != 0:
             print(f"FAIL: ctest enumeration exited {proc.returncode}: {proc.stderr.strip()}")
             return None, None
+        # QA01-R01C-B1 (C-06 / B-11b): record the identity of the ACTUAL
+        # enumeration tool (fail closed if it cannot be verified).
+        if tool_id is not None:
+            ident, err = verify_file_identity(ctest, "ctest enumeration tool")
+            if err is not None:
+                print(f"FAIL: cannot record the ctest enumeration tool identity: {err}")
+                return None, None
+            tool_id["ctest"] = ident
         data, err = parse_json_strict(proc.stdout)
         if err is not None:
             print(f"FAIL: cannot parse ctest JSON output: {err}")
@@ -550,14 +708,23 @@ def resolve_args(args, entry_name, ctx, problems):
     return resolved
 
 
-def validate_invocation(name, spec, reg_entry, ctx, problems, notes):
+def validate_invocation(name, spec, reg_entry, ctx, problems, notes, identities):
     """CA2-01: exact per-entry invocation binding — the registry command must
     equal the approved template EXACTLY (nothing informational-only, nothing
     partial). Native: [$TESTS_DIR/<executable><platform suffix>] + the derived
     argv tail. Python: [<python interpreter role>, $SOURCE_DIR/<script>] + the
     exact declared argv tail. A Python-missing BLOCKED stub is recognized and
     reported as explicitly NON-QUALIFYING (the stub fails at run time —
-    R01-04)."""
+    R01-04).
+
+    QA01-R01C-B1 (C-06 / B-11b): once the template binds, the OBSERVED file
+    identity of the ACTUAL invoked components is verified and recorded in
+    `identities` — the interpreter (role applied to the RESOLVED basename; the
+    resolved identity recorded per the documented symlink policy), the script
+    and the native executable (regular file, readable, sha256, resolved path
+    under the approved root). A same-basename alternate is recorded here and
+    rejected under --strict with identity pins; a missing/unreadable/escaped
+    component fails closed in every mode."""
     command = reg_entry["command"]
     executable = spec["executable"]
     if not os.path.isabs(command[0]):
@@ -581,6 +748,15 @@ def validate_invocation(name, spec, reg_entry, ctx, problems, notes):
                          f"configure time) — NON-QUALIFYING: the stub fails at run time, so "
                          f"qualification on this host is explicitly BLOCKED (R01-04); the "
                          f"command structure matches the approved stub template")
+            # QA01-R01C-B1: the nonqualifying state is recorded in the
+            # normalized plan (the stub's command files are NOT identity-
+            # verified — their absence is the documented stub condition;
+            # --strict rejects the entry outright).
+            identities[name] = {
+                "nonqualifying": ("blocked stub (Python3 missing at configure time) — the "
+                                  "stub fails at run time; NON-QUALIFYING"),
+                "command": list(command),
+            }
             return
         if len(command) < 2:
             problems.append(f"test {name!r}: python entry command {command!r} must be "
@@ -608,6 +784,30 @@ def validate_invocation(name, spec, reg_entry, ctx, problems, notes):
                             f"!= the approved {tail!r} (default --help/--list-subcases, extra, "
                             f"trailing, duplicate or wrong args fail closed — CA2-01)")
             return
+        # QA01-R01C-B1 (B-11b): the ACTUAL interpreter identity — the role
+        # check above matches the CONFIGURED basename; a symlinked alternate
+        # must also satisfy the role on its RESOLVED basename, and the resolved
+        # identity + sha256 of the actual bytes are recorded (strict mode
+        # compares them against the committed identity pins: a same-basename
+        # alternate elsewhere fails the pin).
+        ident, err = verify_file_identity(command[0], f"test {name!r}: interpreter")
+        if err is not None:
+            problems.append(err)
+            return
+        resolved_base = os.path.basename(ident["resolved_path"])
+        if not PYTHON_INTERPRETER_RE.match(resolved_base):
+            problems.append(f"test {name!r}: interpreter {command[0]!r} resolves to "
+                            f"{ident['resolved_path']!r}, whose basename is not a Python "
+                            f"interpreter (the role check applies to the RESOLVED basename — a "
+                            f"symlinked alternate fails closed — B-11b)")
+            return
+        s_ident, err = verify_file_identity(command[1], f"test {name!r}: script",
+                                            expect_under=ctx.source_dir)
+        if err is not None:
+            problems.append(err)
+            return
+        identities[name] = {"interpreter": ident, "script": s_ident,
+                            "nonqualifying": None}
     else:
         if ctx.tests_dir is None:
             problems.append(f"test {name!r}: cannot verify the executable path — $TESTS_DIR "
@@ -631,6 +831,17 @@ def validate_invocation(name, spec, reg_entry, ctx, problems, notes):
                             f"--help/--list-subcases/--subcase or extra args; an explicit "
                             f"entry may not carry trailing/duplicate/wrong args — CA2-01)")
             return
+        # QA01-R01C-B1 (B-11b): the ACTUAL native executable identity — regular
+        # file, readable, sha256 of the actual bytes, resolved path recorded
+        # (must stay under the approved tests directory; the template binding
+        # above already pins the resolved path — this is defense in depth plus
+        # the immutable-snapshot binding for the normalized plan).
+        ident, err = verify_file_identity(command[0], f"test {name!r}: executable",
+                                          expect_under=ctx.tests_dir)
+        if err is not None:
+            problems.append(err)
+            return
+        identities[name] = {"executable": ident, "nonqualifying": None}
 
 
 def validate_properties(name, spec, reg_entry, ctx, problems):
@@ -701,32 +912,147 @@ def validate_properties(name, spec, reg_entry, ctx, problems):
 
 
 # ---------------------------------------------------------------------------
-# Normalized expected execution plan (CA2-03 — preserved for the C-B runner)
+# Actual shared-source plan export binding (QA01-R01C-B1 / B-11c)
 # ---------------------------------------------------------------------------
 
-def dump_plan(required, ctx, out_path):
-    """Write the NORMALIZED expected execution plan (QA01-R01C-A-R02 /
-    CA2-03: selected_subcases are preserved in the normalized inventory
-    instead of being discarded after validation).
+def load_plan_export(path):
+    """Load + validate the actual shared-source case plan export
+    (qa01_dispatch_host_test --export-plan — the SINGLE SOURCE the executables
+    dispatch). Returns the export dict or None (failures are printed)."""
+    data, err = load_json_strict(path)
+    if err is not None:
+        print(f"FAIL: cannot parse the plan export {path}: {err}")
+        return None
+    if not isinstance(data, dict) or data.get("version") != 1:
+        print(f"FAIL: plan export {path} must be a version-1 object (qa01_dispatch_host_test "
+              f"--export-plan)")
+        return None
+    plans = data.get("plans")
+    if not isinstance(plans, dict) or not plans:
+        print(f"FAIL: plan export {path} carries no non-empty 'plans' object")
+        return None
+    for key, table in plans.items():
+        if not isinstance(table, list) or not table:
+            print(f"FAIL: plan export {path}: plan {key!r} must be a non-empty list")
+            return None
+        names = set()
+        for rec in table:
+            if (not isinstance(rec, dict) or not isinstance(rec.get("name"), str)
+                    or not rec["name"] or rec.get("phase") not in PHASE_LABELS
+                    or not isinstance(rec.get("default_eligible"), bool)):
+                print(f"FAIL: plan export {path}: malformed plan record in {key!r}: {rec!r}")
+                return None
+            if rec["name"] in names:
+                print(f"FAIL: plan export {path}: DUPLICATE subcase name {rec['name']!r} in "
+                      f"plan {key!r}")
+                return None
+            names.add(rec["name"])
+    return data
 
-    The dump is the checker's full post-validation view of the approved
-    inventory: every registered entry with its exact phase, labels, invocation
-    (executable + resolved argv tail) and expected selection. C-B consumes
-    this file as the expected plan; nothing here claims a test RAN — it is the
-    approved expectation the runner must reproduce."""
+
+def bind_plan_export(required, export, problems):
+    """QA01-R01C-B1 (B-11c): bind the approved inventory's dispatcher entries
+    against the ACTUAL shared-source case plan (the export). For every exported
+    plan key naming an inventory entry: the inventory's subcase name/phase set
+    must equal the export EXACTLY, and selected_subcases must equal the
+    export's default-eligible set EXACTLY — no stale, shortened or altered
+    selection, no missing/extra subcase. A jointly changed registry+inventory
+    still fails here: the export is the independently approved expectation
+    (bound to the actual C++ single source), not the candidate tree."""
+    for key in sorted(export["plans"]):
+        table = export["plans"][key]
+        spec = required.get(key)
+        if spec is None:
+            problems.append(f"plan export carries plan {key!r} but the inventory has no entry "
+                            f"named {key!r} (the actual shared-source plan is not represented "
+                            f"in the approved inventory — B-11c)")
+            continue
+        if spec["subcase"] is not None:
+            problems.append(f"inventory entry {key!r} is an explicit mapping entry but the "
+                            f"actual shared-source plan exports it as a dispatcher suite "
+                            f"(B-11c)")
+            continue
+        if not spec["subcase_phases"]:
+            problems.append(f"inventory entry {key!r} declares no subcases but the actual "
+                            f"shared-source plan exports {len(table)} for it (B-11c)")
+            continue
+        want_phases = {rec["name"]: rec["phase"] for rec in table}
+        want_default = sorted(rec["name"] for rec in table if rec["default_eligible"])
+        got_phases = dict(spec["subcase_phases"])
+        if got_phases != want_phases:
+            detail = []
+            missing = sorted(set(want_phases) - set(got_phases))
+            extra = sorted(set(got_phases) - set(want_phases))
+            altered = sorted(n for n in set(got_phases) & set(want_phases)
+                             if got_phases[n] != want_phases[n])
+            if missing:
+                detail.append(f"inventory is MISSING subcase(s) {missing} (stale/shortened "
+                              f"case set)")
+            if extra:
+                detail.append(f"inventory carries UNDECLARED subcase(s) {extra}")
+            if altered:
+                detail.append(f"inventory phase(s) ALTERED vs the actual plan: {altered}")
+            problems.append(f"inventory entry {key!r}: subcase set does not match the actual "
+                            f"shared-source plan export — " + "; ".join(detail) +
+                            " (B-11c)")
+            continue
+        if sorted(spec["selected_subcases"]) != want_default:
+            problems.append(f"inventory entry {key!r}: selected_subcases "
+                            f"{sorted(spec['selected_subcases'])!r} != the actual "
+                            f"default-eligible set {want_default!r} from the shared-source "
+                            f"plan export (a stale, shortened or jointly altered selection "
+                            f"fails closed — B-11c)")
+
+
+# ---------------------------------------------------------------------------
+# Normalized expected execution plan v4 (CA2-03 + QA01-R01C-B1 identity)
+# ---------------------------------------------------------------------------
+
+def dump_plan(required, ctx, out_path, registry, identities, inventory_path,
+              ctest_ident, meta):
+    """Write the NORMALIZED expected execution plan v4 (QA01-R01C-B1).
+
+    The dump preserves — per entry — the EXPECTED invocation (the approved
+    argv template with placeholders resolved) AND the OBSERVED invocation
+    (the exact absolute registry command, cwd, properties, the verified file
+    identities of the actual invoked components, and the explicit
+    NON-QUALIFYING state of a blocked stub). Top-level integrity bindings
+    (entry_count + inventory_sha256 + content_sha256) make a truncated,
+    shortened or altered dump detectable by --verify-plan: no caller-truncated
+    set can pass re-verification. C-B consumes this file as the approved
+    expectation bound to an immutable snapshot; nothing here claims a test
+    RAN."""
     entries = []
     for name in sorted(required):
         e = required[name]
         if e["executable"].startswith("python:"):
             args = resolve_args(e["args"], name, ctx, []) or e["args"]
+            expected_argv = (
+                ["<python interpreter>",
+                 os.path.join(str(ctx.source_dir), e["executable"][len("python:"):])]
+                + list(args))
         else:
             args = ["--subcase", e["subcase"]] if e["subcase"] is not None else []
+            tests_dir = str(ctx.tests_dir) if ctx.tests_dir is not None else "$TESTS_DIR"
+            expected_argv = (
+                [os.path.join(tests_dir, e["executable"] + ctx.exe_suffix)] + list(args))
+        reg_e = registry.get(name)
+        ident = identities.get(name) or {}
         entries.append({
             "name": name,
             "phase": e["phase"],
             "labels": sorted(e["labels"]),
             "kind": e["kind"],
             "executable": e["executable"],
+            "expected": {"argv_template": expected_argv, "cwd_template": "$TESTS_DIR"},
+            "observed": {
+                "command": list(reg_e["command"]) if reg_e else None,
+                "cwd": (reg_e["properties"].get("WORKING_DIRECTORY") if reg_e else None),
+                "properties": dict(reg_e["properties"]) if reg_e else None,
+                "identity": {k: ident[k] for k in ("executable", "interpreter", "script")
+                             if k in ident},
+                "nonqualifying": ident.get("nonqualifying"),
+            },
             "args": args,
             "selected_subcases": e["selected_subcases"],
             "subcase": e["subcase"],
@@ -734,12 +1060,23 @@ def dump_plan(required, ctx, out_path):
         })
     doc = {
         "version": INVENTORY_VERSION,
-        "task": "QA01",
+        "task": "QA01-R01C-B1",
         "description": (
-            "Normalized expected execution plan validated against the live "
-            "CTest registry (QA01-R01C-A-R02 / CA2-03). Consumed by the "
-            "QA01-R01C-B runner as the approved expectation; not a record of "
-            "executed tests."),
+            "Normalized expected execution plan v4 validated against the live CTest "
+            "registry, with the EXPECTED vs OBSERVED invocation identities of the actual "
+            "invoked components (QA01-R01C-B1 / C-06 / B-11b). Consumed by the "
+            "QA01-R01C-B runner as the approved expectation bound to an immutable snapshot "
+            "(--verify-plan re-checks integrity + every recorded file identity); not a "
+            "record of executed tests."),
+        "entry_count": len(entries),
+        "inventory_path": str(inventory_path),
+        "inventory_sha256": sha256_file(inventory_path),
+        "content_sha256": canonical_json_sha256(entries),
+        "registry_source": meta.get("registry_source"),
+        "enumeration_tool": ctest_ident,
+        "identity_pins": meta.get("identity_pins"),
+        "strict": bool(meta.get("strict")),
+        "plan_export": meta.get("plan_export"),
         "tests": entries,
     }
     try:
@@ -751,9 +1088,115 @@ def dump_plan(required, ctx, out_path):
         sys.exit(1)
 
 
+def verify_plan(path):
+    """QA01-R01C-B1: re-verify a previously written normalized plan (the
+    B2 pre-execution binding primitive). Fails closed on:
+      * an incomplete/truncated/altered dump (JSON parse, entry_count and the
+        content_sha256 integrity binding — no caller-truncated set),
+      * a replaced or mutated artifact (every recorded identity is
+        re-verified: the configured path must still resolve to a regular file
+        whose resolved path and sha256 match the plan's recorded snapshot).
+    """
+    doc, err = load_json_strict(path)
+    if err is not None:
+        return fail([f"cannot parse the normalized plan {path}: {err} (an incomplete/"
+                     f"truncated dump is an explicit failure — QA01-R01C-B1)"])
+    if not isinstance(doc, dict) or doc.get("version") != INVENTORY_VERSION:
+        return fail([f"normalized plan {path}: unsupported version {doc.get('version')!r} "
+                     f"(supported: {INVENTORY_VERSION})"])
+    tests = doc.get("tests")
+    if not isinstance(tests, list):
+        return fail([f"normalized plan {path}: 'tests' must be a list"])
+    problems = []
+    if doc.get("entry_count") != len(tests):
+        problems.append(f"normalized plan {path}: entry_count {doc.get('entry_count')!r} != "
+                        f"the {len(tests)} entries actually present (an incomplete/truncated "
+                        f"dump fails closed — no caller-truncated set)")
+    if canonical_json_sha256(tests) != doc.get("content_sha256"):
+        problems.append(f"normalized plan {path}: content integrity mismatch — the recorded "
+                        f"content_sha256 does not match the plan content (the dump was "
+                        f"altered or truncated — QA01-R01C-B1)")
+    for t in tests:
+        if not isinstance(t, dict) or not isinstance(t.get("name"), str):
+            problems.append(f"normalized plan {path}: malformed test record {t!r}")
+            continue
+        name = t["name"]
+        obs = t.get("observed") or {}
+        ident = obs.get("identity") or {}
+        for what in ("executable", "interpreter", "script"):
+            rec = ident.get(what)
+            if rec is None:
+                continue
+            if not isinstance(rec, dict) or not isinstance(rec.get("path"), str):
+                problems.append(f"plan entry {name!r}: malformed {what} identity record "
+                                f"{rec!r}")
+                continue
+            cur, err = verify_file_identity(rec["path"], f"plan entry {name!r}: {what}")
+            if err is not None:
+                problems.append(f"plan re-verification: {err}")
+                continue
+            if cur["sha256"] != rec.get("sha256"):
+                problems.append(f"plan entry {name!r}: {what} {rec['path']!r} sha256 is now "
+                                f"{cur['sha256']}, the plan recorded {rec.get('sha256')!r} "
+                                f"(artifact replaced/mutated since the plan was verified — "
+                                f"QA01-R01C-B1)")
+            elif cur["resolved_path"] != rec.get("resolved_path"):
+                problems.append(f"plan entry {name!r}: {what} {rec['path']!r} now resolves to "
+                                f"{cur['resolved_path']!r}, the plan recorded "
+                                f"{rec.get('resolved_path')!r} (symlink retargeted since the "
+                                f"plan was verified — QA01-R01C-B1)")
+    if problems:
+        return fail(problems)
+    print(f"PASS: normalized plan {path} re-verified — {len(tests)} entries, content "
+          f"integrity binding intact, every recorded file identity still matches (no "
+          f"replaced/mutated artifact, no truncated set)")
+    return 0
+
+
 # ---------------------------------------------------------------------------
 # Driver
 # ---------------------------------------------------------------------------
+
+def compare_tool_pins(identities, tool_id, pins):
+    """QA01-R01C-B1 (C-06 / B-11b): strict comparison of the OBSERVED tool
+    identities against the committed identity pins. A same-basename alternate
+    interpreter/cmake elsewhere (or a byte-mutated tool) fails here. Returns
+    the problem list (empty = all recorded identities match the pins)."""
+    problems = []
+    tools = pins.get("qualification_host_tools") if isinstance(pins, dict) else None
+    if not isinstance(tools, dict):
+        return ["identity pins lack a 'qualification_host_tools' section — strict tool "
+                "identity verification cannot run (fail closed)"]
+    py_pin = tools.get("python_interpreter")
+    if isinstance(py_pin, dict):
+        for name in sorted(identities):
+            ident = identities[name].get("interpreter")
+            if ident is None:
+                continue  # stub entries: rejected separately as NON-QUALIFYING
+            for field, pin_field in (("path", "configured_path"),
+                                     ("resolved_path", "resolved_path"),
+                                     ("sha256", "sha256")):
+                want = py_pin.get(pin_field)
+                if ident.get(field) != want:
+                    problems.append(
+                        f"test {name!r}: interpreter {field} is {ident.get(field)!r}, the "
+                        f"committed identity pin records {want!r} (a same-basename alternate "
+                        f"or a mutated interpreter fails strict qualification — B-11b)")
+    else:
+        problems.append("identity pins lack a valid 'qualification_host_tools."
+                        "python_interpreter' pin — strict interpreter identity cannot be "
+                        "verified (fail closed)")
+    ctest_pin = tools.get("ctest")
+    ctest_ident = (tool_id or {}).get("ctest")
+    if isinstance(ctest_pin, dict) and ctest_ident is not None:
+        for field in ("resolved_path", "sha256"):
+            want = ctest_pin.get(field)
+            if ctest_ident.get(field) != want:
+                problems.append(
+                    f"enumeration tool ctest {field} is {ctest_ident.get(field)!r}, the "
+                    f"committed identity pin records {want!r} (B-11b)")
+    return problems
+
 
 def run_check(args):
     build_dir = Path(args.build_dir).resolve() if args.build_dir else None
@@ -765,20 +1208,67 @@ def run_check(args):
     required = load_inventory(args.inventory)
     if required is None:
         return 1
-    registry, _ = load_registry(args)
+    tool_id = {}
+    registry, _ = load_registry(args, tool_id)
     if registry is None:
         return 1
 
     problems = []
     notes = []
+    identities = {}
     for name in sorted(required):
         if name not in registry:
             problems.append(
                 f"required test {name!r} is MISSING from the CTest registry "
                 f"(silent disappearance is forbidden — R01-04)")
             continue
-        validate_invocation(name, required[name], registry[name], ctx, problems, notes)
+        validate_invocation(name, required[name], registry[name], ctx, problems, notes,
+                            identities)
         validate_properties(name, required[name], registry[name], ctx, problems)
+
+    # QA01-R01C-B1 (B-11c): bind the dispatcher entries against the ACTUAL
+    # shared-source case plan export (when provided) — the independently
+    # approved expectation a jointly changed registry+inventory cannot match.
+    plan_export_meta = None
+    if args.plan_export:
+        export = load_plan_export(args.plan_export)
+        if export is None:
+            return 1
+        bind_plan_export(required, export, problems)
+        try:
+            plan_export_meta = {"path": str(args.plan_export),
+                                "sha256": sha256_file(args.plan_export)}
+        except OSError as exc:
+            problems.append(f"cannot hash the plan export {args.plan_export}: {exc}")
+
+    # QA01-R01C-B1 (C-06 / B-11b): strict qualification — NON-QUALIFYING
+    # blocked stubs are rejected outright and the observed tool identities are
+    # compared against the committed identity pins. (B2 consumes this mode;
+    # the B1 diagnostic runner stays non-strict.)
+    if args.strict:
+        for name in sorted(identities):
+            nq = identities[name].get("nonqualifying")
+            if nq:
+                problems.append(f"test {name!r} is NON-QUALIFYING ({nq}) — strict "
+                                f"qualification rejects stubs (a diagnostic stub is never a "
+                                f"qualifying execution — QA01-R01C-B1)")
+        if args.identity_pins:
+            try:
+                pins, pins_err = load_json_strict(args.identity_pins)
+            except Exception as exc:  # backstop — controlled, never a traceback
+                pins, pins_err = None, repr(exc)
+            if pins_err is not None:
+                problems.append(f"cannot read the identity pins {args.identity_pins}: "
+                                f"{pins_err} (--strict with --identity-pins requires "
+                                f"readable pins)")
+            else:
+                problems.extend(compare_tool_pins(identities, tool_id, pins))
+        elif any(identities[n].get("interpreter") for n in identities):
+            problems.append("--strict requires --identity-pins (the exact configured tool "
+                            "identity must be compared against the committed pins — a "
+                            "same-basename alternate must never pass strict qualification; "
+                            "QA01-R01C-B1)")
+
     for name in sorted(registry):
         if name not in required:
             problems.append(
@@ -791,14 +1281,22 @@ def run_check(args):
         return fail(problems)
 
     if args.dump_plan:
-        dump_plan(required, ctx, args.dump_plan)
+        meta = {
+            "registry_source": ("--registry-json " + str(args.registry_json)
+                                if args.registry_json else "live ctest enumeration"),
+            "identity_pins": args.identity_pins,
+            "strict": bool(args.strict),
+            "plan_export": plan_export_meta,
+        }
+        dump_plan(required, ctx, args.dump_plan, registry, identities, args.inventory,
+                  tool_id.get("ctest"), meta)
 
     pre = sum(1 for n in required if "PRE_LIVE" in registry[n]["labels"])
     final = sum(1 for n in required if "FINAL_LIVE" in registry[n]["labels"])
     print(f"PASS: CTest registry matches the required-test inventory "
           f"({len(required)} tests: {pre} PRE_LIVE, {final} FINAL_LIVE; exact names, labels, "
-          f"invocation templates, phases, selected-case plans and the closed property "
-          f"allow-list verified)")
+          f"invocation templates, phases, selected-case plans, observed file identities and "
+          f"the closed property allow-list verified)")
     return 0
 
 
@@ -820,10 +1318,40 @@ def main(argv=None):
                              "$TESTS_DIR placeholder and the native executable / "
                              "WORKING_DIRECTORY binding resolve against it")
     parser.add_argument("--dump-plan", default=None,
-                        help="write the normalized expected execution plan (post-validation, "
-                             "placeholders resolved) to this path for the C-B runner "
-                             "(QA01-R01C-A-R02 / CA2-03)")
+                        help="write the normalized expected execution plan v4 (post-validation, "
+                             "placeholders resolved, EXPECTED vs OBSERVED identities, "
+                             "nonqualifying state, integrity bindings) to this path for the "
+                             "C-B runner (QA01-R01C-A-R02 / CA2-03 + QA01-R01C-B1)")
+    parser.add_argument("--strict", action="store_true",
+                        help="QA01-R01C-B1: strict qualification — NON-QUALIFYING blocked "
+                             "stubs are rejected outright and (with --identity-pins) the "
+                             "observed interpreter/enumeration-tool identities must match "
+                             "the committed pins exactly (B2 consumes this; the B1 "
+                             "diagnostic runner stays non-strict)")
+    parser.add_argument("--identity-pins", default=None,
+                        help="identity pins file (tests/qa01_b1_identity_pins.json); with "
+                             "--strict, the exact configured interpreter + enumeration tool "
+                             "identities are compared against the pins (a same-basename "
+                             "alternate fails closed)")
+    parser.add_argument("--plan-export", default=None,
+                        help="QA01-R01C-B1 (B-11c): the actual shared-source case plan "
+                             "export (qa01_dispatch_host_test --export-plan); the "
+                             "inventory's dispatcher entries are bound against it exactly "
+                             "(no stale/shortened/altered case sets)")
+    parser.add_argument("--verify-plan", default=None,
+                        help="re-verify a previously written normalized plan: integrity "
+                             "bindings (entry_count + content_sha256) + every recorded file "
+                             "identity (rejects incomplete/truncated dumps and replaced or "
+                             "mutated artifacts)")
     args = parser.parse_args(argv)
+
+    if args.verify_plan:
+        try:
+            return verify_plan(args.verify_plan)
+        except Exception as exc:  # backstop: NEVER a traceback (CA2-03)
+            print(f"FAIL: controlled rejection — unexpected internal error while verifying "
+                  f"the normalized plan: {exc!r}")
+            return 1
 
     try:
         return run_check(args)

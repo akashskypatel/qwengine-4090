@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """QA01: positive/negative host tests for tests/qa01_inventory_check.py.
 
-Black-box by construction: every case writes a synthetic v3 inventory and a
+Black-box by construction: every case writes a synthetic v4 inventory and a
 synthetic captured registry (ctest --show-only=json-v1 shape) to a temp dir,
 runs the checker as a subprocess, and asserts the EXACT exit status (0 pass /
 1 controlled validation failure — never a generic non-zero acceptance) plus an
 explicit diagnostic and the ABSENCE of any Python traceback (QA01-R01C-A-R02 /
-CA2-03). The checker's internals are never imported.
+CA2-03). The checker's internals are never imported. Since QA01-R01C-B1 the
+command files the registry references are MATERIALIZED as real temp files (the
+identity layer verifies + hashes the actual invoked components); cases that
+need a missing/unreadable/escaped artifact control that explicitly.
 
-Coverage (QA01-R01C-A-R02 / CA2-01..03 extends the R01C-A set):
-  positive: a consistent v3 synthetic pair (native + python + blocked-stub
-            shapes); the normalized-plan dump preserves selected_subcases and
-            the resolved argv; the repository's real inventory must parse and
+Coverage (QA01-R01C-A-R02 / CA2-01..03 + QA01-R01C-B1 identity closure):
+  positive: a consistent v4 synthetic pair (native + python + blocked-stub
+            shapes); the normalized-plan v4 dump preserves selected_subcases,
+            the resolved argv, the EXPECTED vs OBSERVED identities and the
+            integrity bindings; the repository's real inventory must parse and
             be internally valid.
   negative (CA2-01 exact invocation templates): default --help /
             --list-subcases / extra args; explicit trailing / duplicate /
@@ -38,6 +42,16 @@ Coverage (QA01-R01C-A-R02 / CA2-01..03 extends the R01C-A set):
             registry test; label mismatches in both directions; phase/label
             inconsistency; malformed/empty inventory/registry; duplicate
             registry names.
+  QA01-R01C-B1 (C-06 / B-11b / B-11c): plan v4 identity + integrity
+            bindings; --verify-plan (positive, replaced artifact, incomplete
+            dump); missing configured executable; unreadable executable
+            (POSIX); symlink escape (POSIX); same-basename alternate
+            interpreter under --strict with identity pins (diagnostic records,
+            strict rejects; matching pin passes strict); --strict rejects
+            NON-QUALIFYING stubs; --strict without pins; duplicate/extra
+            labels; parent executable mismatch; typed role violations;
+            plan-export binding (positive, missing subcase, altered phase,
+            jointly changed selection); v3 inventory unsupported.
 
 Stdlib only, no model file opened. Run:
 
@@ -46,6 +60,7 @@ Stdlib only, no model file opened. Run:
 Exit status: 0 = all cases behaved as expected, 1 = any case misbehaved.
 """
 
+import hashlib
 import json
 import os
 import subprocess
@@ -89,13 +104,18 @@ class Ctx:
         return str(Path(self.td) / "elsewhere" / (name + self.suffix))
 
 
-def run_case(ctx, inventory_text, registry, dump_to=None):
+def run_case(ctx, inventory_text, registry, dump_to=None, materialize=True):
     inv = Path(ctx.source) / "inventory.json"
     inv.parent.mkdir(parents=True, exist_ok=True)
     inv.write_text(inventory_text, encoding="utf-8")
     reg = Path(ctx.td) / "registry.json"
     reg.write_text(registry if isinstance(registry, str) else json.dumps(registry),
                    encoding="utf-8")
+    if materialize:
+        # QA01-R01C-B1: the identity layer verifies + hashes the ACTUAL
+        # invoked components — create the real (tiny) files the synthetic
+        # registry commands reference (stub commands are never materialized).
+        materialize_commands(ctx, registry)
     cmd = [sys.executable, str(CHECKER),
            "--inventory", str(inv), "--registry-json", str(reg),
            "--build-dir", ctx.build, "--tests-dir", ctx.tests]
@@ -105,19 +125,22 @@ def run_case(ctx, inventory_text, registry, dump_to=None):
     return proc.returncode, proc.stdout + proc.stderr
 
 
-def case(name, builders, expect_pass, expect_substr=None, dump_assert=None):
+def case(name, builders, expect_pass, expect_substr=None, dump_assert=None,
+         materialize=True):
     """One black-box case. builders: callable(ctx) -> (inventory_text,
     registry). EXACT exit status: 0 for a pass, 1 for a controlled validation
     failure (never a generic non-zero acceptance), and NO traceback anywhere
     (CA2-03). dump_assert: callable(dump_path, output) -> bool for the
-    --dump-plan cases."""
+    --dump-plan cases. materialize=False: do NOT create the command files
+    (identity-layer negative cases control that explicitly)."""
     global CASES_RUN, CASES_FAILED
     CASES_RUN += 1
     with tempfile.TemporaryDirectory() as td:
         ctx = Ctx(td)
         inventory_text, registry = builders(ctx)
         dump_to = str(Path(td) / "plan.json") if dump_assert is not None else None
-        rc, out = run_case(ctx, inventory_text, registry, dump_to=dump_to)
+        rc, out = run_case(ctx, inventory_text, registry, dump_to=dump_to,
+                           materialize=materialize)
         ok = (rc == 0) if expect_pass else (rc == 1)
         if ok and not expect_pass and "Traceback" in out:
             ok = False  # controlled failure required — never a traceback
@@ -134,10 +157,10 @@ def case(name, builders, expect_pass, expect_substr=None, dump_assert=None):
 
 
 # ---------------------------------------------------------------------------
-# Synthetic inventory / registry builders (v3 shapes)
+# Synthetic inventory / registry builders (v4 shapes — QA01-R01C-B1)
 # ---------------------------------------------------------------------------
 
-def inv_doc(*entries, version=3):
+def inv_doc(*entries, version=4):
     return json.dumps({"version": version, "tests": list(entries)})
 
 
@@ -161,10 +184,13 @@ def entry(name, phase, executable, *, kind="ctest", labels=None, subcases=None,
 def dispatcher_entry(name, ctx, executable="test_suite_a", selected=("case_1",),
                      subcases=None):
     """A PRE_LIVE dispatcher suite entry with one PRE_LIVE + one FINAL_LIVE
-    declared subcase (the FINAL_LIVE one is never selected)."""
+    declared subcase (the FINAL_LIVE one is never selected). v4 (QA01-R01C-B1):
+    every subcase record declares its typed fixture/real-artifact role."""
     if subcases is None:
-        subcases = [{"name": "case_1", "phase": "PRE_LIVE"},
-                    {"name": "live_case", "phase": "FINAL_LIVE"}]
+        subcases = [{"name": "case_1", "phase": "PRE_LIVE", "fixtures": [],
+                     "real_artifacts": False},
+                    {"name": "live_case", "phase": "FINAL_LIVE",
+                     "fixtures": ["QWENGINE_DEMO_ARTIFACT"], "real_artifacts": True}]
     return entry(name, "PRE_LIVE", executable, subcases=subcases,
                  selected=list(selected))
 
@@ -194,8 +220,40 @@ def reg(*tests):
     return {"tests": list(tests)}
 
 
+MATERIALIZED_CONTENT = b"QA01-B1-SELFTEST-MATERIALIZED-FILE\n"
+
+
+def materialize_commands(ctx, registry):
+    """QA01-R01C-B1: create the ACTUAL files the registry commands reference —
+    the identity layer verifies + hashes the real invoked components, so the
+    synthetic cases need real (tiny) files at the command paths. BLOCKED-stub
+    commands are NOT materialized: their missing files are the documented
+    stub condition (Python3 missing at configure time)."""
+    if not isinstance(registry, dict):
+        try:
+            registry = json.loads(registry)
+        except (json.JSONDecodeError, TypeError):
+            return
+    for t in registry.get("tests", []) if isinstance(registry.get("tests"), list) else []:
+        cmd = t.get("command") if isinstance(t, dict) else None
+        if not isinstance(cmd, list) or not cmd or not all(isinstance(c, str) for c in cmd):
+            continue
+        is_stub = (len(cmd) == 4 and cmd[1].startswith("-DQA01_BLOCKED_TEST=")
+                   and cmd[2] == "-P")
+        if is_stub:
+            continue
+        components = [cmd[0]]
+        if len(cmd) > 1 and cmd[1].endswith(".py"):
+            components.append(cmd[1])
+        for component in components:
+            if os.path.isabs(component) and not os.path.exists(component):
+                p = Path(component)
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(MATERIALIZED_CONTENT)
+
+
 def consistent_pair(ctx):
-    """The positive v3 pair: a dispatcher suite entry + its explicit FINAL_LIVE
+    """The positive v4 pair: a dispatcher suite entry + its explicit FINAL_LIVE
     subcase entry, both bound exactly. The explicit entry's name is
     <parent>.<subcase> (the exact parent/explicit mapping the checker
     validates — CA2-03)."""
@@ -237,7 +295,7 @@ def main():
     global CASES_RUN, CASES_FAILED
 
     # === positive cases ======================================================
-    case("consistent pair (v3)", consistent_pair, True, expect_substr="PASS")
+    case("consistent pair (v4)", consistent_pair, True, expect_substr="PASS")
 
     case("python entry binds interpreter role + exact script + args",
          python_case, True, expect_substr="PASS")
@@ -671,7 +729,7 @@ def main():
          lambda ctx: (inv_doc(entry("suite_a", "PRE_LIVE", "test_suite_a",
                                     labels=["PRE_LIVE", "FINAL_LIVE"])),
                       reg(reg_test("suite_a", "PRE_LIVE", [ctx.exe("test_suite_a")], ctx))),
-         False, expect_substr="exactly one phase label")
+         False, expect_substr="canonical phase label")
 
     case("malformed inventory JSON",
          lambda ctx: ("{not json",
@@ -700,8 +758,10 @@ def main():
     case("selected FINAL_LIVE subcase (structural isolation)",
          lambda ctx: (inv_doc(entry(
              "suite_a", "PRE_LIVE", "test_suite_a",
-             subcases=[{"name": "case_1", "phase": "PRE_LIVE"},
-                       {"name": "case_live", "phase": "FINAL_LIVE"}],
+             subcases=[{"name": "case_1", "phase": "PRE_LIVE", "fixtures": [],
+                        "real_artifacts": False},
+                       {"name": "case_live", "phase": "FINAL_LIVE",
+                        "fixtures": ["QWENGINE_DEMO_ARTIFACT"], "real_artifacts": True}],
              selected=["case_1", "case_live"])),
              reg(reg_test("suite_a", "PRE_LIVE", [ctx.exe("test_suite_a")], ctx))),
          False, expect_substr="may never select a FINAL_LIVE subcase")
@@ -709,7 +769,8 @@ def main():
     case("selected subcase not declared",
          lambda ctx: (inv_doc(entry(
              "suite_a", "PRE_LIVE", "test_suite_a",
-             subcases=[{"name": "case_1", "phase": "PRE_LIVE"}],
+             subcases=[{"name": "case_1", "phase": "PRE_LIVE", "fixtures": [],
+                        "real_artifacts": False}],
              selected=["ghost_case"])),
              reg(reg_test("suite_a", "PRE_LIVE", [ctx.exe("test_suite_a")], ctx))),
          False, expect_substr="is not a declared subcase")
@@ -721,6 +782,341 @@ def main():
                                    [ctx.exe("test_suite_a"), "--subcase", "live_case"],
                                    ctx, skip=3))),
          False, expect_substr="must declare 'skip_return_code'")
+
+    # === QA01-R01C-B1 identity layer (C-06 / B-11b / B-11c) =================
+    # Standalone cases (multi-run / file-controlling) that the single-run
+    # case() helper cannot express: plan v4 structure + integrity bindings,
+    # --verify-plan (positive / replaced artifact / incomplete dump), missing /
+    # unreadable / escaped executables, strict-mode pin binding, stub
+    # rejection, typed roles, exact labels, parent executable consistency and
+    # the plan-export binding against the actual shared-source plan shape.
+
+    def _is_sha(s):
+        return (isinstance(s, str) and len(s) == 64
+                and all(c in "0123456789abcdef" for c in s))
+
+    def _b1_run(ctx, extra_args=(), materialize=True, pair=None):
+        """Run the checker against a synthetic pair (default: the consistent
+        v4 pair). The registry's command files are materialized as real temp
+        files unless materialize=False (identity-layer negatives control that
+        explicitly). Returns (rc, combined_output)."""
+        if pair is None:
+            pair = consistent_pair(ctx)
+        inventory, registry = pair
+        inv = Path(ctx.source) / "inventory.json"
+        inv.parent.mkdir(parents=True, exist_ok=True)
+        inv.write_text(inventory, encoding="utf-8")
+        regp = Path(ctx.td) / "registry.json"
+        regp.write_text(json.dumps(registry), encoding="utf-8")
+        if materialize:
+            materialize_commands(ctx, registry)
+        cmd = [sys.executable, str(CHECKER),
+               "--inventory", str(inv), "--registry-json", str(regp),
+               "--build-dir", ctx.build, "--tests-dir", ctx.tests, *extra_args]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        return proc.returncode, proc.stdout + proc.stderr
+
+    def _b1_case(name, fn, expect_rc, expect_substr=None, extra_check=None):
+        global CASES_RUN, CASES_FAILED
+        CASES_RUN += 1
+        with tempfile.TemporaryDirectory() as td:
+            ctx = Ctx(td)
+            rc, out = fn(ctx)
+            ok = rc == expect_rc and "Traceback" not in out
+            if ok and expect_substr is not None:
+                ok = expect_substr in out
+            if ok and extra_check is not None:
+                ok = extra_check(ctx, rc, out)
+        if not ok:
+            CASES_FAILED += 1
+            print(f"FAIL case {name!r}: rc={rc} expected={expect_rc} "
+                  f"expect_substr={expect_substr!r}\n--- output ---\n{out}\n--------------")
+        else:
+            print(f"ok   case {name!r}")
+
+    # --- plan v4: expected vs observed identities + integrity bindings ------
+    def _plan_v4_check(dump_path):
+        try:
+            doc = json.loads(Path(dump_path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return False
+        if doc.get("version") != 4 or doc.get("entry_count") != 2:
+            return False
+        if not _is_sha(doc.get("content_sha256")) or not _is_sha(doc.get("inventory_sha256")):
+            return False
+        tests = {t["name"]: t for t in doc.get("tests", [])}
+        a = tests.get("suite_a")
+        live = tests.get("suite_a.live_case")
+        if a is None or live is None:
+            return False
+        ident = a.get("observed", {}).get("identity", {}).get("executable", {})
+        return (_is_sha(ident.get("sha256")) and ident.get("file_type") == "regular"
+                and a.get("observed", {}).get("command") is not None
+                and isinstance(a.get("observed", {}).get("cwd"), str)
+                and a.get("expected", {}).get("argv_template", [""])[0]
+                    .endswith("test_suite_a" + EXE_SUFFIX)
+                and live.get("observed", {}).get("nonqualifying") is None
+                and a.get("selected_subcases") == ["case_1"])
+
+    def _dump_v4_case(ctx):
+        dump = Path(ctx.td) / "plan.json"
+        return _b1_run(ctx, ("--dump-plan", str(dump)))
+
+    _b1_case("plan v4 preserves expected vs observed identities + integrity bindings",
+             _dump_v4_case, 0, "PASS",
+             extra_check=lambda ctx, rc, out: _plan_v4_check(
+                 str(Path(ctx.td) / "plan.json")))
+
+    # --- --verify-plan: positive, replaced artifact, incomplete dump --------
+    def _verify_plan_flow(ctx):
+        dump = Path(ctx.td) / "plan.json"
+        rc1, out1 = _b1_run(ctx, ("--dump-plan", str(dump)))
+        rc2, out2 = _b1_run(ctx, ("--verify-plan", str(dump)))
+        # replace the artifact AFTER the plan recorded its identity
+        Path(ctx.exe("test_suite_a")).write_bytes(b"REPLACED-BYTES\n")
+        rc3, out3 = _b1_run(ctx, ("--verify-plan", str(dump)))
+        # truncate the dump (incomplete / caller-truncated set)
+        raw = dump.read_bytes()
+        dump.write_bytes(raw[: len(raw) // 2])
+        rc4, out4 = _b1_run(ctx, ("--verify-plan", str(dump)))
+        good = (rc1 == 0 and rc2 == 0 and rc3 == 1 and "replaced/mutated" in out3
+                and rc4 == 1 and "cannot parse the normalized plan" in out4)
+        return (0 if good else 1), out1 + out2 + out3 + out4
+
+    _b1_case("verify-plan: positive, replaced artifact and incomplete dump",
+             _verify_plan_flow, 0)
+
+    # --- missing / unreadable / escaped configured executables --------------
+    def _missing_exe(ctx):
+        return _b1_run(ctx, materialize=False)
+
+    _b1_case("missing configured executable fails closed (identity layer)",
+             _missing_exe, 1, "does not exist")
+
+    def _unreadable_exe(ctx):
+        inventory, registry = consistent_pair(ctx)
+        inv = Path(ctx.source) / "inventory.json"
+        inv.parent.mkdir(parents=True, exist_ok=True)
+        inv.write_text(inventory, encoding="utf-8")
+        regp = Path(ctx.td) / "registry.json"
+        regp.write_text(json.dumps(registry), encoding="utf-8")
+        materialize_commands(ctx, registry)
+        exe = Path(ctx.exe("test_suite_a"))
+        os.chmod(str(exe), 0o000)
+        try:
+            cmd = [sys.executable, str(CHECKER), "--inventory", str(inv),
+                   "--registry-json", str(regp), "--build-dir", ctx.build,
+                   "--tests-dir", ctx.tests]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            return proc.returncode, proc.stdout + proc.stderr
+        finally:
+            os.chmod(str(exe), 0o600)
+
+    if os.name != "nt":
+        _b1_case("unreadable executable is rejected (identity layer)",
+                 _unreadable_exe, 1, "not readable")
+    else:
+        print("skip case 'unreadable executable is rejected' (POSIX-only)")
+
+    def _symlink_escape(ctx):
+        inventory, registry = consistent_pair(ctx)
+        inv = Path(ctx.source) / "inventory.json"
+        inv.parent.mkdir(parents=True, exist_ok=True)
+        inv.write_text(inventory, encoding="utf-8")
+        regp = Path(ctx.td) / "registry.json"
+        regp.write_text(json.dumps(registry), encoding="utf-8")
+        materialize_commands(ctx, registry)
+        outside = Path(ctx.td) / "outside" / "evil"
+        outside.parent.mkdir(parents=True, exist_ok=True)
+        outside.write_bytes(b"ESCAPE-TARGET\n")
+        exe = Path(ctx.exe("test_suite_a"))
+        exe.unlink()
+        os.symlink(str(outside), str(exe))
+        cmd = [sys.executable, str(CHECKER), "--inventory", str(inv),
+               "--registry-json", str(regp), "--build-dir", ctx.build,
+               "--tests-dir", ctx.tests]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        return proc.returncode, proc.stdout + proc.stderr
+
+    if os.name != "nt":
+        _b1_case("symlink escape outside the approved root is rejected",
+                 _symlink_escape, 1, "symlink escape rejected")
+    else:
+        print("skip case 'symlink escape' (POSIX-only)")
+
+    # --- strict mode: pin binding + stub rejection --------------------------
+    def _pins_for_interpreter():
+        resolved = os.path.realpath(sys.executable)
+        return {"qualification_host_tools": {
+            "python_interpreter": {
+                "configured_path": sys.executable,
+                "resolved_path": resolved,
+                "sha256": hashlib.sha256(Path(resolved).read_bytes()).hexdigest()},
+            "ctest": {"configured_path": "/nonexistent/ctest",
+                      "resolved_path": "/nonexistent/ctest", "sha256": "0" * 64}}}
+
+    def _alt_interp_flow(ctx):
+        alt = str(Path(ctx.td) / "bin" / "python3")
+        inventory, registry = python_case(ctx, interpreter=alt)
+        pin_path = Path(ctx.td) / "pins.json"
+        pin_path.write_text(json.dumps(_pins_for_interpreter()), encoding="utf-8")
+        rc_diag, out_diag = _b1_run(ctx, pair=(inventory, registry))
+        rc_nopin, out_nopin = _b1_run(ctx, ("--strict",), pair=(inventory, registry))
+        rc_strict, out_strict = _b1_run(
+            ctx, ("--strict", "--identity-pins", str(pin_path)),
+            pair=(inventory, registry))
+        good = (rc_diag == 0 and "PASS" in out_diag
+                and rc_nopin == 1 and "requires --identity-pins" in out_nopin
+                and rc_strict == 1 and "same-basename alternate" in out_strict)
+        return (0 if good else 1), out_diag + out_nopin + out_strict
+
+    _b1_case("same-basename alternate interpreter: diagnostic records, strict+pins rejects",
+             _alt_interp_flow, 0)
+
+    def _strict_match_flow(ctx):
+        inventory, registry = python_case(ctx)  # default interpreter: sys.executable
+        pin_path = Path(ctx.td) / "pins.json"
+        pin_path.write_text(json.dumps(_pins_for_interpreter()), encoding="utf-8")
+        return _b1_run(ctx, ("--strict", "--identity-pins", str(pin_path)),
+                       pair=(inventory, registry))
+
+    _b1_case("strict passes when the observed interpreter matches the pins",
+             _strict_match_flow, 0, "PASS")
+
+    def _strict_stub_flow(ctx):
+        inventory = inv_doc(entry(
+            "qa01_demo_selftest", "PRE_LIVE", "python:qa01_demo_selftest.py",
+            args=[], selected=["qa01_demo_selftest"]))
+        stub_command = [str(Path(ctx.td) / "bin" / "cmake"),
+                        "-DQA01_BLOCKED_TEST=qa01_demo_selftest",
+                        "-P", ctx.script("qa01_blocked_test.cmake")]
+        registry = reg(reg_test("qa01_demo_selftest", "PRE_LIVE", stub_command, ctx))
+        rc_diag, out_diag = _b1_run(ctx, pair=(inventory, registry), materialize=False)
+        rc_strict, out_strict = _b1_run(ctx, ("--strict",),
+                                        pair=(inventory, registry), materialize=False)
+        good = (rc_diag == 0 and "NON-QUALIFYING" in out_diag
+                and rc_strict == 1 and "strict qualification rejects stubs" in out_strict)
+        return (0 if good else 1), out_diag + out_strict
+
+    _b1_case("strict rejects the NON-QUALIFYING blocked stub (diagnostic records it)",
+             _strict_stub_flow, 0)
+
+    # --- v4 schema: exact labels, typed roles, parent executable ------------
+    def _extra_labels(ctx):
+        inventory, registry = consistent_pair(ctx)
+        doc = json.loads(inventory)
+        doc["tests"][0]["labels"] = ["PRE_LIVE", "EXTRA"]
+        registry["tests"][0]["properties"][0]["value"] = ["PRE_LIVE", "EXTRA"]
+        return _b1_run(ctx, pair=(json.dumps(doc), registry))
+
+    _b1_case("duplicate/extra labels are refused even when the registry agrees",
+             _extra_labels, 1, "EXACTLY one canonical phase label")
+
+    def _role_variant(sub_case_1, sub_live):
+        def fn(ctx):
+            inventory, registry = consistent_pair(ctx)
+            doc = json.loads(inventory)
+            doc["tests"][0]["subcases"] = [sub_case_1, sub_live]
+            return _b1_run(ctx, pair=(json.dumps(doc), registry))
+        return fn
+
+    _b1_case("PRE_LIVE subcase declaring real_artifacts=true is refused (typed roles)",
+             _role_variant({"name": "case_1", "phase": "PRE_LIVE", "fixtures": [],
+                            "real_artifacts": True},
+                           {"name": "live_case", "phase": "FINAL_LIVE",
+                            "fixtures": ["QWENGINE_DEMO_ARTIFACT"],
+                            "real_artifacts": True}),
+             1, "must declare 'real_artifacts': false")
+    _b1_case("FINAL_LIVE subcase declaring real_artifacts=false is refused (typed roles)",
+             _role_variant({"name": "case_1", "phase": "PRE_LIVE", "fixtures": [],
+                            "real_artifacts": False},
+                           {"name": "live_case", "phase": "FINAL_LIVE",
+                            "fixtures": ["QWENGINE_DEMO_ARTIFACT"],
+                            "real_artifacts": False}),
+             1, "must declare 'real_artifacts': true")
+    _b1_case("subcase missing the typed role fields is refused",
+             _role_variant({"name": "case_1", "phase": "PRE_LIVE"},
+                           {"name": "live_case", "phase": "FINAL_LIVE",
+                            "fixtures": ["QWENGINE_DEMO_ARTIFACT"],
+                            "real_artifacts": True}),
+             1, "must declare 'real_artifacts'")
+    _b1_case("FINAL_LIVE subcase with empty fixtures is refused",
+             _role_variant({"name": "case_1", "phase": "PRE_LIVE", "fixtures": [],
+                            "real_artifacts": False},
+                           {"name": "live_case", "phase": "FINAL_LIVE",
+                            "fixtures": [], "real_artifacts": True}),
+             1, "non-empty 'fixtures' list")
+
+    def _parent_exe_mismatch(ctx):
+        inventory, registry = consistent_pair(ctx)
+        doc = json.loads(inventory)
+        doc["tests"][1]["executable"] = "test_other_suite"
+        registry["tests"][1]["command"][0] = ctx.exe("test_other_suite")
+        return _b1_run(ctx, pair=(json.dumps(doc), registry))
+
+    _b1_case("explicit entry with a different executable than its parent is refused",
+             _parent_exe_mismatch, 1, "differs from parent suite")
+
+    def _v3_inventory(ctx):
+        inventory, registry = consistent_pair(ctx)
+        doc = json.loads(inventory)
+        doc["version"] = 3
+        return _b1_run(ctx, pair=(json.dumps(doc), registry))
+
+    _b1_case("v3 inventory is unsupported under the v4 schema",
+             _v3_inventory, 1, "unsupported inventory schema version")
+
+    # --- plan-export binding (B-11c: the actual shared-source plan) ---------
+    SUITE_A_PLAN = [
+        {"name": "case_1", "phase": "PRE_LIVE", "default_eligible": True},
+        {"name": "live_case", "phase": "FINAL_LIVE", "default_eligible": False}]
+
+    def _export_flow(plans):
+        def fn(ctx):
+            inventory, registry = consistent_pair(ctx)
+            export_path = Path(ctx.td) / "export.json"
+            export_path.write_text(json.dumps(
+                {"version": 1,
+                 "source": "synthetic selftest export (qa01_dispatch_host_test "
+                           "--export-plan shape)",
+                 "plans": {"suite_a": plans}}), encoding="utf-8")
+            return _b1_run(ctx, ("--plan-export", str(export_path)),
+                           pair=(inventory, registry))
+        return fn
+
+    _b1_case("plan-export binding: the actual plan matches (positive)",
+             _export_flow(SUITE_A_PLAN), 0, "PASS")
+    _b1_case("plan-export binding: a missing subcase (stale/shortened set) is refused",
+             _export_flow(SUITE_A_PLAN + [{"name": "case_2", "phase": "PRE_LIVE",
+                                           "default_eligible": True}]),
+             1, "MISSING subcase")
+    _b1_case("plan-export binding: an extra inventory subcase is refused",
+             _export_flow([{"name": "case_1", "phase": "PRE_LIVE",
+                            "default_eligible": True}]),
+             1, "UNDECLARED subcase")
+    _b1_case("plan-export binding: an altered phase mapping is refused",
+             _export_flow([{"name": "case_1", "phase": "FINAL_LIVE",
+                            "default_eligible": False},
+                           {"name": "live_case", "phase": "FINAL_LIVE",
+                            "default_eligible": False}]),
+             1, "ALTERED")
+    _b1_case("plan-export binding: a jointly consistent selection still fails the "
+             "actual default-eligible set",
+             _export_flow([{"name": "case_1", "phase": "PRE_LIVE",
+                            "default_eligible": False},
+                           {"name": "live_case", "phase": "FINAL_LIVE",
+                            "default_eligible": False}]),
+             1, "default-eligible set")
+
+    def _malformed_export(ctx):
+        inventory, registry = consistent_pair(ctx)
+        export_path = Path(ctx.td) / "export.json"
+        export_path.write_text("{not json", encoding="utf-8")
+        return _b1_run(ctx, ("--plan-export", str(export_path)),
+                       pair=(inventory, registry))
+
+    _b1_case("malformed plan export is refused (fail closed)",
+             _malformed_export, 1, "cannot parse the plan export")
 
     # === positive: the repository inventory must be internally valid ========
     CASES_RUN += 1
