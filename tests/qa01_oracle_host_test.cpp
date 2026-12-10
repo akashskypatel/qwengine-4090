@@ -468,27 +468,40 @@ int main(int argc, char** argv) {
         // (f) trailing bytes after a complete payload are rejected (both
         //     parsers): the fixture must end exactly at the last payload.
         {
-            const std::string trail = (tmp / "trailing.bin").string();
-            {
-                std::ifstream in(fixture_path(fixture_dir, "golden_valid.bin"),
-                                 std::ios::binary);
-                std::ofstream out(trail, std::ios::binary);
+            // Copy a VALID fixture from the fixture dir (the wrapper's
+            // contract: oracle_valid.bin / golden_valid.bin) and append
+            // trailing bytes — the source MUST exist and the copy MUST
+            // materialize (a missing source is a loud test error, never a
+            // silent empty file).
+            auto append_trailing = [&](const char* src_name, const std::string& dst) {
+                const std::string src = fixture_path(fixture_dir, src_name);
+                std::ifstream in(src, std::ios::binary);
+                check(in.good(),
+                      std::string("boundary: the valid source fixture is readable: ") +
+                          src_name,
+                      "source fixture not readable: " + src);
+                std::ofstream out(dst, std::ios::binary);
                 out << in.rdbuf();
                 out.write("TRAILING", 8);
-            }
+                out.flush();
+                std::error_code fec;
+                const auto dst_size = std::filesystem::file_size(dst, fec);
+                check(!fec && out.good() && dst_size > 8,
+                      std::string("boundary: the trailing fixture materialized: ") + dst,
+                      "trailing fixture materialization failed (size=" +
+                          std::to_string(fec ? 0 : static_cast<unsigned long long>(dst_size)) +
+                          ")");
+            };
+
+            const std::string trail = (tmp / "trailing.bin").string();
+            append_trailing("golden_valid.bin", trail);
             const qa01::GoldenValidation v = qa01::validate_golden_fixture(trail);
             check(!v.ok && v.error.find("trailing bytes") != std::string::npos,
                   "boundary: trailing bytes after a golden payload are rejected",
                   v.ok ? "trailing fixture was ACCEPTED" : "diagnostic: " + v.error);
 
             const std::string otrail = (tmp / "oracle-trailing.bin").string();
-            {
-                std::ifstream in(fixture_path(fixture_dir, "qa01_mrope_oracle_v1.bin"),
-                                 std::ios::binary);
-                std::ofstream out(otrail, std::ios::binary);
-                out << in.rdbuf();
-                out.write("TRAILING", 8);
-            }
+            append_trailing("oracle_valid.bin", otrail);
             oracle_rejects(otrail, "trailing bytes",
                            "boundary: trailing bytes after the last oracle case are rejected");
         }

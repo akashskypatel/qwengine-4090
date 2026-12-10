@@ -428,7 +428,7 @@ def ctest_property_fixture(td, ctest, cmake, checker):
       * ENVIRONMENT_MODIFICATION and FIXTURES_SETUP/FIXTURES_REQUIRED ride
         along in the same registry (the properties the old blacklist never
         covered);
-      * the inventory checker — given a CLEAN synthetic v3 inventory that
+      * the inventory checker — given a CLEAN synthetic v4 inventory that
         approves none of these properties — rejects the captured registry
         with rc=1 and an explicit allow-list diagnostic (enumeration only:
         the rejection happens at check time, before anything can execute or
@@ -506,7 +506,7 @@ def ctest_property_fixture(td, ctest, cmake, checker):
             problems.append(f"property {want} not exposed in the fixture registry "
                             f"(exposed: {sorted(str(x) for x in exposed)})")
 
-    # (3) The checker rejects this registry against a CLEAN v3 inventory
+    # (3) The checker rejects this registry against a CLEAN v4 inventory
     #     (approve-none) BEFORE execution: rc=1 + explicit allow-list
     #     diagnostics, never a traceback, never a silent pass.
     entries = []
@@ -517,7 +517,7 @@ def ctest_property_fixture(td, ctest, cmake, checker):
             "selected_subcases": [name[:-3]],
         })
     inv_path = proj / "inventory.json"
-    inv_path.write_text(json.dumps({"version": 3, "tests": entries}), encoding="utf-8")
+    inv_path.write_text(json.dumps({"version": 4, "tests": entries}), encoding="utf-8")
     reg_path = proj / "registry.json"
     reg_path.write_text(enum.stdout, encoding="utf-8")
     chk = subprocess.run([sys.executable, str(checker), "--inventory", str(inv_path),
