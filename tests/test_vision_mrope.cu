@@ -1,6 +1,33 @@
-// GPU numeric-parity test for Qwen4-35B-A3B Native Vision/Video Encoder + 3D Interleaved MRoPE.
-// Compares VisionRunner (pinned host RAM streaming, 0 permanent VRAM), qsa_qk_norm_rope 3D MRoPE,
-// and indexer_prepare ring_mrope against ground-truth PyTorch transformers 5.22.1 golden tensors.
+// GPU numeric-parity test for the Qwen4-35B-A3B Native Vision/Video Encoder + 3D Interleaved MRoPE.
+//
+// Subcases (tests/qa01_guards.h dispatch):
+//   embed_inject   (PRE_LIVE)  exact embed_inject_vision residual writes across all 4 residual
+//                              streams; fully synthetic, no fixture.
+//   mrope_parity   (PRE_LIVE)  qsa_qk_norm_rope 3D MRoPE, decode rope_delta and
+//                              indexer_prepare ring_mrope checked against the INDEPENDENT
+//                              synthetic oracle fixture (QWMO v1) produced by
+//                              tests/qa01_mrope_reference.py from the documented configuration
+//                              only — never from the kernels under test, never from a real model
+//                              (QA01-R01B / review finding R04: no self-derived golden).
+//                              Fixture-gated via QWENGINE_VISION_MROPE_ORACLE: a missing
+//                              mandatory fixture is BLOCKED, never PASS.
+//   vision_weights (FINAL_LIVE) image/video ViT encode vs golden with real vision weights.
+//                              Requires explicit --subcase + QWENGINE_ALLOW_FINAL_LIVE=1 +
+//                              QWENGINE_MODEL_DIR (+ QWENGINE_VISION_GOLDEN in real mode).
+//                              Mock loader mode (QWENGINE_QA01_MOCK_LOADER=1, host-only) proves
+//                              the instrumented artifact boundary is reached exactly once and
+//                              only AFTER fixture validation, without opening any file
+//                              (QA01-R01B / B-04, A-02).
+//
+// QA01-R01B structure:
+//   * The mrope_parity fixture is parsed and validated by the pure-host, bounded parser
+//     (tests/qa01_mrope_oracle.h) BEFORE any CUDA context, stream or device buffer exists.
+//   * embed_inject, mrope_parity and vision_weights resolve fixtures and record outcomes
+//     INDEPENDENTLY (per-subcase try/catch; no stop_early short-circuit).
+//   * GPU availability is explicit infrastructure: a subcase that reached execution on a host
+//     with no CUDA device is recorded BLOCKED (exit 2), never silently skipped.
+//   * The vision_weights subcase has exactly ONE artifact access point (load_vision_artifacts);
+//     default dispatch structurally never reaches it.
 
 #include "core/arena.h"
 #include "core/device.h"
@@ -8,11 +35,11 @@
 #include "kernels/head/head.h"
 #include "kernels/linear/linear.h"
 #include "kernels/qsa/qsa.h"
-#include "kernels/qsa/rope_freq.h"
 #include "kernels/vision/vision.h"
 #include "model/vision_runner.h"
 #include "model/vision_weights.h"
 #include "qa01_guards.h"
+#include "qa01_mrope_oracle.h"
 
 #include <cuda_bf16.h>
 #include <cuda_runtime.h>
@@ -53,6 +80,18 @@ std::uint16_t f32_to_bf16(float f) {
     return static_cast<std::uint16_t>((u + 0x7FFFu + lsb) >> 16);
 }
 
+// QA01-R01B (B-02): an explicit finiteness assertion over a whole bf16 output buffer. The
+// tolerance comparisons alone cannot catch NaN (fabs(NaN - ref) > limit is FALSE), so every
+// kernel output that is read back is asserted finite BEFORE the tolerance check.
+void require_all_finite(const std::vector<std::uint16_t>& bits, const char* what) {
+    for (std::size_t i = 0; i < bits.size(); ++i) {
+        if (!std::isfinite(bf16_to_f32(bits[i]))) {
+            throw std::runtime_error(std::string("non-finite value in ") + what + " at index " +
+                                     std::to_string(i));
+        }
+    }
+}
+
 struct GoldenFixture {
     std::uint32_t img_patches_n = 0, img_merged_n = 0;
     std::uint32_t img_t = 0, img_h = 0, img_w = 0;
@@ -69,6 +108,10 @@ struct GoldenFixture {
     std::vector<float> mrope_sin;         // [seq_len][64]
 };
 
+// NOTE (QA01-R01B): the legacy golden-fixture parser below is used ONLY by the FINAL_LIVE
+// vision_weights subcase (real-mode golden tensors). Hardening it to the bounded, diagnostic
+// style of tests/qa01_mrope_oracle.h is deferred; the model-free mrope_parity path never
+// touches it.
 GoldenFixture load_golden(const std::filesystem::path& path) {
     std::ifstream f(path, std::ios::binary);
     if (!f) throw std::runtime_error("cannot open golden fixture: " + path.string());
@@ -133,18 +176,63 @@ void compare_bf16(const char* label, const std::vector<std::uint16_t>& got,
     require(cos >= min_cos, "cosine similarity below tolerance");
 }
 
-void test_3d_mrope(const GoldenFixture& g, cudaStream_t stream) {
-    const int32_t T = static_cast<int32_t>(g.seq_len);
-    // Construct QKV [T][9216] where Q head 0 has dims [0..31] = 1.0, dims [32..63] = 0.0, rest 0.0.
-    // After RMSNorm(eps=1e-6) with weight=sqrt(32/256), each dim [0..31] becomes 1.0 exactly,
-    // and NeoX rotation of (1.0, 0.0) produces (cos[f], sin[f]) directly!
+// ---------------------------------------------------------------------------
+// QA01-R01B (B-04 / A-02): the ONLY artifact access point of the vision_weights
+// subcase. Real mode loads safetensors + vision weights from `model_dir`.
+// Mock mode (QWENGINE_QA01_MOCK_LOADER=1 — host-only, requires full FINAL_LIVE
+// authorization enforced by the caller) increments the call counter, prints the
+// instrumented mock markers and NEVER opens a file: it proves the boundary is
+// reached exactly once and only after fixture validation, without touching real
+// weights. `fixture_validated` is fail-closed: artifact access is refused before
+// the mandatory fixture has been validated.
+// ---------------------------------------------------------------------------
+struct VisionArtifactBoundary {
+    int load_calls = 0;
+};
+
+struct VisionArtifacts {
+    std::unique_ptr<SafetensorsModel> model;
+    std::unique_ptr<VisionWeights> weights;
+};
+
+void load_vision_artifacts(const std::string& model_dir, bool mock_mode, bool fixture_validated,
+                           VisionArtifactBoundary* boundary, VisionArtifacts* out) {
+    require(boundary != nullptr && out != nullptr, "load_vision_artifacts: null out param");
+    require(fixture_validated,
+            "load_vision_artifacts: refused before fixture validation (fail-closed ordering)");
+    boundary->load_calls += 1;
+    if (mock_mode) {
+        std::printf("QA01-MOCK-BOUNDARY: vision_weights — mock loader boundary reached after "
+                    "fixture validation; model dir %s never opened\n",
+                    model_dir.c_str());
+        std::printf("QA01-MOCK-CALLS=%d\n", boundary->load_calls);
+        return;  // out stays empty: the mock proves the callback ordering, not the encoder
+    }
+    out->model   = std::make_unique<SafetensorsModel>(std::filesystem::path(model_dir));
+    out->weights = std::make_unique<VisionWeights>(VisionWeights::load(*out->model, 8));
+}
+
+// ---------------------------------------------------------------------------
+// QA01-R01B (B-02): the real kernels run on synthetic tensors; the ONLY source of
+// expected values is the independent fixture. Input construction is unchanged from
+// the pre-R01B test: Q head 0 dims [0..31] = 1.0, rest 0.0, so after
+// RMSNorm(weight=sqrt(32/256+eps)) dims 0..31 become exactly 1.0 and the NeoX
+// rotation produces (cos[f], sin[f]) directly — the fixture reference then decides
+// correctness, not the kernel's own tables.
+// ---------------------------------------------------------------------------
+
+// 3D MRoPE rotation of a full grid case (qsa_grid).
+void run_qsa_grid_case(const qa01::MropeOracleCase& c, cudaStream_t stream) {
+    const int32_t T = static_cast<int32_t>(c.seq_len);
+    require(T >= 1 && c.pos3d.size() == std::size_t(T) * 3, "qsa_grid case shape");
+    require(c.cos_exp.size() == std::size_t(T) * 32 && c.sin_exp.size() == std::size_t(T) * 32,
+            "qsa_grid case reference shape");
+
     std::vector<std::uint16_t> h_qkv(std::size_t(T) * 9216, 0);
     const float rms_scale = std::sqrt(32.0f / 256.0f + 1e-6f);
     std::vector<float> h_norm(256, rms_scale);
     for (int t = 0; t < T; ++t) {
-        for (int f = 0; f < 32; ++f) {
-            h_qkv[std::size_t(t) * 9216 + f] = f32_to_bf16(1.0f);
-        }
+        for (int f = 0; f < 32; ++f) h_qkv[std::size_t(t) * 9216 + f] = f32_to_bf16(1.0f);
     }
     std::vector<std::int32_t> h_pos(T);
     for (int t = 0; t < T; ++t) h_pos[t] = t;
@@ -159,7 +247,7 @@ void test_3d_mrope(const GoldenFixture& g, cudaStream_t stream) {
     CUDA_CHECK(cudaMemcpy(d_qkv.p, h_qkv.data(), d_qkv.bytes, cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaMemcpy(d_norm.p, h_norm.data(), d_norm.bytes, cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaMemcpy(d_pos.p, h_pos.data(), d_pos.bytes, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(d_mrope.p, g.pos3d.data(), d_mrope.bytes, cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMemcpy(d_mrope.p, c.pos3d.data(), d_mrope.bytes, cudaMemcpyHostToDevice));
 
     qsa_qk_norm_rope(static_cast<const __nv_bfloat16*>(d_qkv.p), static_cast<const float*>(d_norm.p),
                      static_cast<const float*>(d_norm.p), static_cast<const int32_t*>(d_pos.p), T,
@@ -169,6 +257,7 @@ void test_3d_mrope(const GoldenFixture& g, cudaStream_t stream) {
 
     std::vector<std::uint16_t> h_q(std::size_t(T) * 16 * 256);
     CUDA_CHECK(cudaMemcpy(h_q.data(), d_q.p, d_q.bytes, cudaMemcpyDeviceToHost));
+    require_all_finite(h_q, "qsa_grid q output");
 
     float max_cos_err = 0.0f, max_sin_err = 0.0f;
     for (int t = 0; t < T; ++t) {
@@ -176,44 +265,79 @@ void test_3d_mrope(const GoldenFixture& g, cudaStream_t stream) {
         for (int f = 0; f < 32; ++f) {
             const float got_c = bf16_to_f32(h_q[row + f]);
             const float got_s = bf16_to_f32(h_q[row + 32 + f]);
-            const float ref_c = g.mrope_cos[std::size_t(t) * 64 + f];
-            const float ref_s = g.mrope_sin[std::size_t(t) * 64 + f];
+            const float ref_c = c.cos_exp[std::size_t(t) * 32 + f];
+            const float ref_s = c.sin_exp[std::size_t(t) * 32 + f];
             max_cos_err       = std::max(max_cos_err, std::fabs(got_c - ref_c));
             max_sin_err       = std::max(max_sin_err, std::fabs(got_s - ref_s));
         }
     }
-    std::printf("  [3D MRoPE QSA] T=%d max_cos_err=%.5f max_sin_err=%.5f (BF16 quant limit ~0.008)\n",
-                T, max_cos_err, max_sin_err);
-    require(max_cos_err < 0.01f && max_sin_err < 0.01f, "3D MRoPE QSA mismatch vs PyTorch");
+    std::printf("  [qsa_grid id=%u] T=%u grid=%ux%ux%u max_cos_err=%.5f max_sin_err=%.5f "
+                "(BF16 quant limit ~0.008)\n",
+                c.case_id, c.seq_len, c.grid[0], c.grid[1], c.grid[2], max_cos_err, max_sin_err);
+    require(max_cos_err < 0.01f && max_sin_err < 0.01f,
+            "qsa_grid 3D MRoPE mismatch vs the independent oracle");
+}
 
-    // Also test rope_delta_dev for post-vision decode token (logical pos = T, rope pos = T + delta)!
-    const int32_t dec_pos   = T;
-    const int32_t dec_delta = g.rope_delta;
-    DeviceBuffer d_dec_pos(4), d_dec_delta(4);
-    CUDA_CHECK(cudaMemcpy(d_dec_pos.p, &dec_pos, 4, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(d_dec_delta.p, &dec_delta, 4, cudaMemcpyHostToDevice));
+// Decode rope_delta: one token at logical_pos, rotated at position logical_pos +
+// rope_delta on ALL 32 frequencies (scalar, not per-axis). The pre-R01B test
+// recomputed the expected angles from the kernel's own inv_freq table (circular —
+// review finding R04); the independent fixture reference is now the only truth.
+void run_decode_delta_case(const qa01::MropeOracleCase& c, cudaStream_t stream) {
+    require(c.seq_len == 1, "decode_delta case must have seq_len 1");
+    require(c.cos_exp.size() == 32 && c.sin_exp.size() == 32, "decode_delta case reference shape");
+
+    std::vector<std::uint16_t> h_qkv(9216, 0);
+    for (int f = 0; f < 32; ++f) h_qkv[f] = f32_to_bf16(1.0f);
+    const float rms_scale = std::sqrt(32.0f / 256.0f + 1e-6f);
+    std::vector<float> h_norm(256, rms_scale);
+    std::int32_t h_pos[1]   = {static_cast<std::int32_t>(c.logical_pos)};
+    std::int32_t h_delta[1] = {c.rope_delta};
+
+    DeviceBuffer d_qkv(h_qkv.size() * 2);
+    DeviceBuffer d_norm(256 * 4);
+    DeviceBuffer d_pos(4);
+    DeviceBuffer d_delta(4);
+    DeviceBuffer d_q(16 * 256 * 2);
+    DeviceBuffer d_k(2 * 256 * 2);
+    CUDA_CHECK(cudaMemcpy(d_qkv.p, h_qkv.data(), d_qkv.bytes, cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMemcpy(d_norm.p, h_norm.data(), d_norm.bytes, cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMemcpy(d_pos.p, h_pos, sizeof(h_pos), cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMemcpy(d_delta.p, h_delta, sizeof(h_delta), cudaMemcpyHostToDevice));
+
     qsa_qk_norm_rope(static_cast<const __nv_bfloat16*>(d_qkv.p), static_cast<const float*>(d_norm.p),
-                     static_cast<const float*>(d_norm.p), static_cast<const int32_t*>(d_dec_pos.p),
-                     1, static_cast<__nv_bfloat16*>(d_q.p), static_cast<__nv_bfloat16*>(d_k.p),
-                     stream, nullptr, static_cast<const int32_t*>(d_dec_delta.p));
+                     static_cast<const float*>(d_norm.p), static_cast<const int32_t*>(d_pos.p), 1,
+                     static_cast<__nv_bfloat16*>(d_q.p), static_cast<__nv_bfloat16*>(d_k.p), stream,
+                     nullptr, static_cast<const int32_t*>(d_delta.p));
     CUDA_CHECK(cudaStreamSynchronize(stream));
-    CUDA_CHECK(cudaMemcpy(h_q.data(), d_q.p, 16 * 256 * 2, cudaMemcpyDeviceToHost));
-    const int expected_rope_pos = T + dec_delta;  // 64 + (-34) = 30
-    // Verify against exact angle expected_rope_pos * inv_freq[f]
-    float max_dec_err = 0.0f;
-    for (int f = 0; f < 32; ++f) {
-        float inv_f = 0.0f;
-        std::memcpy(&inv_f, &kQsaRopeInvFreqBits[f], sizeof(inv_f));
-        const float angle = static_cast<float>(expected_rope_pos) * inv_f;
-        max_dec_err       = std::max(max_dec_err, std::fabs(bf16_to_f32(h_q[f]) - std::cos(angle)));
-        max_dec_err       = std::max(max_dec_err, std::fabs(bf16_to_f32(h_q[32 + f]) - std::sin(angle)));
-    }
-    std::printf("  [Decode rope_delta=%d] logical=%d -> rope=%d max_err=%.5f\n", dec_delta,
-                dec_pos, expected_rope_pos, max_dec_err);
-    require(max_dec_err < 0.01f, "decode rope_delta mismatch");
 
-    // Also test indexer_prepare with 3D MRoPE split across an unaligned chunk boundary (62 + 2)!
-    const int32_t split = 62;  // 62 % 4 == 2 -> block 15 starts at pos 60 inside chunk 0, finishes at 63 in chunk 1!
+    std::vector<std::uint16_t> h_q(16 * 256);
+    CUDA_CHECK(cudaMemcpy(h_q.data(), d_q.p, d_q.bytes, cudaMemcpyDeviceToHost));
+    require_all_finite(h_q, "decode_delta q output");
+
+    float max_err = 0.0f;
+    for (int f = 0; f < 32; ++f) {
+        max_err = std::max(max_err, std::fabs(bf16_to_f32(h_q[f]) - c.cos_exp[f]));
+        max_err = std::max(max_err, std::fabs(bf16_to_f32(h_q[32 + f]) - c.sin_exp[f]));
+    }
+    const int32_t rope_pos = static_cast<int32_t>(c.logical_pos) + c.rope_delta;
+    std::printf("  [decode_delta id=%u] logical_pos=%u delta=%d -> rope_pos=%d max_err=%.5f\n",
+                c.case_id, c.logical_pos, c.rope_delta, rope_pos, max_err);
+    require(max_err < 0.01f, "decode rope_delta mismatch vs the independent oracle");
+}
+
+// indexer_prepare with 3D MRoPE split across an unaligned chunk boundary: the split
+// forces at least one 4-token block to straddle the two chunks (split % 4 != 0), and
+// the straddling block's key must be reconstructed from ring_mrope written by the
+// first chunk. The expected row of EVERY block b is the fixture reference at the
+// block-start token b*4 (block keys are rotated at the block-start coordinates).
+void run_indexer_split_case(const qa01::MropeOracleCase& c, cudaStream_t stream) {
+    const int32_t T     = static_cast<int32_t>(c.seq_len);
+    const int32_t split = static_cast<int32_t>(c.split);
+    require(T >= 62 && split >= 1 && split < T, "indexer_split case shape");
+    require(c.pos3d.size() == std::size_t(T) * 3, "indexer_split pos3d shape");
+    require(c.cos_exp.size() == std::size_t(T) * 32 && c.sin_exp.size() == std::size_t(T) * 32,
+            "indexer_split case reference shape");
+
     std::vector<std::uint16_t> h_idx(std::size_t(T) * 640, 0);
     const float idx_rms = std::sqrt(32.0f / 128.0f + 1e-6f);
     std::vector<float> h_inorm(128, idx_rms);
@@ -223,8 +347,12 @@ void test_3d_mrope(const GoldenFixture& g, cudaStream_t stream) {
             h_idx[std::size_t(t) * 640 + 512 + f] = f32_to_bf16(1.0f);  // raw key
         }
     }
+    std::vector<std::int32_t> h_pos(T);
+    for (int t = 0; t < T; ++t) h_pos[t] = t;
+
     DeviceBuffer d_idx(h_idx.size() * 2);
     DeviceBuffer d_inorm(128 * 4);
+    DeviceBuffer d_pos(T * 4);
     DeviceBuffer d_ring(16 * 128 * 2);
     DeviceBuffer d_ring_mrope(256);
     DeviceBuffer d_bkeys((T / 4) * 128 * 2);
@@ -233,11 +361,12 @@ void test_3d_mrope(const GoldenFixture& g, cudaStream_t stream) {
     d_ring_mrope.fill(0);
     CUDA_CHECK(cudaMemcpy(d_idx.p, h_idx.data(), d_idx.bytes, cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaMemcpy(d_inorm.p, h_inorm.data(), d_inorm.bytes, cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMemcpy(d_pos.p, h_pos.data(), d_pos.bytes, cudaMemcpyHostToDevice));
 
-    // Chunk 0: tokens [0..62)
+    // Chunk 0: tokens [0, split). The kernel expects the axis-major [3][split] layout.
     std::vector<std::int32_t> mrope0(3 * split);
     for (int a = 0; a < 3; ++a)
-        std::memcpy(mrope0.data() + a * split, g.pos3d.data() + a * T, split * 4);
+        std::memcpy(mrope0.data() + a * split, c.pos3d.data() + a * T, split * 4);
     DeviceBuffer d_m0(mrope0.size() * 4);
     CUDA_CHECK(cudaMemcpy(d_m0.p, mrope0.data(), d_m0.bytes, cudaMemcpyHostToDevice));
     indexer_prepare(static_cast<const __nv_bfloat16*>(d_idx.p),
@@ -248,11 +377,12 @@ void test_3d_mrope(const GoldenFixture& g, cudaStream_t stream) {
                     static_cast<const int32_t*>(d_m0.p), nullptr,
                     static_cast<int32_t*>(d_ring_mrope.p));
 
-    // Chunk 1: tokens [62..64) -> completes block 15 (start pos = 60, read from ring_mrope!)
+    // Chunk 1: tokens [split, T) — completes any block straddling the boundary from
+    // ring_mrope (slot block_start % 16, written by chunk 0's ring update).
     const int32_t rem = T - split;
     std::vector<std::int32_t> mrope1(3 * rem);
     for (int a = 0; a < 3; ++a)
-        std::memcpy(mrope1.data() + a * rem, g.pos3d.data() + a * T + split, rem * 4);
+        std::memcpy(mrope1.data() + a * rem, c.pos3d.data() + a * T + split, rem * 4);
     DeviceBuffer d_m1(mrope1.size() * 4);
     CUDA_CHECK(cudaMemcpy(d_m1.p, mrope1.data(), d_m1.bytes, cudaMemcpyHostToDevice));
     indexer_prepare(static_cast<const __nv_bfloat16*>(d_idx.p) + std::size_t(split) * 640,
@@ -266,18 +396,29 @@ void test_3d_mrope(const GoldenFixture& g, cudaStream_t stream) {
 
     std::vector<std::uint16_t> h_bkeys((T / 4) * 128);
     CUDA_CHECK(cudaMemcpy(h_bkeys.data(), d_bkeys.p, d_bkeys.bytes, cudaMemcpyDeviceToHost));
-    float max_bk_err = 0.0f;
-    for (int b = 0; b < T / 4; ++b) {
+    require_all_finite(h_bkeys, "indexer block_keys output");
+
+    const int32_t blocks = T / 4;
+    float max_err = 0.0f, first_err = 0.0f, last_err = 0.0f;
+    for (int b = 0; b < blocks; ++b) {
         const int start_tok = b * 4;
+        float block_err     = 0.0f;
         for (int f = 0; f < 32; ++f) {
             const float gc = bf16_to_f32(h_bkeys[std::size_t(b) * 128 + f]);
             const float gs = bf16_to_f32(h_bkeys[std::size_t(b) * 128 + 32 + f]);
-            max_bk_err     = std::max(max_bk_err, std::fabs(gc - g.mrope_cos[start_tok * 64 + f]));
-            max_bk_err     = std::max(max_bk_err, std::fabs(gs - g.mrope_sin[start_tok * 64 + f]));
+            const float rc = c.cos_exp[std::size_t(start_tok) * 32 + f];
+            const float rs = c.sin_exp[std::size_t(start_tok) * 32 + f];
+            block_err      = std::max(block_err, std::fabs(gc - rc));
+            block_err      = std::max(block_err, std::fabs(gs - rs));
         }
+        if (b == 0) first_err = block_err;
+        if (b == blocks - 1) last_err = block_err;
+        max_err = std::max(max_err, block_err);
     }
-    std::printf("  [Indexer 3D MRoPE + ring_mrope split] blocks=%d max_err=%.5f\n", T / 4, max_bk_err);
-    require(max_bk_err < 0.01f, "indexer 3D MRoPE mismatch");
+    std::printf("  [indexer_split id=%u] T=%u split=%d blocks=%d max_err=%.5f "
+                "(first block=%.5f last block=%.5f)\n",
+                c.case_id, c.seq_len, split, blocks, max_err, first_err, last_err);
+    require(max_err < 0.01f, "indexer 3D MRoPE mismatch vs the independent oracle");
 }
 
 void test_embed_inject(cudaStream_t stream) {
@@ -318,12 +459,14 @@ int main(int argc, char** argv) {
         {"embed_inject", qa01::Phase::kPreLive,
          "exact embed_inject_vision residual writes across all 4 streams (synthetic)"},
         {"mrope_parity", qa01::Phase::kPreLive,
-         "3D MRoPE QSA + decode rope_delta + indexer ring_mrope vs golden fixture "
-         "(fixture-gated via QWENGINE_VISION_GOLDEN; a missing mandatory fixture is BLOCKED, "
-         "never PASS)"},
+         "3D MRoPE QSA + decode rope_delta + indexer ring_mrope vs the independent synthetic "
+         "oracle fixture (fixture-gated via QWENGINE_VISION_MROPE_ORACLE; a missing mandatory "
+         "fixture is BLOCKED, never PASS)"},
         {"vision_weights", qa01::Phase::kFinalLive,
          "image/video ViT encode vs golden with real vision weights; FINAL_LIVE: explicit "
-         "--subcase + QWENGINE_ALLOW_FINAL_LIVE=1 + QWENGINE_MODEL_DIR + QWENGINE_VISION_GOLDEN"},
+         "--subcase + QWENGINE_ALLOW_FINAL_LIVE=1 + QWENGINE_MODEL_DIR (+ QWENGINE_VISION_GOLDEN "
+         "real mode; mock loader mode QWENGINE_QA01_MOCK_LOADER=1 uses the synthetic oracle and "
+         "never opens a file)"},
     };
     const std::string sel = qa01::select_subcase(argc, argv, kSubcases);
     // QA01-R01A (review finding R01): default dispatch is structurally
@@ -339,102 +482,210 @@ int main(int argc, char** argv) {
     qa01::OutcomeLedger ledger;
     if (default_dispatch) qa01::note_structural_deferrals(kSubcases, &ledger);
 
-    try {
-        // Resolve each selected subcase's fixture requirements INDEPENDENTLY
-        // (QA01-R01A review finding R02): golden-fixture resolution no longer
-        // depends on mrope_parity being selected, so an explicitly selected
-        // vision_weights with a valid QWENGINE_VISION_GOLDEN reaches execution.
-        // All gate work is host-only: no CUDA context is created until every
-        // gate has passed.
-        std::string golden_path;
-        bool golden_ok  = false;
-        bool stop_early = false;
+    // -----------------------------------------------------------------------
+    // HOST-ONLY PHASE (QA01-R01B / B-03): every gate, fixture resolution and
+    // fixture validation happens before any CUDA context, stream or device
+    // buffer exists. A malformed fixture fails even on hosts without a GPU, and
+    // the bounded parser (tests/qa01_mrope_oracle.h) rejects bad magic /
+    // truncation / trailing bytes / overflow values / non-finite references /
+    // formula deviations with explicit diagnostics BEFORE any large allocation.
+    // Each subcase resolves its own fixture independently (R02) and records its
+    // own outcome (R03) — one subcase's failure never short-circuits another.
+    // -----------------------------------------------------------------------
+    bool oracle_ready = false;  // mrope_parity: fixture parsed + all three kinds present
+    bool golden_ready = false;  // vision_weights real mode: golden parsed host-side
+    std::string model_dir;      // vision_weights authorized artifact dir
+    std::unique_ptr<GoldenFixture> golden;
+    std::unique_ptr<qa01::MropeOracleFixture> oracle;
 
-        if (want_pre("mrope_parity")) {
-            const qa01::FixtureResult f =
-                qa01::gate_fixture("mrope_parity", "QWENGINE_VISION_GOLDEN");
-            if (f.decision == qa01::FixtureDecision::kExecute) {
-                golden_path = f.path;
-                golden_ok   = true;
-            } else {
-                ledger.record("mrope_parity",
-                              f.decision == qa01::FixtureDecision::kFailedMissing
-                                  ? qa01::Outcome::kFailed
-                                  : qa01::Outcome::kBlocked);
-                stop_early = true;
+    if (want_pre("mrope_parity")) {
+        const qa01::FixtureResult f =
+            qa01::gate_fixture("mrope_parity", "QWENGINE_VISION_MROPE_ORACLE");
+        if (f.decision == qa01::FixtureDecision::kExecute) {
+            try {
+                oracle = std::make_unique<qa01::MropeOracleFixture>(
+                    qa01::parse_mrope_oracle(f.path));
+                // Semantic completeness: all three MRoPE paths must be exercised by
+                // the supplied fixture, otherwise the subcase cannot PASS honestly.
+                bool has_qsa = false, has_split = false, has_decode = false;
+                for (const auto& c : oracle->cases) {
+                    if (c.kind == qa01::kOracleQsaGrid)            has_qsa    = true;
+                    else if (c.kind == qa01::kOracleIndexerSplit)  has_split  = true;
+                    else                                           has_decode = true;
+                }
+                if (!has_qsa || !has_split || !has_decode) {
+                    throw std::runtime_error("oracle fixture must contain at least one case of "
+                                             "each kind (qsa_grid, indexer_split, decode_delta) "
+                                             "so that all three MRoPE paths are exercised");
+                }
+                oracle_ready = true;
+            } catch (const std::exception& e) {
+                std::fprintf(stderr, "FAIL test_vision_mrope: %s\n", e.what());
+                ledger.record("mrope_parity", qa01::Outcome::kFailed);
             }
+        } else {
+            ledger.record("mrope_parity",
+                          f.decision == qa01::FixtureDecision::kFailedMissing
+                              ? qa01::Outcome::kFailed
+                              : qa01::Outcome::kBlocked);
         }
+    }
 
-        std::string model_dir;
-        bool model_ok = false;
-        if (!stop_early && want("vision_weights")) {
-            const qa01::GateResult g =
-                qa01::gate_final_live("vision_weights", "QWENGINE_MODEL_DIR");
-            if (g.decision == qa01::GateDecision::kExecute) {
-                model_dir = g.path;
-                model_ok  = true;
-                // Instrumented boundary (QA01-R01A): entering artifact/fixture
-                // access. The guard selftest asserts its presence here for an
-                // explicitly authorized selection (mock paths only).
-                qa01::note_boundary("vision_weights", "QWENGINE_MODEL_DIR", model_dir);
-                // The golden fixture is required alongside the model dir and is
-                // resolved HERE, independently of mrope_parity (R02).
+    if (want("vision_weights")) {
+        const qa01::GateResult g =
+            qa01::gate_final_live("vision_weights", "QWENGINE_MODEL_DIR");
+        if (g.decision == qa01::GateDecision::kRefused) {
+            ledger.record("vision_weights", qa01::Outcome::kFailed);
+        } else if (g.decision == qa01::GateDecision::kDeferredLive) {
+            ledger.record("vision_weights", qa01::Outcome::kDeferredLive);
+        } else if (g.decision == qa01::GateDecision::kBlocked) {
+            ledger.record("vision_weights", qa01::Outcome::kBlocked);
+        } else {
+            // kExecute: authorized. Instrumented boundary (R01): entering the
+            // artifact/fixture access point.
+            qa01::note_boundary("vision_weights", "QWENGINE_MODEL_DIR", g.path);
+            model_dir = g.path;
+
+            std::string mock_flag;
+            const bool mock_mode =
+                qa01::env_set("QWENGINE_QA01_MOCK_LOADER", &mock_flag) && mock_flag == "1";
+            if (mock_mode) {
+                // Mock loader boundary (B-04 / A-02): the synthetic oracle is the
+                // only fixture class available on the host; QWENGINE_VISION_GOLDEN
+                // is NOT consulted in mock mode. The fixture must be fully
+                // validated BEFORE the mock callback (fail-closed ordering), and
+                // the mock never opens a file.
+                const qa01::FixtureResult f =
+                    qa01::gate_fixture("vision_weights", "QWENGINE_VISION_MROPE_ORACLE");
+                if (f.decision != qa01::FixtureDecision::kExecute) {
+                    ledger.record("vision_weights",
+                                  f.decision == qa01::FixtureDecision::kFailedMissing
+                                      ? qa01::Outcome::kFailed
+                                      : qa01::Outcome::kBlocked);
+                } else {
+                    try {
+                        const qa01::MropeOracleFixture validated =
+                            qa01::parse_mrope_oracle(f.path);
+                        (void)validated;
+                        VisionArtifactBoundary boundary;
+                        VisionArtifacts artifacts;
+                        load_vision_artifacts(model_dir, /*mock_mode=*/true,
+                                              /*fixture_validated=*/true, &boundary, &artifacts);
+                        require(boundary.load_calls == 1,
+                                "mock loader must be invoked exactly once");
+                        ledger.record("vision_weights", qa01::Outcome::kExecuted);
+                    } catch (const std::exception& e) {
+                        std::fprintf(stderr, "FAIL test_vision_mrope: %s\n", e.what());
+                        ledger.record("vision_weights", qa01::Outcome::kFailed);
+                    }
+                }
+            } else {
+                // Real mode: the golden fixture is resolved HERE, independently of
+                // mrope_parity (R02), and loaded host-side before any CUDA context.
                 const qa01::FixtureResult f =
                     qa01::gate_fixture("vision_weights", "QWENGINE_VISION_GOLDEN");
                 if (f.decision == qa01::FixtureDecision::kExecute) {
-                    golden_path = f.path;
-                    golden_ok   = true;
+                    try {
+                        golden       = std::make_unique<GoldenFixture>(load_golden(f.path));
+                        golden_ready = true;
+                    } catch (const std::exception& e) {
+                        std::fprintf(stderr, "FAIL test_vision_mrope: %s\n", e.what());
+                        ledger.record("vision_weights", qa01::Outcome::kFailed);
+                    }
                 } else {
                     ledger.record("vision_weights",
                                   f.decision == qa01::FixtureDecision::kFailedMissing
                                       ? qa01::Outcome::kFailed
                                       : qa01::Outcome::kBlocked);
-                    stop_early = true;
                 }
-            } else if (g.decision == qa01::GateDecision::kRefused) {
-                ledger.record("vision_weights", qa01::Outcome::kFailed);
-                stop_early = true;
-            } else {
-                ledger.record("vision_weights",
-                              g.decision == qa01::GateDecision::kDeferredLive
-                                  ? qa01::Outcome::kDeferredLive
-                                  : qa01::Outcome::kBlocked);
-                stop_early = true;
             }
         }
+    }
 
-        if (stop_early) return ledger.finish("test_vision_mrope");
+    // -----------------------------------------------------------------------
+    // EXECUTION PHASE. GPU availability is explicit infrastructure (B-02): a
+    // subcase that reached execution on a host with no CUDA device is recorded
+    // BLOCKED (exit 2), never silently skipped.
+    // -----------------------------------------------------------------------
+    std::vector<const char*> pending;
+    if (default_dispatch || want("embed_inject")) pending.push_back("embed_inject");
+    if (oracle_ready) pending.push_back("mrope_parity");
+    const bool run_vision = want("vision_weights") && golden_ready;  // real mode only
+    if (run_vision) pending.push_back("vision_weights");
 
-        const bool run_embed  = default_dispatch || want("embed_inject");
-        const bool run_mrope  = want_pre("mrope_parity") && golden_ok;
-        const bool run_vision = want("vision_weights") && model_ok && golden_ok;
+    if (pending.empty()) return ledger.finish("test_vision_mrope");
 
-        // Validate the golden fixture host-side BEFORE creating any CUDA context:
-        // a truncated/malformed fixture fails even on hosts without a GPU.
-        std::unique_ptr<GoldenFixture> golden;
-        if (run_mrope || run_vision) golden = std::make_unique<GoldenFixture>(load_golden(golden_path));
+    int device_count = 0;
+    const cudaError_t dev_err = cudaGetDeviceCount(&device_count);
+    if (dev_err != cudaSuccess || device_count < 1) {
+        std::string names;
+        for (std::size_t i = 0; i < pending.size(); ++i) {
+            if (i != 0) names += ", ";
+            names += pending[i];
+        }
+        std::fprintf(stderr,
+                     "BLOCKED(guard): test_vision_mrope — no CUDA device available "
+                     "(cudaGetDeviceCount: %s, count=%d); the GPU subcase(s) %s cannot execute "
+                     "(explicit BLOCKED, never a silent skip)\n",
+                     cudaGetErrorName(dev_err), device_count, names.c_str());
+        for (const char* n : pending) ledger.record(n, qa01::Outcome::kBlocked);
+        return ledger.finish("test_vision_mrope");
+    }
 
-        cudaStream_t stream = nullptr, dma_stream = nullptr;
-        CUDA_CHECK(cudaStreamCreate(&stream));
-        CUDA_CHECK(cudaStreamCreate(&dma_stream));
+    cudaStream_t stream = nullptr;
+    CUDA_CHECK(cudaStreamCreate(&stream));
+    cudaStream_t dma_stream = nullptr;
+    if (run_vision) CUDA_CHECK(cudaStreamCreate(&dma_stream));
 
-        if (run_embed) {
+    // Each subcase runs independently (R03 continuation): a failure is recorded
+    // for that subcase and the remaining subcases still run and record their own
+    // outcome. The failure diagnostic always carries the "FAIL test_vision_mrope"
+    // token asserted by the guard selftest.
+    if (default_dispatch || want("embed_inject")) {
+        try {
             test_embed_inject(stream);
             ledger.record("embed_inject", qa01::Outcome::kExecuted);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "FAIL test_vision_mrope: %s\n", e.what());
+            ledger.record("embed_inject", qa01::Outcome::kFailed);
         }
+    }
 
-        if (run_mrope) {
-            test_3d_mrope(*golden, stream);
+    if (oracle_ready) {
+        try {
+            for (const auto& c : oracle->cases) {
+                switch (c.kind) {
+                    case qa01::kOracleQsaGrid:      run_qsa_grid_case(c, stream);      break;
+                    case qa01::kOracleIndexerSplit: run_indexer_split_case(c, stream); break;
+                    case qa01::kOracleDecodeDelta:  run_decode_delta_case(c, stream);  break;
+                    default:
+                        throw std::runtime_error("unknown oracle case kind " +
+                                                 std::to_string(c.kind));
+                }
+            }
             ledger.record("mrope_parity", qa01::Outcome::kExecuted);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "FAIL test_vision_mrope: %s\n", e.what());
+            ledger.record("mrope_parity", qa01::Outcome::kFailed);
         }
+    }
 
-        if (run_vision) {
+    if (run_vision) {
+        try {
             const GoldenFixture& g = *golden;
-            SafetensorsModel sf(model_dir);
-            VisionWeights vw = VisionWeights::load(sf, 8);
-            require(vw.loaded(), "VisionWeights failed to load");
+            // Real artifact access happens ONLY here — the single access point
+            // (load_vision_artifacts), reached only after every gate and fixture
+            // validation passed. Default dispatch structurally never reaches it.
+            VisionArtifactBoundary boundary;
+            VisionArtifacts artifacts;
+            load_vision_artifacts(model_dir, /*mock_mode=*/false, /*fixture_validated=*/true,
+                                  &boundary, &artifacts);
+            require(boundary.load_calls == 1,
+                    "vision artifact loader must be invoked exactly once");
+            require(artifacts.weights != nullptr && artifacts.weights->loaded(),
+                    "VisionWeights failed to load");
             CublasLtContext cublas;
-            VisionRunner runner(vw, cublas, stream, dma_stream);
+            VisionRunner runner(*artifacts.weights, cublas, stream, dma_stream);
             DeviceBuffer stage(200ULL << 20);
             DeviceBuffer lin_ws(32ULL << 20);
 
@@ -448,13 +699,13 @@ int main(int argc, char** argv) {
                                                stage.bytes, lin_ws.p, lin_ws.bytes);
             compare_bf16("Video ViT [2,6,8]->[24,2048]", vid_got, g.vid_merged, 0.04f, 0.999f);
             ledger.record("vision_weights", qa01::Outcome::kExecuted);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "FAIL test_vision_mrope: %s\n", e.what());
+            ledger.record("vision_weights", qa01::Outcome::kFailed);
         }
-
-        cudaStreamDestroy(dma_stream);
-        cudaStreamDestroy(stream);
-        return ledger.finish("test_vision_mrope");
-    } catch (const std::exception& e) {
-        std::fprintf(stderr, "FAIL test_vision_mrope: %s\n", e.what());
-        return 1;
     }
+
+    if (run_vision) cudaStreamDestroy(dma_stream);
+    cudaStreamDestroy(stream);
+    return ledger.finish("test_vision_mrope");
 }

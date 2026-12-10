@@ -115,6 +115,15 @@ set_tests_properties(text_and_spec.frontend loop.loop_weights_real
   PROPERTIES LABELS "FINAL_LIVE"
              SKIP_REGULAR_EXPRESSION "QA01-DEFERRED-LIVE")
 
+# QA01-R01B (B-05): the two model-free vision_mrope subcases are independently
+# selectable PRE_LIVE entries. mrope_parity is fixture-gated by the independent
+# synthetic oracle (QWENGINE_VISION_MROPE_ORACLE, supplied by tests/qa01_pre_live.sh
+# step 3); a missing mandatory fixture is BLOCKED (nonzero), never PASS.
+add_test(NAME vision_mrope.embed_inject COMMAND test_vision_mrope --subcase embed_inject)
+add_test(NAME vision_mrope.mrope_parity COMMAND test_vision_mrope --subcase mrope_parity)
+set_tests_properties(vision_mrope.embed_inject vision_mrope.mrope_parity
+  PROPERTIES LABELS "PRE_LIVE")
+
 # ------------------------------------------------------------------------------------------------
 # Python host tests. Required tests must NEVER silently disappear from the
 # registry (R01-04): when the Python interpreter is missing, the test is still
@@ -158,7 +167,16 @@ qa01_add_python_test(t00_manifest_selftest SCRIPT t00_manifest_check_selftest.py
 # paths only; no real model weights).
 qa01_add_python_test(qa01_guard_selftest
   SCRIPT qa01_guard_selftest.py
-  ARGS --tests-dir "$<TARGET_FILE_DIR:test_loop>")
+  ARGS --tests-dir "$<TARGET_FILE_DIR:test_loop>"
+       --generator "${CMAKE_CURRENT_SOURCE_DIR}/qa01_mrope_reference.py")
+
+# QA01-R01B (B-01): the independent, deterministic, model-free MRoPE reference
+# (tests/qa01_mrope_reference.py) carries its own host-only selftest: documented
+# formula, axis rule, closed-form agreement, boundedness, structural invariants,
+# determinism and negative-mode registration.
+qa01_add_python_test(qa01_mrope_reference_selftest
+  SCRIPT qa01_mrope_reference.py
+  ARGS --selftest)
 
 # QA01 (R01-04): verify the live CTest registry against the required-test
 # inventory; missing required tests, unclassified tests and label mismatches
