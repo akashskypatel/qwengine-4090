@@ -38,7 +38,7 @@ Commands
 
 Settings: environment variables, or shell assignments in $CONFIG (the environment wins).
   QWENGINE_MODEL_DIR      model folder (default \$ROOT/models/Qwen4-35B-A3B-NVFP4-Abliterated)
-  QWENGINE_DFLASH_DIR     optional DFlash2 draft checkpoint folder (replaces MTP when set)
+  QWENGINE_DFLASH_DIR     DFlash2 draft checkpoint folder (auto-detected at <model>/dflash2; set "none" to use MTP)
   QWENGINE_LOOP_DIR       optional recurrent-depth loop adapter folder (e.g. Looped-Qwen4-35B-A3B)
   QWENGINE_LOOP_DEPTH     loop core passes when QWENGINE_LOOP_DIR is set (1=off, 2, 3)
   QWENGINE_LOOP_CD_OMEGA  optional LoopCD-Hidden extrapolation weight (e.g. 0.15)
@@ -116,9 +116,13 @@ PORT="${PORT:-$profile_port}"
 QWENGINE_CTX="${QWENGINE_CTX:-$profile_ctx}"
 QWENGINE_PREFILL_CHUNK="${QWENGINE_PREFILL_CHUNK:-$profile_prefill_chunk}"
 QWENGINE_MODEL_DIR="$(absolute "${QWENGINE_MODEL_DIR:-models/$profile_directory}")"
-QWENGINE_DFLASH_DIR="$(absolute "${QWENGINE_DFLASH_DIR-}")"
-if [[ -z "$QWENGINE_DFLASH_DIR" && -f "$QWENGINE_MODEL_DIR/dflash2/config.json" ]]; then
-  QWENGINE_DFLASH_DIR="$QWENGINE_MODEL_DIR/dflash2"
+if [[ "${QWENGINE_DFLASH_DIR-}" == none || "${QWENGINE_DFLASH_DIR-}" == off ]]; then
+  QWENGINE_DFLASH_DIR=""
+else
+  QWENGINE_DFLASH_DIR="$(absolute "${QWENGINE_DFLASH_DIR-}")"
+  if [[ -z "$QWENGINE_DFLASH_DIR" && -f "$QWENGINE_MODEL_DIR/dflash2/config.json" && -f "$QWENGINE_MODEL_DIR/dflash2/model.safetensors" ]]; then
+    QWENGINE_DFLASH_DIR="$QWENGINE_MODEL_DIR/dflash2"
+  fi
 fi
 QWENGINE_LOOP_DIR="$(absolute "${QWENGINE_LOOP_DIR-}")"
 QWENGINE_LOOP_DEPTH="${QWENGINE_LOOP_DEPTH-}"

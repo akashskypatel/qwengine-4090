@@ -326,14 +326,19 @@ if [[ "$MODE" != download ]]; then
   fi
 fi
 
-# QWENGINE_MODEL_DIR: environment, then ~/.config/qwengine/env, then models/<directory>.
+# QWENGINE_MODEL_DIR and QWENGINE_DFLASH_DIR: environment, then ~/.config/qwengine/env, then defaults.
 env_model_dir="${QWENGINE_MODEL_DIR:-}"
+env_dflash_dir="${QWENGINE_DFLASH_DIR:-}"
 config_model_dir=""
+config_dflash_dir=""
 if [[ -r "$CONFIG" ]]; then
   # shellcheck source=/dev/null
   config_model_dir="$(unset QWENGINE_MODEL_DIR; set +eu; source "$CONFIG" >/dev/null 2>&1; printf '%s' "${QWENGINE_MODEL_DIR:-}")" || config_model_dir=""
+  # shellcheck source=/dev/null
+  config_dflash_dir="$(unset QWENGINE_DFLASH_DIR; set +eu; source "$CONFIG" >/dev/null 2>&1; printf '%s' "${QWENGINE_DFLASH_DIR:-}")" || config_dflash_dir=""
 fi
 model_setting="${env_model_dir:-$config_model_dir}"
+dflash_setting="${env_dflash_dir:-$config_dflash_dir}"
 
 # ---- uv and the installer's Python environment -----------------------------------------------------
 
@@ -567,7 +572,48 @@ except OSError:
 PY
 }
 
+dflash_missing_bytes() {
+  "$PYTHON" - "$ROOT/runtime-manifest.json" "$MODEL_DIR" <<'PY'
+import json
+import os
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as stream:
+    df = json.load(stream).get("dflash2")
+if not df:
+    print(0)
+    sys.exit(0)
+base = os.path.join(sys.argv[2], df["subdirectory"])
+missing = 0
+for name, meta in df["files"].items():
+    try:
+        size = os.path.getsize(os.path.join(base, name))
+    except OSError:
+        size = 0
+    if size != meta["size"]:
+        missing += meta["size"] - size if size < meta["size"] else meta["size"]
+print(missing)
+PY
+}
+
 missing_bytes="$(model_missing_bytes)"
+dflash_download=1
+if [[ "${QWENGINE_NO_DFLASH:-0}" == 1 || "$dflash_setting" == none || "$dflash_setting" == off ]]; then
+  dflash_download=0
+elif [[ -n "$dflash_setting" ]]; then
+  ext_dflash="$dflash_setting"
+  [[ "$ext_dflash" == /* ]] || ext_dflash="$ROOT/$ext_dflash"
+  if [[ -f "$ext_dflash/config.json" && -f "$ext_dflash/model.safetensors" ]]; then
+    dflash_download=0
+  fi
+fi
+dflash_missing=0
+if [[ "$dflash_download" == 1 ]]; then
+  dflash_missing="$(dflash_missing_bytes)"
+  if [[ "$MODE" != download && "$dflash_missing" == 0 ]]; then
+    dflash_download=0
+  fi
+fi
 download=1
 upgrade_bytes="$missing_bytes"
 model_upgrade_offered=0
@@ -663,6 +709,9 @@ if [[ "$MODE" != download ]]; then
 fi
 if [[ "$download" == 1 && "$upgrade_bytes" != 0 ]]; then
   add_need "$MODEL_DIR" $(( upgrade_bytes / 1024 + 1048576 ))
+fi
+if [[ "$dflash_download" == 1 && "$dflash_missing" != 0 ]]; then
+  add_need "$MODEL_DIR" $(( dflash_missing / 1024 + 262144 ))
 fi
 for device in "${!need_kib[@]}"; do
   free_kib="$(df -Pk -- "${where[$device]}" | awk 'NR == 2 {print $4}')"
@@ -810,9 +859,14 @@ if [[ "$download" == 1 ]]; then
   else
     printf '\nDownloading and verifying the model at revision %s (about %s GB) into %s...\n' "${REVISION:0:12}" "${pin[2]}" "$MODEL_DIR"
   fi
-  "$PYTHON" "$ROOT/scripts/download_model.py" --model-dir "$MODEL_DIR" \
+  dl_args=(--model-dir "$MODEL_DIR")
+  if [[ "$dflash_download" != 1 ]]; then
+    dl_args+=(--skip-dflash)
+  fi
+  "$PYTHON" "$ROOT/scripts/download_model.py" "${dl_args[@]}" \
     || fail 'The model download did not finish. Run it again to resume (bash setup.sh, option 2).'
   record_verified_model_hashes
+  dflash_download=0
 elif [[ "$model_upgrade_declined" == 1 ]]; then
   printf '\nKept your existing model in %s.\n' "$MODEL_DIR"
   printf 'You can upgrade to the lower-KLD%s model later via qwengine update or bash setup.sh (option 2).\n' \
@@ -822,6 +876,12 @@ elif [[ "$MODE" == update ]]; then
 else
   printf '\nUsing the complete existing download in %s (file sizes match revision %s).\n' "$MODEL_DIR" "${REVISION:0:12}"
   printf 'Check its hashes with: %q %q --model-dir %q --verify-only\n' "$PYTHON" "$ROOT/scripts/download_model.py" "$MODEL_DIR"
+fi
+
+if [[ "$dflash_download" == 1 ]]; then
+  printf '\nDownloading DFlash2 speculative drafter (~0.8 GB) into %s/dflash2...\n' "$MODEL_DIR"
+  "$PYTHON" "$ROOT/scripts/download_model.py" --model-dir "$MODEL_DIR" --dflash-only \
+    || fail 'The DFlash2 drafter download did not finish. Run bash setup.sh (option 2) to retry.'
 fi
 
 if [[ -n "$env_model_dir" && "$env_model_dir" != "$config_model_dir" ]]; then

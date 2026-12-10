@@ -24,7 +24,7 @@
 
 ## Quick Start
 
-Install `qwengine` with a self-contained private CUDA 13.4 toolchain and the pinned NVFP4 checkpoint (`46.1 GB`):
+Install `qwengine` with a self-contained private CUDA 13.4 toolchain, the pinned NVFP4 checkpoint (`46.1 GB`), and the **DFlash2** speculative drafter (`0.8 GB`, auto-enabled out of the box):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/satellitedown/qwengine/main/get.sh | bash
