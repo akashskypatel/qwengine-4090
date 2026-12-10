@@ -1,0 +1,47 @@
+{
+  "task_id": "QA01-R01B",
+  "phase": "PRE-LIVE",
+  "platform": "windows-host",
+  "run_id": "20261210T011258Z",
+  "purpose": "Host-only Python checks for the R01B model-free tooling (no CUDA, no model). The Windows host is where the source archive is created and where the pure-Python selftests run; the CUDA qualification runs on WSL2 (../linux-x86_64-wsl2/fc4dd7e/20261210T011258Z/).",
+  "source": {
+    "repo": "qwengine-4090",
+    "commit": "fc4dd7e7ff29f3ab15f633830443b2b8fc2d7944",
+    "branch": "traycer/qwengine-4090-dapper-sparrow",
+    "python": "3.14.5 (Windows host)",
+    "archive_created_here": {
+      "file": "qa01r01b-source.tar",
+      "sha256": "b115dda7927e6f5af6a1b5f21b678272cb5dd75b968dedc23002b8996e2b95a0",
+      "bytes": 9533440,
+      "method": "git -c core.autocrlf=false archive --format=tar HEAD (pure-LF blob bytes)",
+      "verified": "sha256 recomputed inside WSL build step 0, fail-closed; matches"
+    }
+  },
+  "checks": [
+    {
+      "id": "qa01_mrope_reference_selftest",
+      "command": "python tests/qa01_mrope_reference.py --selftest",
+      "result": "PASS — 15/15 checks, rc=0",
+      "log": "qa01-mrope-reference-selftest.log",
+      "detail": "Documented inv_freq formula (bit-exact), axis section sizes [11,11,10], all-zero-position token cos=1.0/sin=0.0 exact, closed-form agreement (max deviation 1.037e-06 <= 1e-5), unit-norm boundedness, all three case kinds present, unique case_ids, grid products/sequence bounds/position ranges/split rules, distinct T/H/W positions exercised, serialization deterministic (byte-identical), serialized size matches the independently computed v1 layout (52588), header round-trip, all 11 negative modes registered and non-valid."
+    },
+    {
+      "id": "qa01_inventory_selftest",
+      "command": "python tests/qa01_inventory_check_selftest.py",
+      "result": "PASS — 11/11 cases, rc=0",
+      "log": "qa01-inventory-selftest.log",
+      "detail": "Positive/negative cases for the inventory checker (consistent pair, required-test missing, unclassified registry test, missing/extra/wrong phase labels, malformed/empty inventory, malformed registry JSON, repo inventory parses). Unchanged by R01B; re-run to confirm the updated qa01_test_inventory.json still parses and the checker behaves."
+    },
+    {
+      "id": "fixture_provenance",
+      "command": "python tests/qa01_mrope_reference.py --out <tmp>/qa01_mrope_oracle_v1.bin",
+      "result": "PASS — deterministic fixture + provenance sidecar",
+      "log": "qa01-mrope-fixture-generation.log; qa01_mrope_oracle_v1.bin.provenance.json",
+      "detail": "B-01 provenance: generator sha256 (revision) 1d9dda6a856851fa932a411b1e7f05ef16ce83587246c2152fe8620b27a5cc74; seed 'none (deterministic position grids; no RNG)'; format QWMO v1; fixture sha256 426e1636d55a59955941713ce4b1ff6cde9f8db6dcf4686748fbf9f378436bc1; fixture_bytes 52588. The fixture sha256 is BYTE-IDENTICAL to the fixture the WSL2 runner generated in step 3 (run-console.log) and to the value recorded in the R01B design notes — determinism holds across hosts and sessions."
+    }
+  ],
+  "model": {
+    "loaded": false,
+    "note": "No model, no CUDA. Host-only Python tooling. QA04 freeze respected."
+  }
+}

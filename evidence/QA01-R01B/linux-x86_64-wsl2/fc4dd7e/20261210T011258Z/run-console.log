@@ -1,0 +1,136 @@
+2026-12-10T01:12:46.749Z === started (pid 6800, agent c1c06f0f-1c01-48a9-9b5b-4207b42cf0a5, shell: C:\Program Files\Git\bin\bash.exe)
+2026-12-10T01:12:46.833Z err| wsl: Failed to mount G:\, see dmesg for more details.
+2026-12-10T01:12:47.026Z err| fatal: not a git repository: /mnt/c/Users/Akash/.traycer/worktrees/akashskypatel__qwengine-4090/traycer-qwengine-4090-dapper-sparrow-98d6792cc77b/D:/Projects/qwengine-4090/.git/worktrees/traycer-qwengine-4090-dapper-sparrow-98d6792cc77b
+2026-12-10T01:12:47.030Z err| fatal: not a git repository: /mnt/c/Users/Akash/.traycer/worktrees/akashskypatel__qwengine-4090/traycer-qwengine-4090-dapper-sparrow-98d6792cc77b/D:/Projects/qwengine-4090/.git/worktrees/traycer-qwengine-4090-dapper-sparrow-98d6792cc77b
+2026-12-10T01:12:47.217Z | == pre-run GPU state ==
+2026-12-10T01:12:47.218Z | Thu Dec 10 01:12:47 UTC 2026
+2026-12-10T01:12:47.331Z | index, name, uuid, memory.total [MiB], memory.free [MiB], driver_version
+2026-12-10T01:12:47.332Z | 0, NVIDIA GeForce RTX 4090, GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce, 24564 MiB, 2072 MiB, 617.42
+2026-12-10T01:12:47.333Z | 1, NVIDIA GeForce RTX 3080, GPU-2281aef8-2cda-f4c2-4e51-88f25c7df107, 12288 MiB, 9237 MiB, 617.42
+2026-12-10T01:12:47.351Z | == env hygiene + oracle fixture supply + reference/inventory + filtered PRE_LIVE run ==
+2026-12-10T01:12:47.356Z | == 1. required test infrastructure: /home/vscode/qwengine-t00/.tools/venv/bin/python3 ==
+2026-12-10T01:12:47.357Z | Python 3.12.12
+2026-12-10T01:12:47.357Z | == 2. env hygiene: unsetting every QWENGINE_* model/artifact env var ==
+2026-12-10T01:12:47.357Z | == 3. synthetic MRoPE oracle fixture supply (QA01-R01B / B-01) ==
+2026-12-10T01:12:47.393Z | PASS: wrote 52588 bytes to /home/vscode/qwengine-qa01/build/qa01-fixtures/qa01_mrope_oracle_v1.bin (sha256=426e1636d55a59955941713ce4b1ff6cde9f8db6dcf4686748fbf9f378436bc1)
+2026-12-10T01:12:47.393Z | PASS: wrote provenance sidecar /home/vscode/qwengine-qa01/build/qa01-fixtures/qa01_mrope_oracle_v1.bin.provenance.json
+2026-12-10T01:12:47.403Z |    oracle fixture: 52588 bytes sha256=426e1636d55a59955941713ce4b1ff6cde9f8db6dcf4686748fbf9f378436bc1
+2026-12-10T01:12:47.405Z |    exported QWENGINE_VISION_MROPE_ORACLE=/home/vscode/qwengine-qa01/build/qa01-fixtures/qa01_mrope_oracle_v1.bin
+2026-12-10T01:12:47.405Z | == 4. reference identity: no source/reference arguments given — SKIPPED (record it) ==
+2026-12-10T01:12:47.405Z | == 5. required-test inventory vs CTest registry ==
+2026-12-10T01:12:47.545Z | PASS: CTest registry matches the required-test inventory (20 tests: 17 PRE_LIVE, 3 FINAL_LIVE)
+2026-12-10T01:12:47.548Z | == 6. PRE_LIVE allowlist run (ctest -L '^PRE_LIVE' --output-on-failure) ==
+2026-12-10T01:12:47.549Z |    excluding per explicit audited filter: -E '^t00_repro$' (record the reason)
+2026-12-10T01:12:47.632Z | Test project /home/vscode/qwengine-qa01/build
+2026-12-10T01:12:47.633Z |       Start  1: nvfp4_moe
+2026-12-10T01:12:51.451Z |  1/16 Test  #1: nvfp4_moe ........................   Passed    3.82 sec
+2026-12-10T01:12:51.452Z |       Start  2: ple_and_kernels
+2026-12-10T01:12:52.535Z |  2/16 Test  #2: ple_and_kernels ..................   Passed    1.08 sec
+2026-12-10T01:12:52.537Z |       Start  3: text_and_spec
+2026-12-10T01:12:52.541Z |  3/16 Test  #3: text_and_spec ....................   Passed    0.00 sec
+2026-12-10T01:12:52.541Z |       Start  4: dflash2
+2026-12-10T01:12:54.134Z |  4/16 Test  #4: dflash2 ..........................   Passed    1.59 sec
+2026-12-10T01:12:54.134Z |       Start  5: loop
+2026-12-10T01:12:55.066Z |  5/16 Test  #5: loop .............................   Passed    0.93 sec
+2026-12-10T01:12:55.066Z |       Start  6: hybrid_moe
+2026-12-10T01:12:58.539Z |  6/16 Test  #6: hybrid_moe .......................   Passed    3.47 sec
+2026-12-10T01:12:58.539Z |       Start  7: vision_mrope
+2026-12-10T01:12:59.723Z |  7/16 Test  #7: vision_mrope .....................   Passed    1.18 sec
+2026-12-10T01:12:59.724Z |       Start 11: vision_mrope.embed_inject
+2026-12-10T01:13:00.654Z |  8/16 Test #11: vision_mrope.embed_inject ........   Passed    0.93 sec
+2026-12-10T01:13:00.654Z |       Start 12: vision_mrope.mrope_parity
+2026-12-10T01:13:01.626Z |  9/16 Test #12: vision_mrope.mrope_parity ........   Passed    0.97 sec
+2026-12-10T01:13:01.626Z |       Start 13: t00_manifest_selftest
+2026-12-10T01:13:02.522Z | 10/16 Test #13: t00_manifest_selftest ............   Passed    0.90 sec
+2026-12-10T01:13:02.523Z |       Start 14: qa01_guard_selftest
+2026-12-10T01:13:09.485Z | 11/16 Test #14: qa01_guard_selftest ..............   Passed    6.96 sec
+2026-12-10T01:13:09.486Z |       Start 15: qa01_mrope_reference_selftest
+2026-12-10T01:13:09.604Z | 12/16 Test #15: qa01_mrope_reference_selftest ....   Passed    0.12 sec
+2026-12-10T01:13:09.604Z |       Start 16: qa01_inventory_check
+2026-12-10T01:13:09.758Z | 13/16 Test #16: qa01_inventory_check .............   Passed    0.15 sec
+2026-12-10T01:13:09.758Z |       Start 17: qa01_inventory_selftest
+2026-12-10T01:13:10.161Z | 14/16 Test #17: qa01_inventory_selftest ..........   Passed    0.40 sec
+2026-12-10T01:13:10.161Z |       Start 18: qa01_reference_selftest
+2026-12-10T01:13:10.714Z | 15/16 Test #18: qa01_reference_selftest ..........   Passed    0.55 sec
+2026-12-10T01:13:10.714Z |       Start 19: qa01_artifact_selftest
+2026-12-10T01:13:11.044Z | 16/16 Test #19: qa01_artifact_selftest ...........   Passed    0.33 sec
+2026-12-10T01:13:11.044Z | 
+2026-12-10T01:13:11.044Z | 100% tests passed out of 16
+2026-12-10T01:13:11.044Z | 
+2026-12-10T01:13:11.044Z | Label Time Summary:
+2026-12-10T01:13:11.044Z | PRE_LIVE    =  23.40 sec*proc (16 tests)
+2026-12-10T01:13:11.044Z | 
+2026-12-10T01:13:11.044Z | Total Test time (real) =  23.41 sec
+2026-12-10T01:13:11.045Z | == pre-live runner exit: 0 ==
+2026-12-10T01:13:11.046Z | == post-run GPU state ==
+2026-12-10T01:13:11.047Z | Thu Dec 10 01:13:11 UTC 2026
+2026-12-10T01:13:11.144Z | index, name, uuid, memory.total [MiB], memory.free [MiB], driver_version
+2026-12-10T01:13:11.145Z | 0, NVIDIA GeForce RTX 4090, GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce, 24564 MiB, 2072 MiB, 617.42
+2026-12-10T01:13:11.145Z | 1, NVIDIA GeForce RTX 3080, GPU-2281aef8-2cda-f4c2-4e51-88f25c7df107, 12288 MiB, 9077 MiB, 617.42
+2026-12-10T01:13:11.163Z | == R01B focus: standalone guard selftest (B-03/B-04/B-05 acceptance) ==
+2026-12-10T01:13:17.858Z | ok   case 'loop: adapter path without allow flag is refused'
+2026-12-10T01:13:17.858Z | ok   case 'vision: model dir without allow flag is refused'
+2026-12-10T01:13:17.858Z | ok   case 'text: tokenizer dir without allow flag is refused'
+2026-12-10T01:13:17.858Z | ok   case 'loop: no artifact path => explicit DEFERRED-LIVE (recorded, not PASS-as-executed)'
+2026-12-10T01:13:17.858Z | ok   case 'vision: no artifact path => explicit DEFERRED-LIVE (recorded, not PASS-as-executed)'
+2026-12-10T01:13:17.858Z | ok   case 'text: no artifact path => explicit DEFERRED-LIVE (recorded, not PASS-as-executed)'
+2026-12-10T01:13:17.858Z | ok   case 'loop: default dispatch + contaminated env never reaches the loader (structural PRE_LIVE-only dispatch; isolation via deferred-note + absent boundary, exit code not asserted)'
+2026-12-10T01:13:17.858Z | ok   case 'text: default dispatch + contaminated env never reaches the loader (structural PRE_LIVE-only dispatch)'
+2026-12-10T01:13:17.858Z | ok   case 'vision: default dispatch + contaminated env never reaches the vision loader (mrope_parity oracle fixture absent => BLOCKED, never PASS)'
+2026-12-10T01:13:17.858Z | ok   case 'loop: explicit subcase + allow flag + fake adapter dir => boundary reached, loader fails on missing sidecars (not a guard refusal)'
+2026-12-10T01:13:17.858Z | ok   case 'text: explicit subcase + allow flag + fake tokenizer dir => boundary reached, loader fails on missing tokenizer.json (R02: fixture resolution per subcase)'
+2026-12-10T01:13:17.858Z | ok   case 'vision: explicit subcase + allow flag + fake model dir, golden absent => boundary reached, then BLOCKED (missing mandatory fixture, R03)'
+2026-12-10T01:13:17.858Z | ok   case 'vision: explicit subcase + allow flag + fake model dir + malformed golden => boundary reached, malformed fixture fails before GPU execution'
+2026-12-10T01:13:17.858Z | ok   case 'loop: allow flag but no artifact path => BLOCKED (exit 2)'
+2026-12-10T01:13:17.858Z | ok   case 'text: allow flag but no tokenizer dir => BLOCKED (exit 2)'
+2026-12-10T01:13:17.858Z | ok   case 'vision: allow flag but no model dir => BLOCKED (exit 2)'
+2026-12-10T01:13:17.858Z | ok   case 'vision: mrope_parity without oracle fixture => BLOCKED (exit 2, never PASS)'
+2026-12-10T01:13:17.858Z | ok   case 'vision: malformed oracle fixture fails (mrope_parity, before GPU execution)'
+2026-12-10T01:13:17.858Z | ok   case 'vision: nonexistent oracle path fails (no silent skip)'
+2026-12-10T01:13:17.858Z | ok   case "vision: mrope_parity rejects 'bad-magic' oracle fixture (B-03, host-only)"
+2026-12-10T01:13:17.858Z | ok   case "vision: mrope_parity rejects 'truncated' oracle fixture (B-03, host-only)"
+2026-12-10T01:13:17.858Z | ok   case "vision: mrope_parity rejects 'trailing-bytes' oracle fixture (B-03, host-only)"
+2026-12-10T01:13:17.858Z | ok   case "vision: mrope_parity rejects 'zero-seq' oracle fixture (B-03, host-only)"
+2026-12-10T01:13:17.858Z | ok   case "vision: mrope_parity rejects 'short-seq' oracle fixture (B-03, host-only)"
+2026-12-10T01:13:17.858Z | ok   case "vision: mrope_parity rejects 'rotary-dim' oracle fixture (B-03, host-only)"
+2026-12-10T01:13:17.858Z | ok   case "vision: mrope_parity rejects 'grid-mismatch' oracle fixture (B-03, host-only)"
+2026-12-10T01:13:17.858Z | ok   case "vision: mrope_parity rejects 'overflow-seq' oracle fixture (B-03, host-only)"
+2026-12-10T01:13:17.858Z | ok   case "vision: mrope_parity rejects 'overflow-pos' oracle fixture (B-03, host-only)"
+2026-12-10T01:13:17.858Z | ok   case "vision: mrope_parity rejects 'nonfinite-ref' oracle fixture (B-03, host-only)"
+2026-12-10T01:13:17.858Z | ok   case "vision: mrope_parity rejects 'inv-freq-tamper' oracle fixture (B-03, host-only)"
+2026-12-10T01:13:17.858Z | ok   case 'vision: mock loader reached exactly once after fixture validation (B-04)'
+2026-12-10T01:13:17.858Z | ok   case 'vision: mock loader NOT called on malformed oracle (B-04, zero callbacks)'
+2026-12-10T01:13:17.858Z | ok   case 'vision: mock loader NOT called when oracle absent (B-04, BLOCKED, zero callbacks)'
+2026-12-10T01:13:17.858Z | ok   case 'vision: mock loader refused without the allow flag (B-04, zero callbacks)'
+2026-12-10T01:13:17.858Z | ok   case 'vision: default dispatch + valid oracle + contaminated env => embed+parity execute, zero FINAL_LIVE callbacks (B-05)'
+2026-12-10T01:13:17.858Z | ok   case 'vision: embed_inject alone, no fixture => independent PASS (B-05)'
+2026-12-10T01:13:17.858Z | 
+2026-12-10T01:13:17.858Z | 36 cases, 0 failed
+2026-12-10T01:13:17.858Z | PASS: qa01_guard_selftest (structural isolation, refusals, boundary reach, blocked/deferred outcomes, fixture failures, parser rejections and mock-boundary ordering all behaved)
+2026-12-10T01:13:17.865Z | GUARD_SELFTEST_STANDALONE_EXIT=0
+2026-12-10T01:13:17.865Z | == R01B focus: vision_mrope suite + independent subcase entries (explicit) ==
+2026-12-10T01:13:17.866Z | --- test_vision_mrope default dispatch, oracle NOT set in this shell: proves the missing-oracle BLOCKED path ---
+2026-12-10T01:13:18.635Z | === test_vision_mrope ===
+2026-12-10T01:13:18.635Z | QA01-DEFERRED-LIVE: vision_weights — structurally excluded from default dispatch (default runs PRE_LIVE subcases only); FINAL_LIVE requires explicit --subcase vision_weights plus QWENGINE_ALLOW_FINAL_LIVE=1 and its explicit artifact env var
+2026-12-10T01:13:18.635Z | BLOCKED(fixture): mrope_parity — QWENGINE_VISION_MROPE_ORACLE not provided; the mandatory fixture is unavailable on this host (explicit, recorded; no hardcoded fallback path; a missing mandatory fixture can never produce PASS)
+2026-12-10T01:13:18.635Z |   [embed_inject_vision] exact match across all 4 residual streams!
+2026-12-10T01:13:18.635Z | BLOCKED test_vision_mrope: blocked subcase(s): mrope_parity — a mandatory fixture or infrastructure was unavailable; no assertions executed for it (a missing mandatory fixture can never produce PASS)
+2026-12-10T01:13:18.826Z | vision_default_rc=2
+2026-12-10T01:13:18.827Z | --- test_vision_mrope --subcase mrope_parity WITH the generated oracle ---
+2026-12-10T01:13:19.774Z | === test_vision_mrope ===
+2026-12-10T01:13:19.775Z |   [qsa_grid id=1] T=64 grid=2x4x8 max_cos_err=0.00195 max_sin_err=0.00182 (BF16 quant limit ~0.008)
+2026-12-10T01:13:19.775Z |   [indexer_split id=2] T=64 split=62 blocks=16 max_err=0.00183 (first block=0.00000 last block=0.00182)
+2026-12-10T01:13:19.775Z |   [indexer_split id=3] T=64 split=63 blocks=16 max_err=0.00182 (first block=0.00000 last block=0.00182)
+2026-12-10T01:13:19.775Z |   [decode_delta id=4] logical_pos=64 delta=0 -> rope_pos=64 max_err=0.00192
+2026-12-10T01:13:19.775Z |   [decode_delta id=5] logical_pos=64 delta=-34 -> rope_pos=30 max_err=0.00178
+2026-12-10T01:13:19.775Z |   [decode_delta id=6] logical_pos=64 delta=5 -> rope_pos=69 max_err=0.00184
+2026-12-10T01:13:19.775Z | PASS test_vision_mrope (executed: mrope_parity; recorded deferred: none)
+2026-12-10T01:13:19.978Z | vision_parity_rc=0
+2026-12-10T01:13:19.978Z | --- test_vision_mrope --subcase embed_inject (no fixture) ---
+2026-12-10T01:13:20.715Z | === test_vision_mrope ===
+2026-12-10T01:13:20.715Z |   [embed_inject_vision] exact match across all 4 residual streams!
+2026-12-10T01:13:20.715Z | PASS test_vision_mrope (executed: embed_inject; recorded deferred: none)
+2026-12-10T01:13:20.895Z | vision_embed_rc=0
+2026-12-10T01:13:20.895Z | == QA01-R01B PRE_LIVE run exit: 0 ==
+2026-12-10T01:13:20.895Z | QA01_R01B_WSL_RUN_EXIT=0
+2026-12-10T01:13:20.912Z === exited (code 0)

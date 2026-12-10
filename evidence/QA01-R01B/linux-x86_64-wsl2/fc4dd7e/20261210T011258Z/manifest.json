@@ -1,0 +1,79 @@
+{
+  "task_id": "QA01-R01B",
+  "phase": "PRE-LIVE",
+  "platform": "linux-x86_64-wsl2",
+  "run_id": "20261210T011258Z",
+  "review_disposition": "QA01 independent review returned CHANGES REQUESTED, split into R01A/R01B/R01C (+ independently eligible R01D). This run addresses R01B only (scope R04/R08 + the A-02/A-03 fixture/callback portion: B-01..B-06). R01C (qualification integrity R05/R06/R07) and R01D (loop reduction/alias correctness D-01..D-04) are later turns and are NOT implemented here. QA01 remains IN REVIEW; no consolidated PASS is claimed (R01D not complete).",
+  "source": {
+    "repo": "qwengine-4090",
+    "commit": "fc4dd7e7ff29f3ab15f633830443b2b8fc2d7944",
+    "branch": "traycer/qwengine-4090-dapper-sparrow",
+    "parent": "789ee89 (review docs; HEAD of origin/review branch before this turn)",
+    "tree": "/home/vscode/qwengine-qa01 (pure git archive export; NOT a git tree by design)",
+    "source_archive": {
+      "file": "qa01r01b-source.tar (git archive of fc4dd7e, created on the Windows host with git -c core.autocrlf=false)",
+      "sha256": "b115dda7927e6f5af6a1b5f21b678272cb5dd75b968dedc23002b8996e2b95a0",
+      "bytes": 9533440,
+      "verified_fail_closed_on_this_host": true,
+      "verification": "build script step 0 recomputes the archive sha256 and refuses to proceed on any mismatch (build-console.log: 'archive sha256 ok: b115dacc... (git archive fc4dd7e...)'). Pure-LF blob bytes (core.autocrlf=false); .sh/.py/.cu/.h/.json/.txt verified i/lf w/lf via git ls-files --eol before the archive."
+    },
+    "reference_identity_on_this_host": "qa01_pre_live.sh step 4 records 'no source/reference arguments given - SKIPPED' because the extracted tree is not a git tree; the identity chain is: Windows host archive creation (commit fc4dd7e + archive sha256) -> archive sha256 fail-closed re-verification here -> build. Recorded, not silent."
+  },
+  "host": {
+    "os": "AlmaLinux 8.10 (Cerulean Leopard) on WSL2, x86_64",
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core",
+    "mem_available_at_build": "30172376 kB",
+    "compilers": "GCC 14.2.1 (gcc-toolset-14) + CUDA 13.4 V13.4.92 (nvcc)",
+    "build_tools": "CMake 4.4.4, Ninja",
+    "toolchain_deviation": "The WSL build reuses the T00-R01 private CUDA toolkit (~/qwengine-t00/.cuda-toolkit/nvidia/cu13) and venv instead of reinstalling; both were re-verified fail-closed before use (build script step 2). Recorded as a deviation from a from-scratch qualification host (carried forward from R01A).",
+    "gpu": {
+      "used": "NVIDIA GeForce RTX 4090 (CUDA_VISIBLE_DEVICES=0), compute capability 8.9 (sm_89), driver 617.42, UUID GPU-a682f1f7-db6f-62a3-29a2-73553c8aedce",
+      "free_vram_before": "2072 MiB (22492 MiB used of 24564 MiB)",
+      "free_vram_after": "2072 MiB (unchanged across the run)",
+      "note": "The 4090 is under the same heavy HOST-SIDE memory pressure as the R01A run (2072 MiB free; pressure is from the Windows host, no compute apps visible inside WSL). The R01B vision tests are tiny (T=64, a few MiB) and ran well within budget. The second GPU (RTX 3080, SM 8.6) cannot execute sm_89 code and was never used. A physical GPU was NOT a reason to defer any test: every eligible model-free test ran."
+    }
+  },
+  "build": {
+    "command": "qa01r01b-build.sh (included): cmake --preset dev (QWENGINE_BUILD_TESTS=ON, sm_89, Ninja, GCC 14.2.1 + CUDA 13.4) ; ninja",
+    "result": "BUILD exit 0; COMPILE_CHECK_DONE (test_vision_mrope built+linked first as a fast gate on the R01B changes) then DEV_BUILD_DONE; QA01_R01B_WSL_BUILD_DONE (build-console.log)",
+    "compile_check": "The R01B test_vision_mrope.cu + qa01_mrope_oracle.h compiled and linked cleanly on the first attempt (compile-check.log: '[121/122] Building CUDA object .../test_vision_mrope.cu.o', '[122/122] Linking ... test_vision_mrope', COMPILE_CHECK_DONE).",
+    "test_executable_hashes": "all 8 test executables hashed sha256 fail-closed (hashes-dev-tests.txt); test_vision_mrope = b30468cf067169b175ca2c8e365f363d6d3472e3361b837bef16afd36c08a2d0",
+    "ctest_registry": "20 tests registered (ctest-list.txt): 8 suite tests (original 7 + t00_repro), 3 FINAL_LIVE subcase tests, 2 NEW PRE_LIVE vision subcase tests (vision_mrope.embed_inject, vision_mrope.mrope_parity), 7 Python PRE_LIVE tests (incl. NEW qa01_mrope_reference_selftest). The 3 FINAL_LIVE entries carry LABELS=['FINAL_LIVE'] AND SKIP_REGULAR_EXPRESSION=['QA01-DEFERRED-LIVE']; the 2 NEW vision entries carry LABELS=['PRE_LIVE']."
+  },
+  "run": {
+    "command": "qa01r01b-run.sh (included) -> tests/qa01_pre_live.sh --build-dir build --ctest-exclude '^t00_repro$', then standalone guard selftest + vision_mrope focus",
+    "runner_exit": 0,
+    "runner_exit_explanation": "Exit 0: every eligible PRE_LIVE test passed. This RESOLVES the R01A interim state (runner exit 8 / vision_mrope BLOCKED): with the independent synthetic oracle supplied by runner step 3, vision_mrope's mrope_parity subcase executes and PASSes, so the suite no longer BLOCKS. A missing mandatory fixture still BLOCKS (proven separately in vision-mrope-focus.log: default dispatch WITHOUT the oracle => BLOCKED, rc=2, never PASS).",
+    "steps": [
+      "1. required infrastructure present (python3) - R01-04",
+      "2. env hygiene: every QWENGINE_* model/artifact env var unset (incl. the 2 new R01B vars QWENGINE_VISION_MROPE_ORACLE, QWENGINE_QA01_MOCK_LOADER) before any test (QA01-V00)",
+      "3. NEW (B-01/R08): synthetic MRoPE oracle fixture supply - tests/qa01_mrope_reference.py generates the deterministic QWMO v1 fixture (52588 bytes, sha256 426e1636d55a59955941713ce4b1ff6cde9f8db6dcf4686748fbf9f378436bc1, byte-identical to the Windows host generation), logs the sha256 for provenance, and exports QWENGINE_VISION_MROPE_ORACLE; a failed/empty supply is BLOCKED (exit 2), never a silent pass",
+      "4. reference identity: recorded SKIPPED on this host (not a git tree; chain documented in source.reference_identity_on_this_host)",
+      "5. required-test inventory vs live CTest registry: PASS (20 tests: 17 PRE_LIVE, 3 FINAL_LIVE) - R01-04; exact name-set match incl. the 3 new registrations",
+      "6. filtered PRE_LIVE run ONLY: ctest -L '^PRE_LIVE' --output-on-failure -E '^t00_repro$' - never unrestricted CTest before QA04 (R01-05)"
+    ],
+    "result": "16/16 executed PRE_LIVE tests passed (100%); PRE_LIVE = 23.40 sec*proc (run-console.log). t00_repro excluded (PASS-BY-REFERENCE to evidence/T00-R01/). The 3 FINAL_LIVE subcases were not run (DEFERRED-LIVE).",
+    "r01b_focus": {
+      "vision_mrope_no_longer_blocked": "B-06 goal met: the suite-level vision_mrope CTest entry PASSED (exit 0, 1.18 s) with the runner-supplied oracle, where R01A left it BLOCKED (exit 2). The missing-oracle BLOCKED path is still proven (vision-mrope-focus.log default-dispatch invocation: BLOCKED(fixture) mrope_parity, rc=2).",
+      "mrope_parity_numbers": "All 6 oracle cases checked the REAL kernels against the INDEPENDENT reference (vision-mrope-focus.log): qsa_grid T=64 grid=2x4x8 max_cos_err=0.00195/max_sin_err=0.00182; indexer_split split=62 and split=63 max_err=0.00183/0.00182 with first block=0.00000 and last (straddling, via ring_mrope) block=0.00182; decode_delta delta=0/-34/+5 max_err=0.00192/0.00178/0.00184. All < 0.01 (BF16 quant limit ~0.008); all outputs asserted finite. The straddling-block error (0.00182) vs the exact first block (0.00000) confirms the ring_mrope block-completion path against the independent oracle.",
+      "guard_selftest": "qa01_guard_selftest PASSED 36/36 (ctest entry 6.96 s AND standalone GUARD_SELFTEST_STANDALONE_EXIT=0). R01A's 19 cases still pass; the 17 new cases cover B-03 (11 parser rejections, host-only, exact diagnostic + rc=1), B-04 (mock loader exactly once after fixture validation => QA01-MOCK-CALLS=1 + PASS; zero callbacks on malformed/absent oracle and on no allow flag), B-05 (default+valid-oracle+contaminated => 'executed: embed_inject, mrope_parity' PASS with no FINAL_LIVE markers; embed_inject alone => independent PASS).",
+      "reference_selftest": "qa01_mrope_reference_selftest PASSED 15/15 (ctest 0.12 s; Windows host 15/15 rc=0).",
+      "loop_transient": "loop PASSED this run (0.93 s) under the same 2072 MiB-free GPU pressure as R01A. The pre-existing workspace_entry numerical transient (R01A: 10/30 standalone) did NOT reproduce. This is NOT a fix — R01B did not touch the loop kernel; the root cause (shared-scratch WAR / restrict alias) is QA01-R01D scope. A single PASS here does not retire the flake; it remains an open pre-existing follow-up."
+    },
+    "t00_repro_exclusion": "Excluded via the explicit audited filter -E '^t00_repro$' per the carried-forward T00 review disposition. t00_repro remains REGISTERED; last executed PASS is evidence/T00-R01/ run 20261209T210246Z (PASS-BY-REFERENCE). R01C will replace arbitrary exclusions with an approved exclusion manifest.",
+    "final_live_subcases": "text_and_spec.frontend, loop.loop_weights_real, vision_mrope.vision_weights were NOT run (DEFERRED-LIVE until after QA04). The vision_weights artifact boundary was exercised in NEGATIVE/mock mode only (guard selftest B-04): the instrumented mock loader is reached exactly once after fixture validation using the synthetic oracle and a fake model dir that is NEVER opened; no real weights loaded."
+  },
+  "model": {
+    "loaded": false,
+    "downloaded": false,
+    "note": "QA04 freeze respected: no model file fetched, opened or loaded on this host; no inference started; the real-artifact guards were exercised in negative/mock mode by qa01_guard_selftest (36/36) using synthetic paths + the instrumented mock loader. T00-V02 and QA01-V02 remain DEFERRED-LIVE."
+  },
+  "notes": {
+    "independent_reference_no_circularity": "R04 (no self-derived golden): the mrope_parity expected cos/sin come from tests/qa01_mrope_reference.py, derived ONLY from the documented configuration (theta=1e7, rotary_dim=64, 32 pairs, mrope_section [11,11,10] round-robin via axis=f%3) — never from the kernels under test, never from a real checkpoint, never from real encoder output. The pre-R01B decode assertion (which recomputed expected angles from the kernel's own kQsaRopeInvFreqBits table) was circular and is replaced by the fixture. The generator's double-precision inv_freq derivation differs from the kernel's HF float32 table by <=1 ulp in 15/32 entries; the resulting max cos/sin deviation (~2.3e-6) is absorbed by the parser's 1e-6 relative inv_freq tolerance and is orders of magnitude below the 0.01 numerical parity tolerance (BF16 quant limit ~0.008). The observed max_err (~0.0018-0.00195) is dominated by BF16 output quantization, consistent with the pre-R01B PyTorch-golden parity.",
+    "bounded_parser": "B-03: tests/qa01_mrope_oracle.h is a pure-host, bounded parser. It validates magic/version/rotary_dim/n_pairs/inv_freq-formula/case-shape/grid-product/position-range/finite-reference/exact-size BEFORE any large allocation (seq_len bounds checked before payload sizing; 64 MiB file cap; every read bounds-checked against the remaining size). 11 negative fixture classes are rejected with explicit grep-able diagnostics and rc=1, host-only (no CUDA allocation, no loader callback).",
+    "mock_boundary": "B-04/A-02: the vision_weights subcase has exactly ONE artifact access point (load_vision_artifacts). Mock mode (QWENGINE_QA01_MOCK_LOADER=1, host-only, requires full FINAL_LIVE authorization) increments a call counter, prints QA01-MOCK-BOUNDARY + QA01-MOCK-CALLS=N, and NEVER opens a file. The mock is reached exactly once and only AFTER the mandatory fixture is fully validated (fail-closed ordering: gate -> boundary -> gate_fixture -> parse -> mock). Invalid/unauthorized selections produce zero callbacks. Default dispatch structurally never reaches the access point.",
+    "fixture_supply_separation": "R08: the runner supplies ONLY a generated/versioned synthetic fixture (QWMO v1 via QWENGINE_VISION_MROPE_ORACLE), never a real encoder file. The final fixture path is separate from the real-model golden (QWENGINE_VISION_GOLDEN, used only by the FINAL_LIVE vision_weights real mode, which the runner never sets).",
+    "scope_guard": "R01B did NOT change: the general runner integrity logic (env hygiene extended additively for the 2 new vars; reference-identity/inventory/filtered-ctest steps unchanged — R01C scope), the loop production kernel (R01D scope), or the actual vision encoder code. The legacy GoldenFixture/load_golden parser is retained ONLY for the FINAL_LIVE vision_weights real-mode path; hardening it to the bounded style is deferred (the model-free mrope_parity path never touches it).",
+    "commit_amend_history": "fc4dd7e was amended once before qualification: 5cb3864 (initial R01B implementation) -> fc4dd7e (added the missing <cstring> include to qa01_mrope_oracle.h so the header is self-contained; it had compiled only via transitive inclusion through qa01_guards.h). Single clean unpushed commit; no pushed ref ever contained an intermediate. The compile-check PASSED on both the pre-amend and post-amend trees."
+  }
+}

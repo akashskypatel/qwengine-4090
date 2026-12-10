@@ -1,0 +1,176 @@
+{
+  "task_id": "QA01-R01B",
+  "run_id": "20261210T011258Z",
+  "platform": "linux-x86_64-wsl2",
+  "registry_source": "ctest --show-only=json-v1 (ctest-list.txt, 20 registered tests: 17 PRE_LIVE, 3 FINAL_LIVE); execution detail in run-console.log (official runner, primary result), guard-selftest-standalone.log and vision-mrope-focus.log (R01B focus)",
+  "note": "16 of the 17 PRE_LIVE tests executed (t00_repro excluded via the explicit audited filter -E '^t00_repro$', PASS-BY-REFERENCE to evidence/T00-R01/ per the carried-forward T00 disposition). 100% passed. The 3 FINAL_LIVE subcases were NOT run (DEFERRED-LIVE until after QA04).",
+  "tests": [
+    {
+      "id": "nvfp4_moe",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "exit_code": 0,
+      "command": "ctest filtered (run order 1/16)",
+      "observed": "Unchanged by R01B; passed 3.82 s. Synthetic NVFP4/FP8 + MoE decode/prefill vs FP64 oracle (computation body byte-identical to R01A/QA01).",
+      "evidence": "run-console.log"
+    },
+    {
+      "id": "ple_and_kernels",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "exit_code": 0,
+      "command": "ctest filtered (run order 2/16)",
+      "observed": "Unchanged by R01B; passed 1.08 s.",
+      "evidence": "run-console.log"
+    },
+    {
+      "id": "text_and_spec",
+      "phase": "PRE_LIVE (suite); frontend subcase FINAL_LIVE",
+      "status": "PASS",
+      "exit_code": 0,
+      "command": "ctest filtered (run order 3/16); default dispatch runs PRE_LIVE subcases only",
+      "observed": "Unchanged by R01B; passed 0.00 s. frontend structurally deferred (QA01-DEFERRED-LIVE).",
+      "evidence": "run-console.log"
+    },
+    {
+      "id": "dflash2",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "exit_code": 0,
+      "command": "ctest filtered (run order 4/16)",
+      "observed": "Unchanged by R01B; passed 1.59 s.",
+      "evidence": "run-console.log"
+    },
+    {
+      "id": "loop",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "exit_code": 0,
+      "command": "ctest filtered (run order 5/16)",
+      "observed": "PASSED this run (0.93 s). UNCHANGED by R01B (loop production kernel untouched). The pre-existing workspace_entry numerical transient documented in R01A (10/30 standalone under GPU memory pressure) did NOT reproduce in this run; the 4090 was under the same host-side pressure (2072 MiB free, gpu-before/after.log). The transient is environmental and pre-existing, NOT fixed by R01B — its root cause (shared-scratch WAR / restrict alias) is QA01-R01D scope. Recorded honestly: a single PASS here does not retire the flake.",
+      "evidence": "run-console.log (test 5); gpu-before.log / gpu-after.log"
+    },
+    {
+      "id": "hybrid_moe",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "exit_code": 0,
+      "command": "ctest filtered (run order 6/16)",
+      "observed": "Unchanged by R01B; passed 3.47 s.",
+      "evidence": "run-console.log"
+    },
+    {
+      "id": "vision_mrope",
+      "phase": "PRE_LIVE (suite); vision_weights subcase FINAL_LIVE",
+      "status": "PASS",
+      "exit_code": 0,
+      "command": "ctest filtered (run order 7/16); default dispatch with runner-supplied QWENGINE_VISION_MROPE_ORACLE",
+      "expected": "OLD (R01A): mrope_parity BLOCKED (exit 2) — the mandatory golden fixture was absent and no independent reference existed. NEW (R01B): with the independent synthetic oracle supplied by the runner, embed_inject + mrope_parity execute and the suite PASSes; vision_weights structurally deferred.",
+      "observed": "PASS (exit 0, 1.18 s). Default dispatch with the runner-supplied oracle executes embed_inject (exact residual writes) + mrope_parity (all 6 oracle cases) and records vision_weights as structurally deferred (QA01-DEFERRED-LIVE). Assertion-level output: vision-mrope-focus.log. THIS IS THE B-06 GOAL: vision_mrope is no longer BLOCKED with the supplied synthetic oracle.",
+      "evidence": "run-console.log (test 7); vision-mrope-focus.log"
+    },
+    {
+      "id": "vision_mrope.embed_inject",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "exit_code": 0,
+      "command": "ctest filtered (run order 8/16); NEW independently selectable entry (B-05)",
+      "expected": "embed_inject runs and PASSes with NO fixture at all (fully synthetic).",
+      "observed": "PASS (0.93 s). '[embed_inject_vision] exact match across all 4 residual streams!'. Independent of any fixture and of mrope_parity (B-05: embed independent PASS).",
+      "evidence": "run-console.log (test 8); vision-mrope-focus.log (embed standalone invocation, vision_embed_rc=0)"
+    },
+    {
+      "id": "vision_mrope.mrope_parity",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "exit_code": 0,
+      "command": "ctest filtered (run order 9/16); NEW independently selectable entry (B-05), fixture-gated via QWENGINE_VISION_MROPE_ORACLE",
+      "expected": "With the oracle supplied: qsa_qk_norm_rope 3D MRoPE + decode rope_delta + indexer ring_mrope checked against the INDEPENDENT reference, errors < 0.01, all finite. Without it: BLOCKED (exit 2), never PASS.",
+      "observed": "PASS (0.97 s). All 6 oracle cases (vision-mrope-focus.log): qsa_grid id=1 T=64 grid=2x4x8 max_cos_err=0.00195 max_sin_err=0.00182; indexer_split id=2 T=64 split=62 blocks=16 max_err=0.00183 (first block=0.00000, last/straddling block=0.00182); indexer_split id=3 T=64 split=63 blocks=16 max_err=0.00182 (first=0.00000, last=0.00182); decode_delta id=4 delta=0 -> rope_pos=64 max_err=0.00192; id=5 delta=-34 -> rope_pos=30 max_err=0.00178; id=6 delta=+5 -> rope_pos=69 max_err=0.00184. All < 0.01 (BF16 quant limit ~0.008); first block exact (0.00000) vs straddling last block (0.00182) confirms the ring_mrope block-completion path. Missing-oracle path proven BLOCKED separately (vision-mrope-focus.log default-dispatch invocation, vision_default_rc=2).",
+      "evidence": "run-console.log (test 9); vision-mrope-focus.log (parity invocation, vision_parity_rc=0)"
+    },
+    {
+      "id": "t00_manifest_selftest",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "exit_code": 0,
+      "command": "ctest filtered (run order 10/16)",
+      "observed": "Unchanged by R01B; passed 0.90 s (30 cases).",
+      "evidence": "run-console.log"
+    },
+    {
+      "id": "qa01_guard_selftest",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "exit_code": 0,
+      "command": "ctest filtered (run order 11/16) AND standalone with --generator (guard-selftest-standalone.log)",
+      "expected": "R01B acceptance: R01A's 19 cases still pass PLUS the new B-03 (11 parser rejections), B-04 (4 mock-boundary cases), B-05 (independent dispatch) cases.",
+      "observed": "PASS — 36 cases, 0 failed (both as the ctest entry, 6.96 s, and standalone, GUARD_SELFTEST_STANDALONE_EXIT=0). The 17 new cases: B-03 rejects each of bad-magic/truncated/trailing-bytes/zero-seq/short-seq/rotary-dim/grid-mismatch/overflow-seq/overflow-pos/nonfinite-ref/inv-freq-tamper with the exact diagnostic and rc=1 (host-only, no CUDA); B-04 mock loader reached exactly once after fixture validation (QA01-MOCK-CALLS=1 + PASS) and ZERO callbacks on malformed oracle / absent oracle / no allow flag; B-05 default+valid-oracle+contaminated => 'executed: embed_inject, mrope_parity' PASS with no FINAL_LIVE markers, and embed_inject alone => independent PASS.",
+      "evidence": "run-console.log (test 11); guard-selftest-standalone.log (36 cases, 0 failed)"
+    },
+    {
+      "id": "qa01_mrope_reference_selftest",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "exit_code": 0,
+      "command": "ctest filtered (run order 12/16); NEW entry (B-01)",
+      "expected": "Host-only selftest of the independent MRoPE reference: documented inv_freq formula, axis rule, closed-form agreement, unit-norm boundedness, structural invariants, determinism, negative-mode registration.",
+      "observed": "PASS (0.12 s) — 15/15 checks. Also run on the Windows host (qa01-mrope-reference-selftest.log, 15/15, rc=0). Fixture deterministic: 52588 bytes, sha256 426e1636d55a59955941713ce4b1ff6cde9f8db6dcf4686748fbf9f378436bc1 (identical on Windows host and WSL2); generator sha256 1d9dda6a856851fa932a411b1e7f05ef16ce83587246c2152fe8620b27a5cc74.",
+      "evidence": "run-console.log (test 12); ../windows-host/fc4dd7e/20261210T011258Z/qa01-mrope-reference-selftest.log"
+    },
+    {
+      "id": "qa01_inventory_check",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "exit_code": 0,
+      "command": "runner step 5 AND ctest filtered (run order 13/16)",
+      "observed": "PASS — 'CTest registry matches the required-test inventory (20 tests: 17 PRE_LIVE, 3 FINAL_LIVE)'. The 3 new registrations (vision_mrope.embed_inject, vision_mrope.mrope_parity, qa01_mrope_reference_selftest) are present in both registry and inventory; exact name-set match.",
+      "evidence": "run-console.log (step 5 + test 13)"
+    },
+    {
+      "id": "qa01_inventory_selftest",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "exit_code": 0,
+      "command": "ctest filtered (run order 14/16)",
+      "observed": "Unchanged by R01B; passed 0.40 s (11 cases). Also run on the Windows host (qa01-inventory-selftest.log, 11/11, rc=0).",
+      "evidence": "run-console.log (test 14); ../windows-host/fc4dd7e/20261210T011258Z/qa01-inventory-selftest.log"
+    },
+    {
+      "id": "qa01_reference_selftest",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "exit_code": 0,
+      "command": "ctest filtered (run order 15/16)",
+      "observed": "Unchanged by R01B; passed 0.55 s.",
+      "evidence": "run-console.log"
+    },
+    {
+      "id": "qa01_artifact_selftest",
+      "phase": "PRE_LIVE",
+      "status": "PASS",
+      "exit_code": 0,
+      "command": "ctest filtered (run order 16/16)",
+      "observed": "Unchanged by R01B; passed 0.33 s.",
+      "evidence": "run-console.log"
+    },
+    {
+      "id": "t00_repro",
+      "phase": "PRE_LIVE",
+      "status": "PASS-BY-REFERENCE (excluded from this run)",
+      "exit_code": null,
+      "command": "excluded via -E '^t00_repro$'",
+      "observed": "Not re-run per the carried-forward T00 review disposition (no code change since the T00-R01 PASS). Last executed PASS: evidence/T00-R01/ run 20261209T210246Z. Still REGISTERED in the inventory and CTest registry.",
+      "evidence": "evidence/T00-R01/ (referenced, not duplicated)"
+    },
+    {
+      "id": "text_and_spec.frontend / loop.loop_weights_real / vision_mrope.vision_weights",
+      "phase": "FINAL_LIVE",
+      "status": "DEFERRED-LIVE (not run)",
+      "exit_code": null,
+      "command": "not selected by ctest -L '^PRE_LIVE'",
+      "observed": "DEFERRED-LIVE until after QA04. The vision_weights artifact boundary was proven in NEGATIVE/mock mode only by the guard selftest (B-04): mock loader reached exactly once after fixture validation with a synthetic fixture and a fake model dir that is NEVER opened; no real weights loaded.",
+      "evidence": "guard-selftest-standalone.log (B-04 cases); run-console.log"
+    }
+  ]
+}

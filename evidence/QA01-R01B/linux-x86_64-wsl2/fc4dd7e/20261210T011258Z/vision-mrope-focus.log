@@ -1,0 +1,22 @@
+--- test_vision_mrope default dispatch, oracle NOT set in this shell: proves the missing-oracle BLOCKED path ---
+=== test_vision_mrope ===
+QA01-DEFERRED-LIVE: vision_weights — structurally excluded from default dispatch (default runs PRE_LIVE subcases only); FINAL_LIVE requires explicit --subcase vision_weights plus QWENGINE_ALLOW_FINAL_LIVE=1 and its explicit artifact env var
+BLOCKED(fixture): mrope_parity — QWENGINE_VISION_MROPE_ORACLE not provided; the mandatory fixture is unavailable on this host (explicit, recorded; no hardcoded fallback path; a missing mandatory fixture can never produce PASS)
+  [embed_inject_vision] exact match across all 4 residual streams!
+BLOCKED test_vision_mrope: blocked subcase(s): mrope_parity — a mandatory fixture or infrastructure was unavailable; no assertions executed for it (a missing mandatory fixture can never produce PASS)
+vision_default_rc=2
+--- test_vision_mrope --subcase mrope_parity WITH the generated oracle ---
+=== test_vision_mrope ===
+  [qsa_grid id=1] T=64 grid=2x4x8 max_cos_err=0.00195 max_sin_err=0.00182 (BF16 quant limit ~0.008)
+  [indexer_split id=2] T=64 split=62 blocks=16 max_err=0.00183 (first block=0.00000 last block=0.00182)
+  [indexer_split id=3] T=64 split=63 blocks=16 max_err=0.00182 (first block=0.00000 last block=0.00182)
+  [decode_delta id=4] logical_pos=64 delta=0 -> rope_pos=64 max_err=0.00192
+  [decode_delta id=5] logical_pos=64 delta=-34 -> rope_pos=30 max_err=0.00178
+  [decode_delta id=6] logical_pos=64 delta=5 -> rope_pos=69 max_err=0.00184
+PASS test_vision_mrope (executed: mrope_parity; recorded deferred: none)
+vision_parity_rc=0
+--- test_vision_mrope --subcase embed_inject (no fixture) ---
+=== test_vision_mrope ===
+  [embed_inject_vision] exact match across all 4 residual streams!
+PASS test_vision_mrope (executed: embed_inject; recorded deferred: none)
+vision_embed_rc=0

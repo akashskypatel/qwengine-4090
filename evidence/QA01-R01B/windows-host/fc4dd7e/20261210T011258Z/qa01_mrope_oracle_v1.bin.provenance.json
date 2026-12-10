@@ -1,0 +1,98 @@
+{
+  "format": "QWMO",
+  "format_version": 1,
+  "generator": "C:\\Users\\Akash\\.traycer\\worktrees\\akashskypatel__qwengine-4090\\traycer-qwengine-4090-dapper-sparrow-98d6792cc77b\\tests\\qa01_mrope_reference.py",
+  "generator_sha256": "1d9dda6a856851fa932a411b1e7f05ef16ce83587246c2152fe8620b27a5cc74",
+  "seed": "none (deterministic position grids; no RNG)",
+  "config": {
+    "theta": 10000000.0,
+    "rotary_dim": 64,
+    "n_pairs": 32,
+    "inv_freq_formula": "inv_freq[i] = float32(1 / theta ** (2i / rotary_dim))",
+    "axis_rule": "axis_of(f) = f % 3 (0->T, 1->H, 2->W); mrope_section [11,11,10]",
+    "angle_rule": "angle = float32(float32(pos_axis) * inv_freq[f])",
+    "decode_rule": "rope position = logical_pos + rope_delta on every frequency"
+  },
+  "cases": [
+    {
+      "case_id": 1,
+      "kind": 0,
+      "seq_len": 64,
+      "split": 0,
+      "logical_pos": 0,
+      "rope_delta": 0,
+      "grid": [
+        2,
+        4,
+        8
+      ]
+    },
+    {
+      "case_id": 2,
+      "kind": 1,
+      "seq_len": 64,
+      "split": 62,
+      "logical_pos": 0,
+      "rope_delta": 0,
+      "grid": [
+        4,
+        4,
+        4
+      ]
+    },
+    {
+      "case_id": 3,
+      "kind": 1,
+      "seq_len": 64,
+      "split": 63,
+      "logical_pos": 0,
+      "rope_delta": 0,
+      "grid": [
+        2,
+        4,
+        8
+      ]
+    },
+    {
+      "case_id": 4,
+      "kind": 2,
+      "seq_len": 1,
+      "split": 0,
+      "logical_pos": 64,
+      "rope_delta": 0,
+      "grid": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "case_id": 5,
+      "kind": 2,
+      "seq_len": 1,
+      "split": 0,
+      "logical_pos": 64,
+      "rope_delta": -34,
+      "grid": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "case_id": 6,
+      "kind": 2,
+      "seq_len": 1,
+      "split": 0,
+      "logical_pos": 64,
+      "rope_delta": 5,
+      "grid": [
+        1,
+        1,
+        1
+      ]
+    }
+  ],
+  "fixture_sha256": "426e1636d55a59955941713ce4b1ff6cde9f8db6dcf4686748fbf9f378436bc1",
+  "fixture_bytes": 52588
+}

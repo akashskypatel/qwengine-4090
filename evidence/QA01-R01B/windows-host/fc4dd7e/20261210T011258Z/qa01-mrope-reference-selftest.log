@@ -1,0 +1,17 @@
+== QA01 MRoPE reference selftest (host-only, model-free) ==
+  [ok] inv_freq[0] == 1.0 exactly
+  [ok] inv_freq matches the documented formula bit-exactly
+  [ok] inv_freq in (0, 1] and strictly decreasing
+  [ok] axis section sizes are [11, 11, 10] ù got [11, 11, 10]
+  [ok] all-zero-position token: cos row exactly 1.0, sin row exactly 0.0
+  [ok] every reference value matches the double-precision closed form (max deviation <= 1e-5) ù max deviation 1.037e-06
+  [ok] every (cos, sin) pair has unit norm within 1e-5 and |v| <= 1+1e-6
+  [ok] all three case kinds are present ù got [0, 1, 2]
+  [ok] case_ids are unique and >= 1
+  [ok] grid products, sequence bounds, position ranges and split rules hold
+  [ok] case 1 exercises distinct T/H/W positions (t!=h, h!=w, t!=w all occur)
+  [ok] serialization is deterministic (byte-identical across runs) ù sha256 426e1636d55a5995...
+  [ok] serialized size matches the independently computed v1 layout ù 52588 vs 52588
+  [ok] header round-trips (magic, version, rotary_dim, n_pairs, n_cases)
+  [ok] all negative modes are registered and produce non-valid fixtures
+PASS: all MRoPE reference selftest checks passed
